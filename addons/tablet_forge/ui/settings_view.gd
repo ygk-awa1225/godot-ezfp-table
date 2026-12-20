@@ -1,0 +1,1043 @@
+# =============================================================================
+# 像素工坊 Pixel Forge — Copyright (c) 2026 Pixel Forge Contributors
+# SPDX-License-Identifier: MIT  (详见本插件目录下的 LICENSE 文件)
+# 本文件为独立原创实现，不依赖任何第三方代码或音频素材。
+# =============================================================================
+extends VBoxContainer
+## 设置页：模型与计费、权限与高危、AI 功能开关、MCP、资源导入、后台与界面。
+
+const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
+const Util = preload("res://addons/tablet_forge/core/util.gd")
+const ConfigStore = preload("res://addons/tablet_forge/core/config.gd")
+
+signal notify(text: String)
+signal config_changed
+
+const SECTIONS := [
+	["models", "模型与计费"],
+	["security", "权限与高危"],
+	["plugins", "AI 功能开关"],
+	["mcp", "MCP"],
+	["import", "资源导入"],
+	["background", "后台与界面"],
+	["about", "关于"]
+]
+
+var app
+var section: String = "models"
+var section_btns: Dictionary = {}
+var scroll: ScrollContainer
+var content: VBoxContainer
+
+# 模型
+var m_profile_opt: OptionButton
+var m_profile_ids: Array = []
+var m_label: LineEdit
+var m_base: LineEdit
+var m_model: LineEdit
+var m_key: LineEdit
+var m_timeout: SpinBox
+var m_price_in: SpinBox
+var m_price_cached: SpinBox
+var m_price_out: SpinBox
+var m_peak_opt: OptionButton
+var m_peak_mult: SpinBox
+var m_helper_check: CheckBox
+var m_helper_opt: OptionButton
+var m_helper_ids: Array = []
+var m_helper_steps: SpinBox
+var m_currency: LineEdit
+var m_status: Label
+var m_key_hint: Label
+var model_form_box: VBoxContainer
+
+# 权限
+var sec_outside_opt: OptionButton
+var sec_hr: Dictionary = {}
+var sec_ttl: SpinBox
+
+# MCP
+var mcp_list_box: VBoxContainer
+var mcp_edit_id: String = ""
+var mcp_id_edit: LineEdit
+var mcp_name_edit: LineEdit
+var mcp_url_edit: LineEdit
+var mcp_token_edit: LineEdit
+var mcp_enabled_check: CheckBox
+var mcp_form_title: Label
+var mcp_status: Label
+
+# 导入
+var imp_url: LineEdit
+var imp_dest: LineEdit
+var imp_extract: CheckBox
+var imp_overwrite: CheckBox
+var imp_status: Label
+var imp_btn: Button
+var local_dest: LineEdit
+var local_status: Label
+var import_dialog: FileDialog
+var font_dialog: FileDialog
+var _import_busy: bool = false
+
+
+func build(p_app) -> void:
+	app = p_app
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_theme_constant_override("separation", 10)
+	var nav := UIKit.flow(6, 6)
+	for item in SECTIONS:
+		var b := UIKit.button(str(item[1]), "tab")
+		b.pressed.connect(_set_section.bind(str(item[0])))
+		nav.add_child(b)
+		section_btns[item[0]] = b
+	add_child(nav)
+	scroll = ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(scroll)
+	content = UIKit.vbox(10)
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(content)
+	app.mcp.changed.connect(_on_mcp_changed)
+	_set_section("models")
+
+
+func _set_section(name: String) -> void:
+	section = name
+	for k in section_btns.keys():
+		if k == name:
+			UIKit.set_tab_active(section_btns[k])
+		else:
+			UIKit.set_tab_inactive(section_btns[k])
+	_rebuild()
+
+
+func _rebuild() -> void:
+	UIKit.clear_children(content)
+	mcp_list_box = null
+	scroll.scroll_vertical = 0
+	match section:
+		"models": _build_models()
+		"security": _build_security()
+		"plugins": _build_plugins()
+		"mcp": _build_mcp()
+		"import": _build_import()
+		"background": _build_background()
+		"about": _build_about()
+
+
+func _section_intro(title: String, desc: String) -> void:
+	content.add_child(UIKit.label(title, 17, UIKit.TEXT))
+	content.add_child(UIKit.label(desc, 12, UIKit.MUTED, true))
+
+
+func _field_row(label_text: String, field: Control, hint: String = "") -> void:
+	var v := UIKit.vbox(4)
+	v.add_child(UIKit.label(label_text, 12, UIKit.TEXT2))
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(field)
+	if hint != "":
+		v.add_child(UIKit.label(hint, 11, UIKit.FAINT, true))
+	content.add_child(v)
+
+
+# ===========================================================================
+# 模型与计费
+# ===========================================================================
+
+func _build_models() -> void:
+	_section_intro("模型与计费", "OpenAI 兼容接口；省钱代理可指向本地 Ollama 或其他模型。单价仅用于本地估算，请按账单校准。")
+	var profiles: Dictionary = app.config_store.config.get("providers", {}).get("profiles", {})
+	m_profile_ids = profiles.keys()
+	var pick := UIKit.hbox(8)
+	pick.add_child(UIKit.label("编辑配置", 12, UIKit.MUTED))
+	m_profile_opt = UIKit.option_button()
+	m_profile_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for pid in m_profile_ids:
+		var prof: Dictionary = profiles[pid]
+		m_profile_opt.add_item("%s（%s）%s" % [str(prof.get("label", pid)), pid, " · 当前主模型" if pid == app.config_store.primary_profile_id() else ""])
+	m_profile_opt.select(maxi(0, m_profile_ids.find(app.config_store.primary_profile_id())))
+	m_profile_opt.item_selected.connect(_on_model_profile_selected)
+	pick.add_child(m_profile_opt)
+	content.add_child(pick)
+	model_form_box = UIKit.vbox(10)
+	content.add_child(model_form_box)
+	_populate_model_form(app.config_store.primary_profile_id())
+
+	var save_btn := UIKit.button("保存模型与计费设置", "primary")
+	save_btn.pressed.connect(_save_models)
+	content.add_child(save_btn)
+	m_status = UIKit.label("", 12, UIKit.MUTED, true)
+	content.add_child(m_status)
+	content.add_child(UIKit.hline())
+	content.add_child(UIKit.label("省钱代理（只读子任务）", 14, UIKit.TEXT))
+	content.add_child(UIKit.label("开启后，主模型能把检索、摘要、草稿交给本地 Ollama 等第二个模型，自己只做决策与编辑。省钱代理只有项目内只读权限，不能写文件、访问项目外或调用 MCP。", 12, UIKit.MUTED, true))
+	m_helper_check = UIKit.check_box("启用省钱代理（ask_helper 工具）", bool(app.config_store.config.get("helper", {}).get("enabled", true)))
+	content.add_child(m_helper_check)
+	var hp := UIKit.hbox(8)
+	hp.add_child(UIKit.label("代理模型", 12, UIKit.MUTED))
+	m_helper_opt = UIKit.option_button()
+	m_helper_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	m_helper_ids = profiles.keys()
+	for pid in m_helper_ids:
+		m_helper_opt.add_item("%s（%s）" % [str(profiles[pid].get("label", pid)), pid])
+	m_helper_opt.select(maxi(0, m_helper_ids.find(app.config_store.helper_profile_id())))
+	hp.add_child(m_helper_opt)
+	hp.add_child(UIKit.label("最大步数", 12, UIKit.MUTED))
+	m_helper_steps = UIKit.spin_box(1, 8, 1, int(app.config_store.config.get("helper", {}).get("max_steps", 4)))
+	hp.add_child(m_helper_steps)
+	content.add_child(hp)
+
+	m_currency = UIKit.line_edit("$")
+	m_currency.text = app.config_store.currency()
+	m_currency.max_length = 4
+	_field_row("计费显示符号", m_currency, "所有配置的价格都按这个币种填写和显示，例如 $ 或 ¥。混用币种时请自行换算统一。")
+
+
+func _on_model_profile_selected(idx: int) -> void:
+	if idx >= 0 and idx < m_profile_ids.size():
+		_populate_model_form(str(m_profile_ids[idx]))
+
+
+func _populate_model_form(pid: String) -> void:
+	if model_form_box == null or not is_instance_valid(model_form_box):
+		return
+	UIKit.clear_children(model_form_box)
+	var profile: Dictionary = app.config_store.profile(pid)
+	# 用独立容器承载表单，切换编辑配置时只重填表单，不动整页
+	var form: VBoxContainer = model_form_box
+	var pricing: Dictionary = profile.get("pricing", {})
+	var base_rates: Dictionary = pricing.get("off_peak", pricing.get("flat", {}))
+	if typeof(base_rates) != TYPE_DICTIONARY:
+		base_rates = {}
+	m_label = UIKit.line_edit("显示名称")
+	m_label.text = str(profile.get("label", pid))
+	_add_form_v(form, "显示名称", m_label)
+	m_base = UIKit.line_edit("https://api.deepseek.com")
+	m_base.text = str(profile.get("base_url", ""))
+	_add_form_v(form, "Base URL（OpenAI 兼容，一般以 /v1 结尾）", m_base)
+	m_model = UIKit.line_edit("模型 ID，例如 deepseek-flash")
+	m_model.text = str(profile.get("model", ""))
+	_add_form_v(form, "模型 ID", m_model)
+	m_key = UIKit.line_edit("sk-…（留空保持现有 Key 不变）", true)
+	_add_form_v(form, "API Key", m_key)
+	var ref := str(profile.get("api_key_ref", ""))
+	var has_key: bool = ref != "" and str(app.config_store.get_secret(ref)) != ""
+	m_key_hint = UIKit.label(("已保存 Key（%s）；留空保持不变。" % ref) if has_key else ("此配置不需要 Key（本地服务）" if not bool(profile.get("require_key", false)) else "尚未保存 Key"), 11, UIKit.FAINT, true)
+	form.add_child(m_key_hint)
+	if has_key:
+		var clr := UIKit.button("清除已存 Key", "ghost", true)
+		clr.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		clr.pressed.connect(_clear_profile_key.bind(pid, ref))
+		form.add_child(clr)
+	m_timeout = UIKit.spin_box(10, 600, 5, float(profile.get("timeout", 120)))
+	_add_form_v(form, "请求超时（秒）", m_timeout)
+	# 价格
+	var price_row := UIKit.hbox(8)
+	m_price_in = UIKit.spin_box(0, 10000, 0.001, float(base_rates.get("input", 0.0)))
+	m_price_in.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	m_price_in.custom_minimum_size = Vector2(100, 40)
+	price_row.add_child(_labeled_control("输入 · 未命中缓存 / 1M", m_price_in))
+	m_price_cached = UIKit.spin_box(0, 10000, 0.001, float(base_rates.get("cached_input", 0.0)))
+	m_price_cached.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	m_price_cached.custom_minimum_size = Vector2(100, 40)
+	price_row.add_child(_labeled_control("输入 · 缓存命中 / 1M", m_price_cached))
+	m_price_out = UIKit.spin_box(0, 10000, 0.001, float(base_rates.get("output", 0.0)))
+	m_price_out.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	m_price_out.custom_minimum_size = Vector2(100, 40)
+	price_row.add_child(_labeled_control("输出 / 1M", m_price_out))
+	form.add_child(price_row)
+	var peak_row := UIKit.hbox(8)
+	m_peak_opt = UIKit.option_button()
+	m_peak_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	m_peak_opt.add_item("固定单价")
+	m_peak_opt.add_item("峰谷计价（DeepSeek：工作日 UTC 01-04、06-10 为峰时）")
+	m_peak_opt.select(1 if str(pricing.get("mode", "flat")) == "peak" else 0)
+	peak_row.add_child(_labeled_control("计价模式", m_peak_opt))
+	m_peak_mult = UIKit.spin_box(1.0, 10.0, 0.1, float(pricing.get("peak_multiplier", 2.0)))
+	m_peak_mult.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	m_peak_mult.custom_minimum_size = Vector2(90, 40)
+	peak_row.add_child(_labeled_control("峰时倍率", m_peak_mult))
+	form.add_child(peak_row)
+	form.add_child(UIKit.label("上面三个单价填“非峰时（空闲时段）”价格；峰时价格 = 单价 × 峰时倍率。Ollama 全部填 0。DeepSeek 默认值参考 2026-11 公开价目，官方调价后请在这里改。", 11, UIKit.FAINT, true))
+	# 测试连接按钮
+	var test_row := UIKit.flow(8, 6)
+	var test_btn := UIKit.button("测试此配置连接（不消耗 token）", "secondary", true)
+	test_btn.pressed.connect(_test_profile.bind(pid))
+	test_row.add_child(test_btn)
+	var test_helper_btn := UIKit.button("测试省钱代理（已保存配置）", "secondary", true)
+	test_helper_btn.pressed.connect(_test_profile.bind(str(app.config_store.helper_profile_id())))
+	test_row.add_child(test_helper_btn)
+	form.add_child(test_row)
+
+
+func _add_form_v(parent: VBoxContainer, label_text: String, field: Control) -> void:
+	var v := UIKit.vbox(4)
+	v.add_child(UIKit.label(label_text, 12, UIKit.TEXT2))
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(field)
+	parent.add_child(v)
+
+
+func _labeled_control(text: String, ctrl: Control) -> VBoxContainer:
+	var v := UIKit.vbox(4)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(UIKit.label(text, 11, UIKit.MUTED))
+	v.add_child(ctrl)
+	return v
+
+
+func _clear_profile_key(pid: String, ref: String) -> void:
+	app.config_store.set_secret(ref, "")
+	notify.emit("已清除 %s 的 API Key" % pid)
+	_rebuild()
+
+
+func _test_profile(pid: String) -> void:
+	m_status.text = "正在测试 %s 的连接…" % pid
+	var res: Dictionary = await app.providers.list_models(pid)
+	if not is_instance_valid(m_status):
+		return
+	if bool(res.get("ok", false)):
+		var models: Array = res.get("models", [])
+		var sample := ", ".join(models.slice(0, 5)) if not models.is_empty() else "服务器未返回模型列表（但连接成功）"
+		m_status.text = "连接成功：%s · 可用模型 %d 个%s" % [pid, models.size(), ("：" + sample) if not models.is_empty() else ""]
+	else:
+		m_status.text = "连接失败：%s" % str(res.get("error", ""))
+
+
+func _save_models() -> void:
+	if m_profile_ids.is_empty():
+		return
+	var pid := str(m_profile_ids[maxi(0, m_profile_opt.selected)])
+	var profiles: Dictionary = app.config_store.config.get("providers", {}).get("profiles", {})
+	var profile: Dictionary = profiles.get(pid, {})
+	var input_v := float(m_price_in.value)
+	var cached_v := float(m_price_cached.value)
+	var output_v := float(m_price_out.value)
+	var mult := float(m_peak_mult.value)
+	var mode := "peak" if m_peak_opt.selected == 1 else "flat"
+	profile["label"] = m_label.text.strip_edges() if m_label.text.strip_edges() != "" else pid
+	profile["base_url"] = m_base.text.strip_edges()
+	profile["model"] = m_model.text.strip_edges()
+	profile["timeout"] = int(m_timeout.value)
+	profile["pricing"] = {
+		"mode": mode,
+		"off_peak": {"input": input_v, "cached_input": cached_v, "output": output_v},
+		"peak": {"input": input_v * mult, "cached_input": cached_v * mult, "output": output_v * mult},
+		"flat": {"input": input_v, "cached_input": cached_v, "output": output_v},
+		"peak_multiplier": mult,
+		"peak_windows_utc": [[1, 4], [6, 10]]
+	}
+	var key_text := m_key.text.strip_edges()
+	if key_text != "":
+		var ref := str(profile.get("api_key_ref", ""))
+		if ref == "":
+			ref = pid
+		profile["api_key_ref"] = ref
+		if not app.config_store.set_secret(ref, key_text):
+			m_status.text = "保存凭据失败：" + app.config_store.last_error
+			return
+	profiles[pid] = profile
+	app.config_store.config["providers"]["profiles"] = profiles
+	# 省钱代理与币种
+	app.config_store.config["helper"]["enabled"] = m_helper_check.button_pressed
+	if m_helper_opt.selected >= 0 and m_helper_opt.selected < m_helper_ids.size():
+		app.config_store.config["helper"]["profile"] = str(m_helper_ids[m_helper_opt.selected])
+	app.config_store.config["helper"]["max_steps"] = int(m_helper_steps.value)
+	var cur := m_currency.text.strip_edges()
+	app.config_store.config["billing"]["currency"] = cur if cur != "" else "$"
+	if m_base.text.strip_edges() == "" or m_model.text.strip_edges() == "":
+		m_status.text = "Base URL 与模型 ID 不能为空。"
+		return
+	if not app.save_config():
+		m_status.text = "保存配置失败：" + app.config_store.last_error
+		return
+	notify.emit("模型与计费设置已保存")
+	config_changed.emit()
+	_rebuild()
+	m_status.text = "已保存。新对话与下一轮请求立即生效。"
+
+
+# ===========================================================================
+# 权限与高危
+# ===========================================================================
+
+func _build_security() -> void:
+	_section_intro("权限与高危操作", "项目内默认放行；项目外路径必须逐次申请，或本次运行内记住（默认 30 分钟，重启即清空）。绝对不存在“静默允许项目外访问”的开关。")
+	var outside_row_panel := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER_SOFT, 1, Vector4(14, 10, 14, 10))
+	var ov := UIKit.vbox(6)
+	ov.add_child(UIKit.label("项目外路径", 14, UIKit.TEXT))
+	ov.add_child(UIKit.label("读取或写入项目根目录以外的任意路径。写入会额外标记为高危。", 11, UIKit.MUTED, true))
+	sec_outside_opt = UIKit.option_button()
+	sec_outside_opt.add_item("逐次申请（推荐）")
+	sec_outside_opt.add_item("一律拒绝")
+	sec_outside_opt.select(0 if str(app.config_store.config.get("security", {}).get("outside_project", "ask")) == "ask" else 1)
+	ov.add_child(sec_outside_opt)
+	outside_row_panel.add_child(ov)
+	content.add_child(outside_row_panel)
+
+	content.add_child(UIKit.label("高危操作策略", 14, UIKit.TEXT))
+	var hr: Dictionary = app.config_store.config.get("security", {}).get("high_risk", {})
+	var ops := [
+		["overwrite_existing", "覆盖已有文件", "write_file / 下载 / 导出 / 图片保存时目标已存在"],
+		["delete", "删除 / 移动文件", "delete_path 与 move_path；项目根与受保护目录永远禁止"],
+		["scene_edit", "修改场景", "edit_scene / create_scene 保存 .tscn"],
+		["project_settings", "修改项目设置", "project_setting_set 写入 project.godot"],
+		["network_download", "联网下载", "fetch_url 下载公网资源与解压 zip；内网地址默认拦截"],
+		["mcp_call", "调用 MCP 工具", "调用任意 MCP 服务器上的远端工具"],
+		["shell", "执行终端命令", "run_command 拥有当前进程权限，可绕过路径限制，因此只能“需确认”或“禁止”"]
+	]
+	sec_hr.clear()
+	for op in ops:
+		var p := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER_SOFT, 1, Vector4(14, 8, 14, 8))
+		var row := UIKit.hbox(10)
+		var left := UIKit.vbox(2)
+		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		left.add_child(UIKit.label(str(op[1]), 14, UIKit.DANGER if str(op[0]) == "shell" else UIKit.TEXT))
+		left.add_child(UIKit.label(str(op[2]), 11, UIKit.MUTED, true))
+		row.add_child(left)
+		var o := UIKit.option_button()
+		o.custom_minimum_size = Vector2(132, 40)
+		var vals: Array = []
+		if str(op[0]) == "shell":
+			o.add_item("需确认")
+			o.add_item("禁止")
+			vals = ["ask", "deny"]
+		else:
+			o.add_item("允许")
+			o.add_item("需确认")
+			o.add_item("禁止")
+			vals = ["allow", "ask", "deny"]
+		var cur := str(hr.get(str(op[0]), "ask"))
+		if str(op[0]) == "shell" and cur == "allow":
+			cur = "ask"
+		o.select(maxi(0, vals.find(cur)))
+		row.add_child(o)
+		sec_hr[str(op[0])] = {"opt": o, "vals": vals}
+		p.add_child(row)
+		content.add_child(p)
+
+	var ttl_panel := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER_SOFT, 1, Vector4(14, 10, 14, 10))
+	var tv := UIKit.vbox(6)
+	tv.add_child(UIKit.label("运行期授权有效期", 14, UIKit.TEXT))
+	tv.add_child(UIKit.label("在审批条选择“本次运行记住”后，授权仅保存在内存里，到期或编辑器重启自动失效；0 表示直到本次编辑器关闭。", 11, UIKit.MUTED, true))
+	sec_ttl = UIKit.spin_box(0, 1440, 5, float(app.config_store.config.get("security", {}).get("grant_ttl_minutes", 30)))
+	sec_ttl.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	tv.add_child(sec_ttl)
+	ttl_panel.add_child(tv)
+	content.add_child(ttl_panel)
+
+	var save_btn := UIKit.button("保存权限设置", "primary")
+	save_btn.pressed.connect(_save_security)
+	content.add_child(save_btn)
+	content.add_child(UIKit.label("受保护位置（AI 工具永远不能直接读写）：res://.tablet_forge、res://.godot、user://tablet_ai_forge；res://addons/tablet_forge 禁止写入；project.godot 只能通过 project_setting_set 修改。终端命令是唯一能绕过这些限制的例外，因此默认关闭且每次必问。", 11, UIKit.FAINT, true))
+
+
+func _save_security() -> void:
+	var sec: Dictionary = app.config_store.config["security"]
+	sec["outside_project"] = "ask" if sec_outside_opt.selected == 0 else "deny"
+	var hr: Dictionary = sec.get("high_risk", {})
+	for op in sec_hr.keys():
+		var item: Dictionary = sec_hr[op]
+		var idx: int = int(item["opt"].selected)
+		hr[op] = item["vals"][maxi(0, idx)]
+	sec["high_risk"] = hr
+	sec["grant_ttl_minutes"] = int(sec_ttl.value)
+	app.save_config()
+	notify.emit("权限设置已保存，立即生效")
+	config_changed.emit()
+
+
+# ===========================================================================
+# AI 功能开关（DSH 风格）
+# ===========================================================================
+
+func _build_plugins() -> void:
+	_section_intro("AI 功能开关", "像配置 DSH 插件一样逐个开关 AI 能力。这里只限制 AI 调用；关闭后人类仍可手动使用画板、图像编辑器与配乐工作台。修改立即生效并写入项目配置。")
+	for p in ConfigStore.plugin_catalog():
+		var key := str(p["key"])
+		var enabled: bool = app.config_store.get_plugin_enabled(key)
+		var panel := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER_SOFT, 1, Vector4(14, 8, 12, 8))
+		var row := UIKit.hbox(10)
+		var left := UIKit.vbox(2)
+		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		left.add_child(UIKit.label(str(p["name"]), 14, UIKit.TEXT))
+		left.add_child(UIKit.label(str(p["desc"]), 11, UIKit.MUTED, true))
+		row.add_child(left)
+		var sw := CheckButton.new()
+		sw.button_pressed = enabled
+		sw.focus_mode = Control.FOCUS_NONE
+		sw.tooltip_text = "允许 AI 使用此能力"
+		sw.toggled.connect(_on_plugin_toggled.bind(key, str(p["name"])))
+		row.add_child(sw)
+		panel.add_child(row)
+		content.add_child(panel)
+	content.add_child(UIKit.label("建议：只保留当前项目需要的能力。想让 AI 更守规矩，可关闭「终端命令」「联网下载」，只在需要时打开。", 11, UIKit.FAINT, true))
+
+
+func _on_plugin_toggled(pressed: bool, key: String, name_cn: String) -> void:
+	app.config_store.set_plugin_enabled(key, pressed)
+	app.save_config()
+	notify.emit(("已开启 AI 能力：" if pressed else "已禁用 AI 能力：") + name_cn)
+	config_changed.emit()
+
+
+# ===========================================================================
+# MCP
+# ===========================================================================
+
+func _build_mcp() -> void:
+	_section_intro("MCP 服务器", "通过 Streamable HTTP 连接 MCP：初始化、列出工具、按需调用。工具以 mcp__服务器__工具 的形式交给 AI，调用前按“MCP 调用”策略确认。stdio 服务器请先用 HTTP 桥接。")
+	var top := UIKit.flow(8, 6)
+	var refresh_all_btn := UIKit.button("刷新全部连接", "secondary", true)
+	refresh_all_btn.pressed.connect(func(): app.mcp.refresh_all())
+	top.add_child(refresh_all_btn)
+	var add_btn := UIKit.button("新增服务器", "primary", true)
+	add_btn.pressed.connect(_mcp_new_form)
+	top.add_child(add_btn)
+	content.add_child(top)
+	mcp_list_box = UIKit.vbox(8)
+	content.add_child(mcp_list_box)
+	_rebuild_mcp_list()
+
+	content.add_child(UIKit.hline())
+	mcp_form_title = UIKit.label("新增 MCP 服务器", 14, UIKit.TEXT)
+	content.add_child(mcp_form_title)
+	mcp_id_edit = UIKit.line_edit("小写字母/数字/下划线，例如 filesystem")
+	mcp_id_edit.max_length = 24
+	_field_row("服务器 ID（创建后不可改）", mcp_id_edit)
+	mcp_name_edit = UIKit.line_edit("显示名称，例如 文件工具")
+	_field_row("显示名称", mcp_name_edit)
+	mcp_url_edit = UIKit.line_edit("https://example.com/mcp")
+	_field_row("URL（Streamable HTTP 端点）", mcp_url_edit)
+	mcp_token_edit = UIKit.line_edit("可选：Bearer Token；留空保持不变", true)
+	_field_row("访问令牌", mcp_token_edit)
+	mcp_enabled_check = UIKit.check_box("启用并连接", true)
+	content.add_child(mcp_enabled_check)
+	var form_btns := UIKit.flow(8, 6)
+	var save_btn := UIKit.button("保存并连接", "primary", true)
+	save_btn.pressed.connect(_mcp_save)
+	form_btns.add_child(save_btn)
+	var cancel_btn := UIKit.button("清空表单", "ghost", true)
+	cancel_btn.pressed.connect(_mcp_new_form)
+	form_btns.add_child(cancel_btn)
+	content.add_child(form_btns)
+	mcp_status = UIKit.label("", 12, UIKit.MUTED, true)
+	content.add_child(mcp_status)
+	content.add_child(UIKit.label("Token 单独保存在 user://tablet_ai_forge/secrets.json，不会写进项目配置。", 11, UIKit.FAINT, true))
+	_mcp_new_form()
+
+
+func _rebuild_mcp_list() -> void:
+	if mcp_list_box == null or not is_instance_valid(mcp_list_box):
+		return
+	UIKit.clear_children(mcp_list_box)
+	var ids: Array = app.mcp.state_ids()
+	if ids.is_empty():
+		var empty := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER_SOFT, 1, Vector4(14, 14, 14, 14))
+		empty.add_child(UIKit.label("还没有 MCP 服务器。添加后会立即尝试握手并拉取工具列表。", 12, UIKit.MUTED, true))
+		mcp_list_box.add_child(empty)
+		return
+	for id in ids:
+		var st: Dictionary = app.mcp.get_state(id)
+		var cfg: Dictionary = st.get("config", {})
+		var status := str(st.get("status", "idle"))
+		var p := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER_SOFT, 1, Vector4(14, 10, 12, 10))
+		var v := UIKit.vbox(6)
+		var head := UIKit.hbox(8)
+		head.add_child(UIKit.label(str(cfg.get("name", id)), 14, UIKit.TEXT))
+		var status_text := {"ready": "已连接", "connecting": "连接中…", "error": "连接失败", "disabled": "已停用", "idle": "待连接"}
+		var status_col := {"ready": UIKit.SUCCESS, "connecting": UIKit.WARN, "error": UIKit.DANGER, "disabled": UIKit.MUTED, "idle": UIKit.MUTED}
+		head.add_child(UIKit.chip(str(status_text.get(status, status)), status_col.get(status, UIKit.MUTED), UIKit.CARD2, UIKit.BORDER_SOFT))
+		if status == "ready":
+			head.add_child(UIKit.chip("%d 个工具" % st.get("tools", []).size(), UIKit.TEXT2, UIKit.CARD2, UIKit.BORDER_SOFT))
+		var sp := Control.new()
+		sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(sp)
+		var ref_btn := UIKit.button("刷新", "ghost", true)
+		ref_btn.disabled = status == "disabled"
+		ref_btn.pressed.connect(func(): app.mcp.refresh_server(str(id)))
+		head.add_child(ref_btn)
+		var edit_btn := UIKit.button("编辑", "secondary", true)
+		edit_btn.pressed.connect(_mcp_edit.bind(str(id)))
+		head.add_child(edit_btn)
+		var del_btn := UIKit.button("删除", "ghost", true)
+		del_btn.pressed.connect(_mcp_delete.bind(str(id)))
+		head.add_child(del_btn)
+		v.add_child(head)
+		var url := str(cfg.get("url", ""))
+		v.add_child(UIKit.label("%s · %s" % [str(id), Util.truncate(url, 80)], 11, UIKit.FAINT))
+		if status == "error" and str(st.get("error", "")) != "":
+			v.add_child(UIKit.label(str(st.get("error", "")), 12, UIKit.DANGER, true))
+		p.add_child(v)
+		mcp_list_box.add_child(p)
+
+
+func _on_mcp_changed() -> void:
+	if section == "mcp":
+		_rebuild_mcp_list()
+
+
+func _mcp_new_form() -> void:
+	mcp_edit_id = ""
+	if mcp_form_title != null and is_instance_valid(mcp_form_title):
+		mcp_form_title.text = "新增 MCP 服务器"
+		mcp_id_edit.text = ""
+		mcp_id_edit.editable = true
+		mcp_id_edit.placeholder_text = "小写字母/数字/下划线，例如 filesystem"
+		mcp_name_edit.text = ""
+		mcp_url_edit.text = ""
+		mcp_token_edit.text = ""
+		mcp_token_edit.placeholder_text = "可选：Bearer Token；留空保持不变"
+		mcp_enabled_check.button_pressed = true
+		mcp_status.text = ""
+
+
+func _mcp_edit(id: String) -> void:
+	var st: Dictionary = app.mcp.get_state(id)
+	if st.is_empty():
+		return
+	var cfg: Dictionary = st.get("config", {})
+	mcp_edit_id = id
+	mcp_form_title.text = "编辑 MCP 服务器：%s" % id
+	mcp_id_edit.text = id
+	mcp_id_edit.editable = false
+	mcp_name_edit.text = str(cfg.get("name", id))
+	mcp_url_edit.text = str(cfg.get("url", ""))
+	mcp_token_edit.text = ""
+	var ref_val := str(cfg.get("token_ref", "mcp_" + id))
+	mcp_token_edit.placeholder_text = "已保存 Token，留空保持不变" if app.config_store.get_secret(ref_val) != "" else "未设置 Token（可选）"
+	mcp_enabled_check.button_pressed = bool(cfg.get("enabled", true))
+	mcp_status.text = "正在编辑 %s；修改后点「保存并连接」。" % id
+	scroll.scroll_vertical = int(scroll.get_v_scroll_bar().max_value)
+
+
+func _mcp_save() -> void:
+	var raw_id := mcp_id_edit.text.strip_edges().to_lower()
+	if mcp_edit_id == "":
+		var ok_id := raw_id.length() >= 1 and raw_id.length() <= 24
+		if ok_id:
+			for ch in raw_id:
+				if not ((ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9") or ch == "_"):
+					ok_id = false
+					break
+		if not ok_id:
+			mcp_status.text = "服务器 ID 只能包含小写字母、数字、下划线，长度 1-24。"
+			return
+		if not app.mcp.get_state(raw_id).is_empty():
+			mcp_status.text = "这个 ID 已存在，请点列表里的「编辑」。"
+			return
+	else:
+		raw_id = mcp_edit_id
+	var url := mcp_url_edit.text.strip_edges()
+	if not (url.begins_with("http://") or url.begins_with("https://")):
+		mcp_status.text = "URL 必须以 http:// 或 https:// 开头。"
+		return
+	var name := mcp_name_edit.text.strip_edges()
+	if name == "":
+		name = raw_id
+	var token_ref := "mcp_" + raw_id
+	var servers: Array = app.config_store.config.get("mcp", {}).get("servers", [])
+	var found := false
+	for i in range(servers.size()):
+		if typeof(servers[i]) == TYPE_DICTIONARY and str(servers[i].get("id", "")) == raw_id:
+			servers[i]["name"] = name
+			servers[i]["url"] = url
+			servers[i]["enabled"] = mcp_enabled_check.button_pressed
+			servers[i]["token_ref"] = token_ref
+			if not servers[i].has("headers"):
+				servers[i]["headers"] = {}
+			found = true
+			break
+	if not found:
+		servers.append({"id": raw_id, "name": name, "url": url, "enabled": mcp_enabled_check.button_pressed, "token_ref": token_ref, "headers": {}, "timeout": 30})
+	app.config_store.config["mcp"]["servers"] = servers
+	if mcp_token_edit.text.strip_edges() != "":
+		app.config_store.set_secret(token_ref, mcp_token_edit.text.strip_edges())
+	app.save_config()
+	app.mcp.reload_from_config()
+	notify.emit("MCP 服务器 %s 已保存，开始连接…" % name)
+	mcp_status.text = "已保存，正在连接 %s；下方列表会显示握手与工具拉取结果。" % name
+	_mcp_new_form()
+	mcp_status.text = "正在连接，结果见上方列表。"
+	app.mcp.refresh_all()
+
+
+func _mcp_delete(id: String) -> void:
+	var servers: Array = app.config_store.config.get("mcp", {}).get("servers", [])
+	var kept: Array = []
+	for s in servers:
+		if typeof(s) == TYPE_DICTIONARY and str(s.get("id", "")) == id:
+			continue
+		kept.append(s)
+	app.config_store.config["mcp"]["servers"] = kept
+	app.config_store.set_secret("mcp_" + id, "")
+	app.save_config()
+	app.mcp.reload_from_config()
+	app.mcp.refresh_all()
+	if mcp_edit_id == id:
+		_mcp_new_form()
+	notify.emit("已删除 MCP 服务器：" + id)
+
+
+# ===========================================================================
+# 资源导入（给人类的便利入口）
+# ===========================================================================
+
+func _build_import() -> void:
+	_section_intro("资源导入", "人类的「导入」与 AI 的「下载」共用同一套下载/解压引擎。这里只允许导入到项目内；AI 下载则仍受权限与高危策略约束。")
+	content.add_child(UIKit.label("从网址下载并导入", 14, UIKit.TEXT))
+	imp_url = UIKit.line_edit("https://example.com/assets/pack.zip")
+	_field_row("资源网址（公网 http/https，内网地址会被拦截）", imp_url)
+	imp_dest = UIKit.line_edit("res://assets/imported/")
+	imp_dest.text = "res://assets/imported/"
+	_field_row("保存到项目目录（以 / 结尾，或具体文件路径）", imp_dest)
+	var opts := UIKit.flow(8, 6)
+	imp_extract = UIKit.check_box("zip 自动解压到同名子目录", true)
+	opts.add_child(imp_extract)
+	imp_overwrite = UIKit.check_box("允许覆盖已有文件", false)
+	opts.add_child(imp_overwrite)
+	content.add_child(opts)
+	imp_btn = UIKit.button("下载并导入", "primary")
+	imp_btn.pressed.connect(_on_human_download)
+	content.add_child(imp_btn)
+	imp_status = UIKit.label("", 12, UIKit.MUTED, true)
+	content.add_child(imp_status)
+
+	content.add_child(UIKit.hline())
+	content.add_child(UIKit.label("从设备选择文件导入", 14, UIKit.TEXT))
+	local_dest = UIKit.line_edit("res://assets/imported/")
+	local_dest.text = "res://assets/imported/"
+	_field_row("导入到项目目录", local_dest)
+	var local_btn := UIKit.button("选择本地文件并导入…", "secondary")
+	local_btn.pressed.connect(func(): import_dialog.popup_centered_ratio(0.8))
+	content.add_child(local_btn)
+	local_status = UIKit.label("支持任意文件（单个上限 200 MB）；同名文件会被覆盖。", 12, UIKit.MUTED, true)
+	content.add_child(local_status)
+
+	if import_dialog == null:
+		import_dialog = FileDialog.new()
+		import_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		import_dialog.access = FileDialog.ACCESS_FILESYSTEM
+		import_dialog.use_native_dialog = true
+		import_dialog.title = "选择要导入项目的文件"
+		import_dialog.file_selected.connect(_on_local_file_selected)
+		add_child(import_dialog)
+
+
+func _on_human_download() -> void:
+	if _import_busy:
+		return
+	var url := imp_url.text.strip_edges()
+	if url == "":
+		imp_status.text = "请先填写资源网址。"
+		return
+	_import_busy = true
+	imp_btn.disabled = true
+	imp_status.text = "正在下载并导入…（大文件请稍候）"
+	var dest := imp_dest.text.strip_edges()
+	var res: Dictionary = await app.tools.human_download(url, dest, imp_extract.button_pressed, imp_overwrite.button_pressed)
+	_import_busy = false
+	if not is_instance_valid(imp_status):
+		return
+	imp_btn.disabled = false
+	if bool(res.get("ok", false)):
+		imp_status.text = str(res.get("message", "导入完成"))
+		notify.emit("资源已导入项目")
+	else:
+		imp_status.text = "导入失败：" + str(res.get("error", "未知错误"))
+
+
+func _on_local_file_selected(path: String) -> void:
+	var res: Dictionary = app.tools.human_import_file(path, local_dest.text.strip_edges())
+	if bool(res.get("ok", false)):
+		local_status.text = str(res.get("message", "导入完成"))
+		notify.emit("本地文件已导入项目")
+	else:
+		local_status.text = "导入失败：" + str(res.get("error", "未知错误"))
+
+
+# ===========================================================================
+# 后台与界面
+# ===========================================================================
+
+func _build_background() -> void:
+	_section_intro("后台与界面", "半屏 = 停靠在 Godot 右侧（与检查器同区），全屏 = 专注浮层。配置写入 res://.tablet_forge/config.json。")
+	var keep := UIKit.check_box("保持屏幕常亮（防止熄屏停跑）", bool(app.config_store.config.get("background", {}).get("keep_screen_on", true)))
+	keep.toggled.connect(_on_keep_screen_toggled)
+	content.add_child(keep)
+	var autosave := UIKit.check_box("切到后台时自动保存会话与工程状态", bool(app.config_store.config.get("background", {}).get("autosave_on_focus_out", true)))
+	autosave.toggled.connect(_on_autosave_toggled)
+	content.add_child(autosave)
+
+	# 界面大小（字号与控件一起缩放；对 AI 面板、画板、配乐都生效）
+	var ui_row := UIKit.hbox(8)
+	ui_row.add_child(UIKit.label("界面大小", 12, UIKit.TEXT2))
+	var scale_opt := UIKit.option_button()
+	var scale_vals := [0.0, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.7, 2.0]
+	var scale_names := ["自动（触屏 130% / 桌面 100%）", "80%", "90%", "100%", "110%", "120%", "130%", "140%", "150%", "170%", "200%"]
+	for i in range(scale_vals.size()):
+		scale_opt.add_item(scale_names[i])
+		scale_opt.set_item_metadata(i, scale_vals[i])
+	var cur_scale: float = float(app.config_store.config.get("ui", {}).get("scale", 0.0))
+	var cur_idx := 0
+	for i in range(scale_vals.size()):
+		if absf(scale_vals[i] - cur_scale) < 0.01:
+			cur_idx = i
+	scale_opt.select(cur_idx)
+	scale_opt.item_selected.connect(_on_ui_scale_selected.bind(scale_opt))
+	ui_row.add_child(scale_opt)
+	content.add_child(ui_row)
+	content.add_child(UIKit.label("调大后字号、按钮与间距一起变大，适合平板/手机触屏；当前生效：%d%%（自动模式按设备决定）。" % int(round(app.ui_scale() * 100.0)), 11, UIKit.FAINT, true))
+
+	# 字体包（AI 面板 / 画板 / 配乐（含自绘卷帘、波形条、电平表）统一字体；支持系统字体包与自定义字体文件）
+	var font_row := UIKit.flow(8, 6)
+	font_row.add_child(UIKit.label("字体包", 12, UIKit.TEXT2))
+	var font_opt := UIKit.option_button()
+	font_opt.custom_minimum_size = Vector2(300, 36)
+	var cur_pack: String = app.ui_font_pack()
+	var cur_pack_idx: int = 0
+	for i in range(UIKit.FONT_PACKS.size()):
+		var pk_id: String = str(UIKit.FONT_PACKS[i][0])
+		font_opt.add_item(str(UIKit.FONT_PACKS[i][1]))
+		font_opt.set_item_metadata(i, pk_id)
+		if pk_id == cur_pack:
+			cur_pack_idx = i
+	font_opt.select(cur_pack_idx)
+	font_opt.item_selected.connect(_on_font_pack_selected.bind(font_opt))
+	font_row.add_child(font_opt)
+	var font_pick_btn := UIKit.button("选择字体文件…", "secondary", true)
+	font_pick_btn.tooltip_text = "选择 .ttf / .otf / .ttc / .woff 字体文件作为自定义字体包"
+	font_pick_btn.pressed.connect(_open_font_dialog)
+	font_row.add_child(font_pick_btn)
+	content.add_child(font_row)
+	var ffile_row := UIKit.hbox(6)
+	ffile_row.add_child(UIKit.label("字体文件", 12, UIKit.MUTED))
+	var font_edit := UIKit.line_edit("res://fonts/myfont.ttf 或磁盘上的绝对路径（.ttf / .otf / .ttc / .woff）")
+	font_edit.text = app.ui_font_file()
+	font_edit.custom_minimum_size = Vector2(240, 34)
+	font_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	font_edit.text_submitted.connect(_on_font_edit_submitted)
+	font_edit.focus_exited.connect(_on_font_edit_focus_exited.bind(font_edit))
+	ffile_row.add_child(font_edit)
+	content.add_child(ffile_row)
+	var font_state := "内置默认字体"
+	if cur_pack == "custom":
+		font_state = "自定义字体文件：%s" % (app.ui_font_file() if app.ui_font_file() != "" else "（未选择）")
+	elif cur_pack != "default":
+		font_state = UIKit.font_pack_label(cur_pack)
+	content.add_child(UIKit.label("当前字体：%s。字体包对 AI 面板、画板、配乐（含卷帘音符块、波形条、电平表等自绘区域）同时生效；自定义字体文件在项目内请用 res:// 路径，不可用时自动保留原字体。" % font_state, 11, UIKit.FAINT, true))
+	var font_sample := UIKit.panel(UIKit.CARD, 10, UIKit.BORDER, 1, Vector4(12, 8, 12, 8))
+	font_sample.add_child(UIKit.label("字体预览：像素工坊 Pixel Forge · 配乐画板对话 · C4 F#5 底鼓军鼓 · 0123456789 AaBbCc", 14, UIKit.TEXT, true))
+	content.add_child(font_sample)
+
+	var note := UIKit.panel(UIKit.WARN_BG, 12, UIKit.WARN_BORDER, 1, Vector4(14, 12, 14, 12))
+	var nv := UIKit.vbox(6)
+	nv.add_child(UIKit.label("关于「切到后台 / 熄屏也不关掉」", 13, UIKit.WARN))
+	nv.add_child(UIKit.label("插件会在运行时请求系统保持屏幕常亮，并在失去焦点时立即保存会话、记忆与沙箱状态；回到前台会恢复上次会话，AI 的权限申请也不会丢失。\n\n边界说明：这是 Godot 编辑器插件，不是独立 Android 前台服务。如果 Android 系统把整个 Godot 编辑器挂起或杀掉，纯 GDScript 无法让模型请求在熄屏后继续跑；因此默认用「保持亮屏」来防止熄屏停跑。若你需要真正的熄屏后台执行，需要另配常驻运行器/前台服务。", 12, UIKit.TEXT2, true))
+	note.add_child(nv)
+	content.add_child(note)
+
+	var mode_row := UIKit.hbox(8)
+	mode_row.add_child(UIKit.label("下次打开默认窗口", 12, UIKit.TEXT2))
+	var mode_opt := UIKit.option_button()
+	mode_opt.add_item("半屏（右侧停靠）")
+	mode_opt.add_item("全屏")
+	mode_opt.select(0 if str(app.config_store.config.get("ui", {}).get("mode", "half")) == "half" else 1)
+	mode_opt.item_selected.connect(func(idx):
+		app.config_store.config["ui"]["mode"] = "half" if idx == 0 else "full"
+		app.save_config()
+		notify.emit("默认窗口已保存；下次打开生效，右上角按钮可随时切换")
+	)
+	mode_row.add_child(mode_opt)
+	content.add_child(mode_row)
+
+	content.add_child(UIKit.hline())
+	content.add_child(UIKit.label("数据位置", 14, UIKit.TEXT))
+	var cfg_l := UIKit.label("项目配置（不含密钥）：res://.tablet_forge/config.json\n凭据：user://tablet_ai_forge/secrets.json（不随项目提交）\n项目会话 / 快照 / 记忆 / 画板 / 配乐：\n" + app.data_dir, 12, UIKit.MUTED, true)
+	content.add_child(cfg_l)
+	var btn_row := UIKit.flow(8, 6)
+	var open_cfg := UIKit.button("打开项目配置目录", "secondary", true)
+	open_cfg.pressed.connect(func(): OS.shell_open(app.project_root.path_join(".tablet_forge")))
+	btn_row.add_child(open_cfg)
+	var open_data := UIKit.button("打开项目数据目录", "secondary", true)
+	open_data.pressed.connect(func(): OS.shell_open(app.data_dir))
+	btn_row.add_child(open_data)
+	content.add_child(btn_row)
+
+	content.add_child(UIKit.hline())
+	content.add_child(UIKit.label("插件信息与协议见「关于」页。", 12, UIKit.FAINT, true))
+
+
+# ===========================================================================
+# 关于
+# ===========================================================================
+
+func _load_about_icon() -> Texture2D:
+	var svg_path := "res://addons/tablet_forge/icon.svg"
+	if not FileAccess.file_exists(svg_path):
+		return null
+	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(svg_path)
+	var img := Image.new()
+	if img.load_svg_from_buffer(bytes, 1.0) != OK:
+		return null
+	return ImageTexture.create_from_image(img)
+
+
+func _build_about() -> void:
+	content.add_child(UIKit.label("关于", 14, UIKit.TEXT))
+	var card := UIKit.panel(UIKit.CARD, 14, UIKit.BORDER_SOFT, 1, Vector4(14, 14, 14, 14))
+	var row := UIKit.hbox(12)
+	var tex := _load_about_icon()
+	if tex != null:
+		var tr := TextureRect.new()
+		tr.texture = tex
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.custom_minimum_size = Vector2(64, 64)
+		tr.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.add_child(tr)
+	var tv := UIKit.vbox(4)
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tv.add_child(UIKit.label("像素工坊 Pixel Forge", 16, UIKit.TEXT))
+	tv.add_child(UIKit.label("版本 1.0.0 · 适配 Godot 4.7.x · 纯 GDScript", 12, UIKit.MUTED))
+	tv.add_child(UIKit.label("专攻像素游戏的平板开发工作台：AI 助手停靠右侧；开发（参考图→标注→流程）、画板、配乐是编辑器顶栏的三个主屏幕。", 12, UIKit.TEXT2, true))
+	tv.add_child(UIKit.label("开源协议：MIT License", 12, UIKit.ACCENT))
+	row.add_child(tv)
+	card.add_child(row)
+	content.add_child(card)
+
+	content.add_child(UIKit.label("版权与许可", 13, UIKit.TEXT))
+	content.add_child(UIKit.label("Copyright (c) 2026 Pixel Forge Contributors · SPDX-License-Identifier: MIT\n本许可覆盖整套插件（AI 助手 / 像素开发 / 像素画板 / 像素配乐），全部为独立原创实现，不含第三方代码或音频素材。\n允许任何人免费使用、复制、修改、合并、发布、分发、再授权和/或销售本软件副本，只需在所有副本中保留版权声明与许可声明；软件按“原样”提供，不附带任何明示或暗示的担保。完整条款见插件目录下的 LICENSE 文件。", 12, UIKit.MUTED, true))
+
+	var btns := UIKit.flow(8, 6)
+	var lic_btn := UIKit.button("打开 LICENSE 文件", "secondary", true)
+	lic_btn.pressed.connect(func():
+		var p := ProjectSettings.globalize_path("res://addons/tablet_forge/LICENSE")
+		if FileAccess.file_exists(p):
+			OS.shell_open(p)
+		else:
+			notify.emit("未找到 LICENSE 文件")
+	)
+	btns.add_child(lic_btn)
+	var icon_dir_btn := UIKit.button("打开插件目录", "ghost", true)
+	icon_dir_btn.pressed.connect(func(): OS.shell_open(ProjectSettings.globalize_path("res://addons/tablet_forge")))
+	btns.add_child(icon_dir_btn)
+	content.add_child(btns)
+
+	content.add_child(UIKit.hline())
+	content.add_child(UIKit.label("顶栏工具", 13, UIKit.TEXT))
+	content.add_child(UIKit.label("「开发」「画板」「配乐」是同一套件里的三个独立主屏幕插件（addons/tablet_forge_lab、addons/tablet_forge_art、addons/tablet_forge_music），与 AI 助手共用配置、沙箱与工程文件。「开发」页负责参考图标注、AI 标注、开发流程与七宗罪范围守门。如顶栏没有这三个选项，请在 项目 → 项目设置 → 插件 中启用「像素开发」「像素画板」「像素配乐」。", 12, UIKit.MUTED, true))
+
+	content.add_child(UIKit.hline())
+	content.add_child(UIKit.label("数据位置", 13, UIKit.TEXT))
+	content.add_child(UIKit.label("项目配置（不含密钥）：res://.tablet_forge/config.json\n凭据：user://tablet_ai_forge/secrets.json（不随项目提交）\n开发页：res://.tablet_forge/lab.json（参考图副本在 .tablet_forge/refs/，流程可导出 dev_plan.md）\n会话 / 快照 / 记忆 / 画板 / 配乐数据：\n" + app.data_dir, 12, UIKit.MUTED, true))
+	var data_btns := UIKit.flow(8, 6)
+	var open_cfg := UIKit.button("打开项目配置目录", "secondary", true)
+	open_cfg.pressed.connect(func(): OS.shell_open(app.project_root.path_join(".tablet_forge")))
+	data_btns.add_child(open_cfg)
+	var open_data := UIKit.button("打开项目数据目录", "secondary", true)
+	open_data.pressed.connect(func(): OS.shell_open(app.data_dir))
+	data_btns.add_child(open_data)
+	content.add_child(data_btns)
+
+
+func _on_font_pack_selected(idx: int, opt: OptionButton) -> void:
+	var pack := str(opt.get_item_metadata(idx))
+	if pack == "custom":
+		# 自定义字体包：有可用文件就直接用；没有就先弹文件选择
+		if app.ui_font_file() == "" or not UIKit.font_file_exists(app.ui_font_file()):
+			_open_font_dialog()
+			call_deferred("_rebuild")
+			return
+	if app.set_ui_font(pack, app.ui_font_file()):
+		notify.emit("字体包已切换：" + UIKit.font_pack_label(pack))
+		config_changed.emit()
+	else:
+		notify.emit("字体切换失败：" + UIKit.last_font_error)
+	call_deferred("_rebuild")
+
+
+func _open_font_dialog() -> void:
+	if font_dialog == null or not is_instance_valid(font_dialog):
+		font_dialog = FileDialog.new()
+		font_dialog.title = "选择字体文件（ttf / otf / ttc / woff）"
+		font_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		font_dialog.access = FileDialog.ACCESS_FILESYSTEM
+		font_dialog.use_native_dialog = false
+		font_dialog.filters = PackedStringArray(["*.ttf, *.otf, *.ttc, *.woff, *.woff2 ; 字体文件"])
+		font_dialog.file_selected.connect(_on_font_file_selected)
+		add_child(font_dialog)
+	var cur_f: String = app.ui_font_file()
+	var abs_f: String = UIKit.font_file_abs(cur_f)
+	if abs_f != "":
+		font_dialog.current_dir = abs_f.get_base_dir()
+	font_dialog.popup_centered_ratio(0.6)
+
+
+func _on_font_file_selected(path: String) -> void:
+	var p: String = path
+	var loc: String = ProjectSettings.localize_path(path)
+	if loc.begins_with("res://"):
+		p = loc
+	_apply_custom_font(p)
+
+
+func _apply_custom_font(path: String) -> void:
+	var p: String = path.strip_edges()
+	if p == "":
+		call_deferred("_rebuild")
+		return
+	if app.set_ui_font("custom", p):
+		notify.emit("自定义字体包已启用：" + p.get_file())
+		config_changed.emit()
+	else:
+		notify.emit("字体加载失败：" + UIKit.last_font_error)
+	call_deferred("_rebuild")
+
+
+func _on_font_edit_submitted(text: String) -> void:
+	if text.strip_edges() == app.ui_font_file() and app.ui_font_pack() == "custom":
+		return
+	_apply_custom_font(text)
+
+
+func _on_font_edit_focus_exited(edit: LineEdit) -> void:
+	if edit == null or not is_instance_valid(edit):
+		return
+	var t: String = edit.text.strip_edges()
+	if t == app.ui_font_file():
+		return
+	if t != "":
+		_apply_custom_font(t)
+
+
+func _on_ui_scale_selected(idx: int, opt: OptionButton) -> void:
+	var v: float = float(opt.get_item_metadata(idx))
+	app.set_ui_scale(v)
+	var now: int = int(round(app.ui_scale() * 100.0))
+	notify.emit("界面大小已设为 %d%%" % now)
+	config_changed.emit()
+	# 重建当前页，让「当前生效」提示与按钮文字按新字号重新排版
+	call_deferred("_rebuild")
+
+
+func _on_keep_screen_toggled(pressed: bool) -> void:
+	app.config_store.config["background"]["keep_screen_on"] = pressed
+	app.save_config()
+	notify.emit("屏幕常亮已开启" if pressed else "屏幕常亮已关闭")
+	config_changed.emit()
+
+
+func _on_autosave_toggled(pressed: bool) -> void:
+	app.config_store.config["background"]["autosave_on_focus_out"] = pressed
+	app.save_config()
+	config_changed.emit()
+
+
+func on_shown() -> void:
+	_rebuild()
