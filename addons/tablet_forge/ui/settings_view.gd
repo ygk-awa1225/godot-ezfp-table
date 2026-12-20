@@ -17,6 +17,7 @@ const SECTIONS := [
 	["models", "模型与计费"],
 	["security", "权限与高危"],
 	["plugins", "AI 功能开关"],
+	["vcmds", "虚拟命令"],
 	["mcp", "MCP"],
 	["import", "资源导入"],
 	["background", "后台与界面"],
@@ -66,6 +67,14 @@ var mcp_token_edit: LineEdit
 var mcp_enabled_check: CheckBox
 var mcp_form_title: Label
 var mcp_status: Label
+
+# 虚拟命令
+var vcmd_edit_id: String = ""
+var vcmd_name_edit: LineEdit
+var vcmd_input_edit: TextEdit
+var vcmd_perm_checks: Dictionary = {}
+var vcmd_list_box: VBoxContainer
+var vcmd_form_title: Label
 
 # 导入
 var imp_url: LineEdit
@@ -123,6 +132,7 @@ func _rebuild() -> void:
 		"models": _build_models()
 		"security": _build_security()
 		"plugins": _build_plugins()
+		"vcmds": _build_vcmds()
 		"mcp": _build_mcp()
 		"import": _build_import()
 		"background": _build_background()
@@ -368,18 +378,23 @@ func _save_models() -> void:
 
 func _build_security() -> void:
 	_section_intro("权限与高危操作", "项目内默认放行；项目外路径必须逐次申请，或本次运行内记住（默认 30 分钟，重启即清空）。绝对不存在“静默允许项目外访问”的开关。")
-	var outside_row_panel := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER_SOFT, 1, Vector4(14, 10, 14, 10))
-	var ov := UIKit.vbox(6)
-	ov.add_child(UIKit.label("项目外路径", 14, UIKit.TEXT))
-	ov.add_child(UIKit.label("读取或写入项目根目录以外的任意路径。写入会额外标记为高危。", 11, UIKit.MUTED, true))
+	content.add_child(UIKit.hline(UIKit.BORDER))
+
+	# 项目外路径
+	var oh := UIKit.vbox(2)
+	oh.add_child(UIKit.label("项目外路径", 14, UIKit.TEXT))
+	oh.add_child(UIKit.label("读取或写入项目根目录以外的任意路径。写入会额外标记为高危。", 11, UIKit.MUTED, true))
+	content.add_child(oh)
 	sec_outside_opt = UIKit.option_button()
 	sec_outside_opt.add_item("逐次申请（推荐）")
 	sec_outside_opt.add_item("一律拒绝")
 	sec_outside_opt.select(0 if str(app.config_store.config.get("security", {}).get("outside_project", "ask")) == "ask" else 1)
-	ov.add_child(sec_outside_opt)
-	outside_row_panel.add_child(ov)
-	content.add_child(outside_row_panel)
+	sec_outside_opt.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	sec_outside_opt.custom_minimum_size = Vector2(150, 40)
+	content.add_child(sec_outside_opt)
 
+	# 高危操作策略：平铺列表，每行之间只用一条细线分隔（不套卡片框）
+	content.add_child(UIKit.hline(UIKit.BORDER))
 	content.add_child(UIKit.label("高危操作策略", 14, UIKit.TEXT))
 	var hr: Dictionary = app.config_store.config.get("security", {}).get("high_risk", {})
 	var ops := [
@@ -392,8 +407,8 @@ func _build_security() -> void:
 		["shell", "执行终端命令", "run_command 拥有当前进程权限，可绕过路径限制，因此只能“需确认”或“禁止”"]
 	]
 	sec_hr.clear()
-	for op in ops:
-		var p := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER_SOFT, 1, Vector4(14, 8, 14, 8))
+	for i in range(ops.size()):
+		var op: Array = ops[i]
 		var row := UIKit.hbox(10)
 		var left := UIKit.vbox(2)
 		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -418,19 +433,20 @@ func _build_security() -> void:
 		o.select(maxi(0, vals.find(cur)))
 		row.add_child(o)
 		sec_hr[str(op[0])] = {"opt": o, "vals": vals}
-		p.add_child(row)
-		content.add_child(p)
+		content.add_child(row)
+		if i < ops.size() - 1:
+			content.add_child(UIKit.hline())
 
-	var ttl_panel := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER_SOFT, 1, Vector4(14, 10, 14, 10))
-	var tv := UIKit.vbox(6)
+	content.add_child(UIKit.hline(UIKit.BORDER))
+	var tv := UIKit.vbox(2)
 	tv.add_child(UIKit.label("运行期授权有效期", 14, UIKit.TEXT))
 	tv.add_child(UIKit.label("在审批条选择“本次运行记住”后，授权仅保存在内存里，到期或编辑器重启自动失效；0 表示直到本次编辑器关闭。", 11, UIKit.MUTED, true))
+	content.add_child(tv)
 	sec_ttl = UIKit.spin_box(0, 1440, 5, float(app.config_store.config.get("security", {}).get("grant_ttl_minutes", 30)))
 	sec_ttl.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	tv.add_child(sec_ttl)
-	ttl_panel.add_child(tv)
-	content.add_child(ttl_panel)
+	content.add_child(sec_ttl)
 
+	content.add_child(UIKit.hline(UIKit.BORDER))
 	var save_btn := UIKit.button("保存权限设置", "primary")
 	save_btn.pressed.connect(_save_security)
 	content.add_child(save_btn)
@@ -457,11 +473,13 @@ func _save_security() -> void:
 # ===========================================================================
 
 func _build_plugins() -> void:
-	_section_intro("AI 功能开关", "像配置 DSH 插件一样逐个开关 AI 能力。这里只限制 AI 调用；关闭后人类仍可手动使用画板、图像编辑器与配乐工作台。修改立即生效并写入项目配置。")
-	for p in ConfigStore.plugin_catalog():
+	_section_intro("AI 功能开关", "逐个开关 AI 能力。这里只限制 AI 调用；关闭后人类仍可手动使用画板、图像编辑器与配乐工作台。修改立即生效并写入项目配置。")
+	content.add_child(UIKit.hline(UIKit.BORDER))
+	var plugs: Array = ConfigStore.plugin_catalog()
+	for pi in range(plugs.size()):
+		var p: Dictionary = plugs[pi]
 		var key := str(p["key"])
 		var enabled: bool = app.config_store.get_plugin_enabled(key)
-		var panel := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER_SOFT, 1, Vector4(14, 8, 12, 8))
 		var row := UIKit.hbox(10)
 		var left := UIKit.vbox(2)
 		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -474,8 +492,10 @@ func _build_plugins() -> void:
 		sw.tooltip_text = "允许 AI 使用此能力"
 		sw.toggled.connect(_on_plugin_toggled.bind(key, str(p["name"])))
 		row.add_child(sw)
-		panel.add_child(row)
-		content.add_child(panel)
+		content.add_child(row)
+		if pi < plugs.size() - 1:
+			content.add_child(UIKit.hline())
+	content.add_child(UIKit.hline(UIKit.BORDER))
 	content.add_child(UIKit.label("建议：只保留当前项目需要的能力。想让 AI 更守规矩，可关闭「终端命令」「联网下载」，只在需要时打开。", 11, UIKit.FAINT, true))
 
 
@@ -1041,3 +1061,156 @@ func _on_autosave_toggled(pressed: bool) -> void:
 
 func on_shown() -> void:
 	_rebuild()
+
+
+# ===========================================================================
+# 虚拟命令：用户自定义命令（名称 / 输入文本 / 需要的权限），AI 通过 vcmd_run 调用
+# ===========================================================================
+
+func _build_vcmds() -> void:
+	_section_intro("虚拟命令", "给 AI 用的自定义命令：每条命令有一段输入文本（交给 AI 的指令，可用 {{input}} 接收补充输入）和它需要的权限；AI 调用时按声明的权限逐项确认。")
+	vcmd_list_box = UIKit.vbox(4)
+	content.add_child(vcmd_list_box)
+	content.add_child(UIKit.hline(UIKit.BORDER))
+	vcmd_form_title = UIKit.label("新建命令", 14, UIKit.TEXT)
+	content.add_child(vcmd_form_title)
+	content.add_child(UIKit.label("名称", 12, UIKit.MUTED))
+	vcmd_name_edit = UIKit.line_edit("例如：检查脚本规范")
+	vcmd_name_edit.max_length = 40
+	content.add_child(vcmd_name_edit)
+	content.add_child(UIKit.label("输入文本（交给 AI 的指令，可用 {{input}} 接收补充输入）", 12, UIKit.MUTED))
+	vcmd_input_edit = UIKit.text_edit("写清楚要 AI 做什么……")
+	vcmd_input_edit.custom_minimum_size = Vector2(0, 120)
+	content.add_child(vcmd_input_edit)
+	content.add_child(UIKit.label("需要的权限", 12, UIKit.MUTED))
+	var pm := UIKit.flow(10, 2)
+	vcmd_perm_checks.clear()
+	for it in app.vcmd.PERM_OPTS:
+		var k := str(it[0])
+		var cb := UIKit.check_box(str(it[1]), k == "read")
+		cb.tooltip_text = str(it[2])
+		cb.custom_minimum_size = Vector2(0, 36)
+		pm.add_child(cb)
+		vcmd_perm_checks[k] = cb
+	content.add_child(pm)
+	var btns := UIKit.hbox(8)
+	var save_b := UIKit.button("保存命令", "primary")
+	save_b.pressed.connect(_on_vcmd_save)
+	btns.add_child(save_b)
+	var clear_b := UIKit.button("清空表单", "ghost")
+	clear_b.pressed.connect(_on_vcmd_clear)
+	btns.add_child(clear_b)
+	content.add_child(btns)
+	content.add_child(UIKit.label("默认只勾「读取项目」：调用无需确认。勾了写文件 / 场景 / 项目设置 / 联网 / 终端或「每次确认」时，AI 调用该命令前会先弹出确认条，是否放行仍受「权限与高危」策略约束。", 11, UIKit.FAINT, true))
+	_rebuild_vcmd_list()
+
+
+func _rebuild_vcmd_list() -> void:
+	if vcmd_list_box == null or not is_instance_valid(vcmd_list_box):
+		return
+	UIKit.clear_children(vcmd_list_box)
+	var items: Array = app.vcmd.all()
+	if items.is_empty():
+		vcmd_list_box.add_child(UIKit.label("还没有命令。", 12, UIKit.MUTED))
+		return
+	for i in range(items.size()):
+		var c: Dictionary = items[i]
+		var row := UIKit.hbox(8)
+		var left := UIKit.vbox(2)
+		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		left.add_child(UIKit.label(str(c.get("name", "")), 14, UIKit.TEXT))
+		var meta := str(app.vcmd.perms_summary(c.get("perms", [])))
+		var preview := str(c.get("input", "")).replace("\n", " ").strip_edges()
+		if preview.length() > 60:
+			preview = preview.substr(0, 60) + "…"
+		left.add_child(UIKit.label("权限：" + meta + (" · " + preview if preview != "" else ""), 11, UIKit.MUTED, true))
+		row.add_child(left)
+		var sw := CheckButton.new()
+		sw.button_pressed = bool(c.get("enabled", true))
+		sw.focus_mode = Control.FOCUS_NONE
+		sw.tooltip_text = "启用 / 停用该命令"
+		sw.toggled.connect(_on_vcmd_enabled_toggled.bind(str(c.get("id", ""))))
+		row.add_child(sw)
+		var eb := UIKit.button("编辑", "secondary", true)
+		eb.pressed.connect(_on_vcmd_edit.bind(str(c.get("id", ""))))
+		row.add_child(eb)
+		var db := UIKit.button("删除", "danger", true)
+		db.pressed.connect(_on_vcmd_delete.bind(str(c.get("id", ""))))
+		row.add_child(db)
+		vcmd_list_box.add_child(row)
+		if i < items.size() - 1:
+			vcmd_list_box.add_child(UIKit.hline())
+
+
+func _on_vcmd_edit(id: String) -> void:
+	var c: Dictionary = app.vcmd.find(id)
+	if c.is_empty():
+		return
+	vcmd_edit_id = str(c.get("id", ""))
+	if vcmd_form_title != null:
+		vcmd_form_title.text = "编辑命令：" + str(c.get("name", ""))
+	if vcmd_name_edit != null:
+		vcmd_name_edit.text = str(c.get("name", ""))
+	if vcmd_input_edit != null:
+		vcmd_input_edit.text = str(c.get("input", ""))
+	var perms: Array = c.get("perms", [])
+	for k in vcmd_perm_checks.keys():
+		if vcmd_perm_checks[k] != null and is_instance_valid(vcmd_perm_checks[k]):
+			vcmd_perm_checks[k].button_pressed = str(k) in perms
+
+
+func _on_vcmd_clear() -> void:
+	vcmd_edit_id = ""
+	if vcmd_form_title != null:
+		vcmd_form_title.text = "新建命令"
+	if vcmd_name_edit != null:
+		vcmd_name_edit.text = ""
+	if vcmd_input_edit != null:
+		vcmd_input_edit.text = ""
+	for k in vcmd_perm_checks.keys():
+		if vcmd_perm_checks[k] != null and is_instance_valid(vcmd_perm_checks[k]):
+			vcmd_perm_checks[k].button_pressed = str(k) == "read"
+
+
+func _vcmd_selected_perms() -> Array:
+	var out: Array = []
+	for it in app.vcmd.PERM_OPTS:
+		var k := str(it[0])
+		if vcmd_perm_checks.has(k) and vcmd_perm_checks[k] != null and is_instance_valid(vcmd_perm_checks[k]) and vcmd_perm_checks[k].button_pressed:
+			out.append(k)
+	return out
+
+
+func _on_vcmd_save() -> void:
+	if vcmd_name_edit == null or vcmd_input_edit == null:
+		return
+	var nm := vcmd_name_edit.text.strip_edges()
+	if nm == "":
+		notify.emit("命令名称不能为空")
+		return
+	var txt := vcmd_input_edit.text
+	var perms := _vcmd_selected_perms()
+	if vcmd_edit_id != "":
+		var ok_up: bool = app.vcmd.update(vcmd_edit_id, nm, txt, perms)
+		if not ok_up:
+			notify.emit("保存失败：名称与其他命令重复")
+			return
+	else:
+		var made: Dictionary = app.vcmd.add(nm, txt, perms)
+		if made.is_empty():
+			notify.emit("保存失败：已有同名命令")
+			return
+	_on_vcmd_clear()
+	_rebuild_vcmd_list()
+	notify.emit("虚拟命令已保存")
+
+
+func _on_vcmd_delete(id: String) -> void:
+	if app.vcmd.remove(id):
+		if vcmd_edit_id == id:
+			_on_vcmd_clear()
+		_rebuild_vcmd_list()
+
+
+func _on_vcmd_enabled_toggled(on: bool, id: String) -> void:
+	app.vcmd.set_enabled(id, on)

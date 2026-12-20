@@ -23,11 +23,11 @@ signal notify(text: String)
 signal fullscreen_requested(on: bool)
 
 const TRACK_COLORS := [Color("#9BE8CF"), Color("#9CC2FF"), Color("#D7B8FF"), Color("#FFCF7A"), Color("#FF9FB2"), Color("#8FE3C0"), Color("#7FD0FF"), Color("#E8C27A")]
-const INST_OPTS := [["pluck", "拨弦 pluck"], ["bass", "贝斯 bass"], ["pad", "柔和 pad"], ["sine", "正弦 sine"], ["triangle", "三角 tri"], ["square", "方波 square"], ["saw", "锯齿 saw"], ["pulse25", "脉冲25% pulse"], ["pulse12", "脉冲12% pulse"], ["bell", "钟琴 bell"], ["organ", "风琴 organ"], ["drumkit", "鼓组 drums"], ["sampler", "采样器 sampler"]]
+const INST_OPTS := [["pluck", "拨弦 pluck"], ["bass", "贝斯 bass"], ["pad", "柔和 pad"], ["sine", "正弦 sine"], ["triangle", "三角 tri"], ["square", "方波 square"], ["saw", "锯齿 saw"], ["pulse25", "脉冲25% pulse"], ["pulse12", "脉冲12% pulse"], ["bell", "钟琴 bell"], ["organ", "风琴 organ"], ["lead", "主音 lead"], ["chipbass", "芯片贝斯 chipbass"], ["sub", "次低音 sub"], ["fm", "电钢 fm"], ["brass", "铜管 brass"], ["strings", "弦乐 strings"], ["flute", "长笛 flute"], ["marimba", "马林巴 marimba"], ["koto", "古筝 koto"], ["noise", "噪声 noise"], ["drumkit", "鼓组 drums"], ["sampler", "采样器 sampler"]]
 const FX_OPTS := [["reverb", "混响", "混响空间感（循环尾音回卷）"], ["drive", "失真", "软削波过载，给 8bit 音色加颗粒"], ["crush", "降位", "位深与采样率降级，8bit 脏化"], ["chorus", "合唱", "调制延迟加厚音色"], ["comp", "压缩", "动态压缩并提升响度"], ["hp", "高通", "切掉低频，让混音更干净"]]
 const MFX_OPTS := [["reverb", "主混响", "整首混响（母带级）"], ["drive", "主失真", "整首过载"], ["crush", "主降位", "整首降位（lo-fi / 8bit 母带）"], ["comp", "主压缩", "整首动态压缩"]]
 const CHORD_OPTS := [["off", "单音"], ["major", "大三和弦"], ["minor", "小三和弦"], ["maj7", "大七和弦"], ["min7", "小七和弦"], ["sus4", "挂四和弦"], ["power", "五度强力和弦"], ["octave", "八度叠加"]]
-const CHIP_INST_OPTS := [["square", "方波 square"], ["pulse25", "脉冲25% pulse"], ["pulse12", "脉冲12% pulse"], ["triangle", "三角 tri"], ["saw", "锯齿 saw"], ["drumkit", "鼓组 drums"]]
+const CHIP_INST_OPTS := [["square", "方波 square"], ["pulse25", "脉冲25% pulse"], ["pulse12", "脉冲12% pulse"], ["triangle", "三角 tri"], ["saw", "锯齿 saw"], ["lead", "主音 lead"], ["chipbass", "芯片贝斯 chipbass"], ["noise", "噪声 noise"], ["drumkit", "鼓组 drums"]]
 const DRAWER_TABS := [["track", "轨道"], ["mix", "混音"], ["fx", "效果"], ["bar", "小节"], ["export", "导出"]]
 const CHIP_FX_KEYS := ["drive", "crush", "hp"]
 const CHIP_MFX_KEYS := ["drive", "crush"]
@@ -484,7 +484,8 @@ func build(p_app) -> void:
 	grid_scroll = ScrollContainer.new()
 	grid_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	grid_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	# 卷帘行多（25 键旋律 / 16 件鼓）时允许纵向滚动，避免把底部常驻面板顶出屏幕
+	grid_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	grid_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	piano_roll = PianoRoll.new()
 	piano_roll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -967,7 +968,7 @@ func build(p_app) -> void:
 	var bp_mode_row := UIKit.hbox(4)
 	bottom_inst_btn = UIKit.button("♪ 音色", "tab")
 	bottom_inst_btn.custom_minimum_size = Vector2(82, 32)
-	bottom_inst_btn.tooltip_text = "底部面板：音色列表（8bit 只显示 6 种芯片音色）"
+	bottom_inst_btn.tooltip_text = "底部面板：音色列表（8bit 只显示芯片音色）"
 	bottom_inst_btn.pressed.connect(_on_drawer_tab.bind("inst"))
 	bp_mode_row.add_child(bottom_inst_btn)
 	bottom_pan_btn = UIKit.button("⇄ 左右", "tab")
@@ -1102,7 +1103,7 @@ func build(p_app) -> void:
 	var nv := UIKit.vbox(10)
 	var ntitle := UIKit.label("选择新建的工程类型（覆盖当前工程，可撤销）", 13, UIKit.TEXT)
 	nv.add_child(ntitle)
-	nv.add_child(UIKit.label("标准：完整工作台 — 13 种音色（含 8bit 芯片音色与采样器）、完整效果链、MIDI 导入导出。", 12, UIKit.MUTED, true))
+	nv.add_child(UIKit.label("标准：完整工作台 — 21 种旋律音色 + 16 件鼓（含 8bit 芯片音色与采样器）、完整效果链、MIDI 导入导出。", 12, UIKit.MUTED, true))
 	nv.add_child(UIKit.label("8bit 简化：只留方波 / 脉冲 / 三角 / 锯齿 / 鼓组，隐藏混响、合唱、压缩、延迟、采样器等 8bit 用不上的功能。", 12, UIKit.MUTED, true))
 	var nrow := UIKit.hbox(8)
 	var nstd := UIKit.button("新建 · 标准", "secondary")
@@ -1553,7 +1554,7 @@ func _sync_track_controls() -> void:
 	var duty_v: int = int(round(clampf(float(tr.get("duty", 0.0)), 0.0, 50.0)))
 	if duty_slider != null:
 		duty_slider.set_value_no_signal(duty_v)
-	var is_pulse: bool = inst == "square" or inst == "pulse25" or inst == "pulse12"
+	var is_pulse: bool = inst == "square" or inst == "pulse25" or inst == "pulse12" or inst == "lead"
 	if duty_grp != null and is_instance_valid(duty_grp):
 		duty_grp.visible = is_pulse
 	if duty_label != null:

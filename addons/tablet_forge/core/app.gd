@@ -16,6 +16,7 @@ const SessionStore = preload("res://addons/tablet_forge/core/session_store.gd")
 const McpClient = preload("res://addons/tablet_forge/core/mcp.gd")
 const Providers = preload("res://addons/tablet_forge/core/providers.gd")
 const MusicStudio = preload("res://addons/tablet_forge/core/music_studio.gd")
+const VirtualCmd = preload("res://addons/tablet_forge/core/vcmd.gd")
 const ToolRegistry = preload("res://addons/tablet_forge/core/tools.gd")
 const AgentLoop = preload("res://addons/tablet_forge/core/agent.gd")
 const EditorBridge = preload("res://addons/tablet_forge/core/editor_bridge.gd")
@@ -41,6 +42,7 @@ var session_store
 var mcp
 var providers
 var music
+var vcmd
 var tools
 var agent
 var ui_handler: Callable = Callable()
@@ -88,6 +90,7 @@ func _init(p_host: Node) -> void:
 	mcp = McpClient.new(config_store, host)
 	providers = Providers.new(config_store, host, ledger)
 	music = MusicStudio.new(data_dir)
+	vcmd = VirtualCmd.new(data_dir)
 	tools = ToolRegistry.new(self)
 	agent = AgentLoop.new(self)
 	agent.load_or_create()

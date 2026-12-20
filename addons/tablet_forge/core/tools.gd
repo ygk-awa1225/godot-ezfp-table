@@ -86,13 +86,16 @@ func get_openai_tools() -> Array:
 		t.append(_fn("image_info", "读取图片基本信息：宽高、透明通道、文件大小。", {"path": _p_string("图片路径，如 res://art/player.png")}, ["path"]))
 		t.append(_fn("image_edit", "用图像编辑器引擎编辑图片并保存为 png/jpg/webp。operations 按顺序执行：resize{width,height}、crop{x,y,width,height}、rotate{degrees:90/180/270}、flip_h、flip_v、grayscale、brightness{factor}、contrast{factor}、saturation{factor}、blur{radius}、fill{color, x?,y?,width?,height?}、rect{x,y,width,height,color,filled,line_width}、ellipse{x,y,width,height,color,filled,line_width}、line{from:[x,y],to:[x,y],color,width}、pixel{x,y,color}。颜色可写 \"#rrggbb\" 或 [r,g,b,a]（0-1）。保存后会在对话区显示可编辑预览（或打开完整画板继续手改）。覆盖已有文件需确认。", {"path": _p_string("源图片路径"), "output": _p_string("输出路径（png/jpg/jpeg/webp）；可与源相同"), "operations": _p_arr("操作数组", {"type": "object"})}, ["path", "output", "operations"]))
 	if _on("music"):
-		t.append(_fn("music_get_pattern", "读取当前配乐工程：mode（standard 标准 / chip 8bit 简化）、bpm、swing、steps（16/32/64/128，每小节 16 步，最长 8 小节）、master、主效果 master_fx、多 Pattern 音型库 patterns/active_pattern、歌曲编排 playlist/play_mode 与最多 8 条轨道的完整混音/效果/音符/时值/力度。每步音符为 null 或音名（如 C4；鼓组用 kick/snare/hat/openhat/clap/tom/rim/cowbell）。", {}))
-		t.append(_fn("music_set_pattern", "修改配乐工程并在对话区显示内嵌钢琴卷帘预览（用户可直接点格、拖动、右键删除）；完整工作台在顶栏「配乐」。mode=replace 全量替换；merge 按轨道 id 合并并更新 mode/bpm/swing/steps/master/master_fx/play_mode/playlist；clear_track 清空 track_id 轨道。pattern 结构：{mode:standard|chip, bpm:40-240, swing:0-60, steps:16|32|64|128, master:0.2-1.5, master_fx:{reverb,drive,crush,comp:0-100}, play_mode:pattern|song, playlist:[pattern 索引...], active_pattern:索引, patterns:[{name,data:{轨道id:{notes,lens,vels}}}], tracks:[{id,name,instrument,chord_type,volume:0-1.5,pan:-1..1,echo:0-100,tone:0-100,mute,solo,fx:{reverb,drive,crush,chorus,comp,hp:0-100},sample_path,sample_root,sample_gain,sample_loop,rows:[音名或鼓名...],notes:[每步 null/音名...],lens:[每步时值 1-8 步],vels:[每步力度 1-127]}]}。instrument 可选 pluck/bass/pad/sine/triangle/square/saw/pulse25/pulse12/bell/organ/drumkit/sampler（sampler 用 sample_path 指向 WAV 并按 sample_root 变调）；mode=chip 的 8bit 简化工程建议只用 square/pulse25/pulse12/triangle/saw/drumkit，界面会隐藏混响/合唱/压缩/延迟/采样器；标准工程本身已包含这些 8bit 音色与降位效果；chord_type 可选 off/major/minor/maj7/min7/sus4/power/octave；pan 声像、echo 附点八分延迟、tone 低通亮度；fx 每轨效果链（混响/失真/降位/合唱/压缩/高通）；旋律轨 rows 默认 25 键（C4–C6 / 贝斯 C1–C3 / pad C3–C5），鼓组默认 8 件。", {"pattern": _p_obj("pattern 对象；clear_track 时可省略"), "mode": _p_string("replace / merge / clear_track，默认 replace"), "track_id": _p_string("clear_track 时的轨道 id")}, []))
+		t.append(_fn("music_get_pattern", "读取当前配乐工程：mode（standard 标准 / chip 8bit 简化）、bpm、swing、steps（16/32/64/128，每小节 16 步，最长 8 小节）、master、主效果 master_fx、多 Pattern 音型库 patterns/active_pattern、歌曲编排 playlist/play_mode 与最多 8 条轨道的完整混音/效果/音符/时值/力度。每步音符为 null 或音名（如 C4；鼓组用 kick/snare/hat/openhat/clap/tom/rim/cowbell/shaker/crash/ride/clave/woodblock/conga/zap/sub808）。", {}))
+		t.append(_fn("music_set_pattern", "修改配乐工程并在对话区显示内嵌钢琴卷帘预览（用户可直接点格、拖动、右键删除）；完整工作台在顶栏「配乐」。mode=replace 全量替换；merge 按轨道 id 合并并更新 mode/bpm/swing/steps/master/master_fx/play_mode/playlist；clear_track 清空 track_id 轨道。pattern 结构：{mode:standard|chip, bpm:40-240, swing:0-60, steps:16|32|64|128, master:0.2-1.5, master_fx:{reverb,drive,crush,comp:0-100}, play_mode:pattern|song, playlist:[pattern 索引...], active_pattern:索引, patterns:[{name,data:{轨道id:{notes,lens,vels}}}], tracks:[{id,name,instrument,chord_type,volume:0-1.5,pan:-1..1,echo:0-100,tone:0-100,mute,solo,fx:{reverb,drive,crush,chorus,comp,hp:0-100},sample_path,sample_root,sample_gain,sample_loop,rows:[音名或鼓名...],notes:[每步 null/音名...],lens:[每步时值 1-8 步],vels:[每步力度 1-127]}]}。instrument 可选 pluck/bass/pad/sine/triangle/square/saw/pulse25/pulse12/bell/organ/lead/chipbass/sub/fm/brass/strings/flute/marimba/koto/noise/drumkit/sampler（sampler 用 sample_path 指向 WAV 并按 sample_root 变调）；mode=chip 的 8bit 简化工程建议只用 square/pulse25/pulse12/triangle/saw/drumkit，界面会隐藏混响/合唱/压缩/延迟/采样器；标准工程本身已包含这些 8bit 音色与降位效果；chord_type 可选 off/major/minor/maj7/min7/sus4/power/octave；pan 声像、echo 附点八分延迟、tone 低通亮度；fx 每轨效果链（混响/失真/降位/合唱/压缩/高通）；旋律轨 rows 默认 25 键（C4–C6 / 贝斯 C1–C3 / pad C3–C5），鼓组默认 16 件。", {"pattern": _p_obj("pattern 对象；clear_track 时可省略"), "mode": _p_string("replace / merge / clear_track，默认 replace"), "track_id": _p_string("clear_track 时的轨道 id")}, []))
 		t.append(_fn("music_export_wav", "把当前配乐渲染导出为 WAV（16-bit 立体声 44100Hz 无缝循环，含混音、效果链、主效果；附带 smpl 循环块，Godot 导入选 Detect From WAV 即自动循环）。song=true 时按 Playlist 编排导出整首歌曲，否则导出当前 Pattern。默认存到 res://audio/theme.wav；覆盖已有文件需确认。", {"path": _p_string("输出 .wav 路径"), "song": _p_bool("是否按歌曲编排导出整首（默认 false 只导当前 Pattern）")}, []))
 		t.append(_fn("music_export_midi", "把当前配乐导出为标准 MIDI 文件（format 1，多轨，含速度与鼓通道），可导入 DAW 或继续编辑。song=true 时导出整首歌曲编排。默认存到 res://audio/theme.mid；覆盖已有文件需确认。", {"path": _p_string("输出 .mid 路径"), "song": _p_bool("是否按歌曲编排导出整首（默认 false）")}, []))
 		t.append(_fn("music_import_midi", "从项目内或已授权路径的 .mid 文件导入 MIDI，替换当前配乐工程（按通道拆分为最多 8 轨，鼓通道 10 映射到鼓组，按音域自动生成钢琴卷帘行，量化到 16 分音符）。", {"path": _p_string("要导入的 .mid / .midi 路径")}, ["path"]))
 	if _on("quick_board"):
 		t.append(_fn("ask_board", "弹出快速像素画板向用户提问：可带选项、可编辑像素画布、可写文字答复。适合确认造型方向、画草图/示意、在方案里选一个或听想法。可传 initial_image（项目内或插件数据目录的图片路径）先放一版画面，用户能直接在画面上改。问题应简短明确；用户提交后你会收到文字答复与编辑后的截图路径（若模型支持视觉还会附截图）。", {"question": _p_string("要问用户的问题"), "options": _p_arr("可选选项（最多 5 个），用户可点选并在文字框补充", {"type": "string"}), "initial_image": _p_string("可选：先放一版用户可直接修改的画面（项目内或插件数据目录的图片路径）"), "allow_draw": _p_bool("是否显示像素画布，默认 true"), "allow_text": _p_bool("是否显示文字输入框，默认 true")}, ["question"]))
+	if _on("vcmds"):
+		t.append(_fn("vcmd_list", "列出用户定义的虚拟命令：名称、需要的权限、输入文本。调用 vcmd_run 前先用它确认命令名、权限与要执行的文本。", {}))
+		t.append(_fn("vcmd_run", "调用用户定义的虚拟命令。返回该命令的输入文本（支持 {{input}} 占位符代入补充输入）。调用前会按命令声明的权限逐项走权限网关（写文件/场景/项目设置/联网/终端/每次确认）；拿到输入文本后严格按它执行，之后每个工具调用仍各自受权限策略约束。", {"name": _p_string("命令名称（或 id）"), "input": _p_string("可选：补充输入，代入命令输入文本里的 {{input}}；没有占位符则附在末尾")}, ["name"]))
 	if _on("mcp"):
 		t.append_array(app.mcp.get_exposed_tools())
 	return t
@@ -135,6 +138,7 @@ class ConfigCatalog:
 			{"key": "helper", "name": "本地省钱代理"}, {"key": "mcp", "name": "MCP 工具"},
 			{"key": "memory", "name": "固定记忆"}, {"key": "image", "name": "AI 像素与图像编辑"},
 			{"key": "music", "name": "AI 像素配乐"}, {"key": "quick_board", "name": "AI 快速像素画板提问"},
+			{"key": "vcmds", "name": "虚拟命令"},
 			{"key": "shell", "name": "终端命令"}
 		]
 
@@ -240,6 +244,12 @@ func execute(name: String, args: Dictionary, ctx: Dictionary = {}) -> Dictionary
 			if not board_runner.is_valid():
 				return _err("快速画板需要在 AI 工坊面板打开时才能弹出")
 			return await board_runner.call(args)
+		"vcmd_list":
+			if not _on("vcmds"): return _off("vcmds")
+			return _exec_vcmd_list(args, local)
+		"vcmd_run":
+			if not _on("vcmds"): return _off("vcmds")
+			return await _exec_vcmd_run(args, local)
 	return _err("未知工具：" + name)
 
 
@@ -1712,3 +1722,47 @@ func _exec_music_import_midi(a: Dictionary, ctx: Dictionary) -> Dictionary:
 	app.ui_request.emit("ai_artifact", {"kind": "music", "data": {"summary": "AI 导入了 MIDI · %d 轨" % int(res.get("tracks", 0))}})
 	app.ui_request.emit("music_changed", {})
 	return _ok("已导入 MIDI：%s（%d 轨，%d 步，BPM %d）。对话区钢琴卷帘可继续编辑；如需修改可先 music_get_pattern。若想撤销，请用户点撤销或沙箱回滚。" % [disp, int(res.get("tracks", 0)), int(res.get("steps", 0)), int(res.get("bpm", 108))], "导入 " + disp, {"path": disp})
+
+
+# ===========================================================================
+# 虚拟命令（用户自定义：名称 / 输入文本 / 需要的权限）
+# ===========================================================================
+
+func _exec_vcmd_list(_a: Dictionary, _ctx: Dictionary) -> Dictionary:
+	var lines: Array = []
+	var count := 0
+	for c in app.vcmd.all():
+		if not bool(c.get("enabled", true)):
+			continue
+		count += 1
+		lines.append("- %s [权限：%s]\n  输入文本：%s" % [str(c.get("name", "")), app.vcmd.perms_summary(c.get("perms", [])), Util.truncate(str(c.get("input", "")), 800)])
+	if count == 0:
+		return _ok("用户还没有可用（启用中）的虚拟命令。用户可在设置页「虚拟命令」里新建：名称 + 输入文本 + 需要的权限。", "读取虚拟命令（0 条）")
+	return _ok("可用虚拟命令（%d 条）：\n%s" % [count, "\n".join(lines)], "读取虚拟命令（%d 条）" % count)
+
+
+func _exec_vcmd_run(a: Dictionary, ctx: Dictionary) -> Dictionary:
+	var key := str(a.get("name", "")).strip_edges()
+	var extra := str(a.get("input", ""))
+	var cmd: Dictionary = app.vcmd.find(key)
+	if cmd.is_empty():
+		return _err("没有这个虚拟命令：%s（可先用 vcmd_list 查看可用命令）" % key)
+	if not bool(cmd.get("enabled", true)):
+		return _err("虚拟命令「%s」已被用户停用" % str(cmd.get("name", "")))
+	var perms: Array = cmd.get("perms", [])
+	var op_titles := {
+		"overwrite_existing": "覆盖已有文件", "scene_edit": "修改场景", "project_settings": "修改项目设置",
+		"network_download": "联网下载", "shell": "执行终端命令"
+	}
+	for op in app.vcmd.required_ops(perms):
+		var ok: bool = await app.security.require_operation(str(op), "虚拟命令「%s」声明需要此权限" % str(cmd.get("name", "")), "命令：%s\n声明的权限：%s\nAI 只会按该命令的输入文本执行；之后每个工具调用仍各自受权限策略约束。" % [str(cmd.get("name", "")), app.vcmd.perms_summary(perms)], ctx)
+		if not ok:
+			return _err("虚拟命令「%s」所需的「%s」权限被拒绝或策略禁止" % [str(cmd.get("name", "")), str(op_titles.get(str(op), str(op)))])
+	if "confirm" in perms:
+		var res = await app.security._ask({"kind": "vcmd", "op": "vcmd", "risk": "medium", "tool": str(ctx.get("tool", "vcmd_run")), "title": "运行虚拟命令", "summary": "运行虚拟命令「%s」" % str(cmd.get("name", "")), "details": Util.truncate(app.vcmd.command_text(cmd, extra), 800), "grantable": false}, ctx)
+		if not bool(res.get("allow", false)):
+			return _err("用户取消了虚拟命令「%s」" % str(cmd.get("name", "")))
+	var txt: String = app.vcmd.command_text(cmd, extra)
+	if txt.strip_edges() == "":
+		return _err("虚拟命令「%s」的输入文本为空" % str(cmd.get("name", "")))
+	return _ok("虚拟命令「%s」已放行。输入文本（请按它执行；随后每个工具调用仍各自走权限审批）：\n%s" % [str(cmd.get("name", "")), txt], "运行虚拟命令 " + str(cmd.get("name", "")), {"vcmd": str(cmd.get("name", "")), "perms": perms})

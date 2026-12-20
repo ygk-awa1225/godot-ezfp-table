@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>像素工坊 v3 · 设计稿（配乐 Main / 开发空白画布 · 含 v2 历史对照）</title>
+<title>像素工坊 v4 · 设计稿（配乐 Main / 开发空白画布 / 虚拟命令 · 含 v2 历史对照）</title>
 <style>
 :root{
   --bg:#050506; --panel:#0A0B0D; --card:#101114; --card2:#16181B; --card3:#1C1F23;
@@ -469,7 +469,7 @@ body.dnd-grabbing .cell{cursor:grabbing}
     <button data-pane="dev">② 开发 v2（四栏）</button>
     <button data-pane="spec">③ 设计规格 / 待确认</button>
   </nav>
-  <span class="doc-badge">v3 已落地到插件代码</span>
+  <span class="doc-badge">v3 / v4 已落地到插件代码</span>
 </header>
 
 <main>
@@ -478,12 +478,15 @@ body.dnd-grabbing .cell{cursor:grabbing}
   <h3 style="margin:0 0 8px;color:var(--accent)">v3 修订说明（用户强烈反馈，推翻部分 v2 设计）</h3>
   <p style="margin:0 0 8px">下方 v2 设计稿保留作历史对照；实际插件已按以下 v3 方向实现：</p>
   <ul style="margin:0;padding-left:20px;color:var(--text2)">
-    <li><b>鼓是乐器，不是独立分区</b>：删除页面最下面的鼓分区；选中鼓组轨时卷帘内画 8 件鼓件（底鼓 / 军鼓 / 闭镲 / 开镲 / 拍手 / 通鼓 / 边击 / 牛铃）并可直接点 / 划编辑。</li>
+    <li><b>鼓是乐器，不是独立分区</b>：删除页面最下面的鼓分区；选中鼓组轨时卷帘内画 16 件鼓件（底鼓 / 军鼓 / 闭镲 / 开镲 / 拍手 / 通鼓 / 边击 / 牛铃 / 沙锤 / 吊镲 / 叮叮镲 / 响棒 / 木块 / 康加 / 激光 / 808 鼓）并可直接点 / 划编辑。</li>
     <li><b>开发编辑 = 空白画布 + 弹出工具栏</b>：所有页面默认空白、无示例节点、无「有表单 / 无表单」；悬浮「编辑」按钮弹出工具栏（箭头：点选 / 拖动 / 点两点连线；创建条目：点画布建框再点输入；想法：记事本；更多：参考图 / 标注）。</li>
     <li><b>main 不另起页面</b>：编排与卷帘共用同一主区域 / 波形 / 时间窗。</li>
     <li><b>波形时间对齐（设计稿原方案正确，v3 实现已对齐）</b>：小节线 / 拍线 / 播放头与下方网格逐像素对齐。</li>
     <li><b>音乐拖动条常在</b>：拖到最右端自动按 16 步加长，最长 512 步；卷帘恢复黑白键音高显示。</li>
     <li><b>删除大量无用提示</b>：只保留必要的失败原因与状态栏。</li>
+    <li><b>v4 · 音效库扩充（平板端、零采样体积）</b>：21 种旋律音色 + 16 件鼓，全部程序合成；新增主音 lead / 芯片贝斯 chipbass / 次低音 sub / 电钢 fm / 铜管 brass / 弦乐 strings / 长笛 flute / 马林巴 marimba / 古筝 koto / 噪声 noise 与 8 件新鼓。</li>
+    <li><b>v4 · 权限页扁平化</b>：权限与高危、AI 功能开关改成平铺列表 + 细分隔线，不再每个条目套一个卡片框。</li>
+    <li><b>v4 · 虚拟命令集</b>：设置页「虚拟命令」管理名称 / 输入文本 / 所需权限；AI 用 vcmd_list / vcmd_run 调用，调用前按声明权限逐项确认。</li>
   </ul>
 </section>
 

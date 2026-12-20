@@ -8,7 +8,7 @@ extends Control
 ## - 左侧半音钢琴键盘固定不动（白键亮 / 黑键暗且短，C 音标名，高音在上）；
 ## - 卷帘只画「当前打开」这个调、当前轨道自己的音符；横向滚动在控件内部处理，
 ##   滚动时键盘列不动，只滚动右侧网格（滚动条由外层 music_view 的横向滚动条驱动）；
-## - 鼓组也是一种乐器：选到鼓组轨道时，同样的网格按 8 件鼓（底鼓 / 军鼓 / 闭镲 / 开镲 …）排成 8 行，
+## - 鼓组也是一种乐器：选到鼓组轨道时，同样的网格按 16 件鼓（底鼓 / 军鼓 / 闭镲 / 开镲 …）排成 16 行，
 ##   点 / 横向划动点亮或熄灭鼓点；
 ## - 连续绘制：按住拖动，本次笔画经过的空格合并成一条长音符（长度 = max(步长, 拖过格数)），
 ##   画到已有音符边上就停，不吞已有音符；步长在卷帘上方 ± 微调；点音符选中后用 ± 改它的时值。
@@ -37,7 +37,7 @@ const ROW_H_MIN := 16.0
 const ROW_H_MAX := 32.0
 const RANGE_LOW_DEFAULT := 60   # C4
 const RANGE_HIGH_DEFAULT := 72  # C5
-const DRUM_LANES := [["kick", "底鼓"], ["snare", "军鼓"], ["hat", "闭镲"], ["openhat", "开镲"], ["clap", "拍手"], ["tom", "通鼓"], ["rim", "边击"], ["cowbell", "牛铃"]]
+const DRUM_LANES := [["kick", "底鼓"], ["snare", "军鼓"], ["hat", "闭镲"], ["openhat", "开镲"], ["clap", "拍手"], ["tom", "通鼓"], ["rim", "边击"], ["cowbell", "牛铃"], ["shaker", "沙锤"], ["crash", "吊镲"], ["ride", "叮叮镲"], ["clave", "响棒"], ["woodblock", "木块"], ["conga", "康加"], ["zap", "激光"], ["sub808", "808鼓"]]
 
 var pattern: Dictionary = {}
 var track_index: int = 0
@@ -777,8 +777,10 @@ func _draw_note_block(font: Font, gx: float, gy: float, cw: float, rh: float, dr
 
 func wave_kind(inst: String) -> String:
 	match inst:
-		"square", "pulse25", "pulse12", "triangle", "saw", "sine":
+		"square", "pulse25", "pulse12", "triangle", "saw", "sine", "lead", "noise":
 			return inst
+		"chipbass":
+			return "triangle"
 		"drumkit":
 			return "noise"
 	return ""
@@ -788,7 +790,7 @@ func wave_sample(kind: String, t_in: float, duty_pct: float = 0.0) -> float:
 	var t: float = t_in - floor(t_in)
 	var duty: float = MusicStudio.duty_effective(kind, duty_pct)
 	match kind:
-		"square", "pulse25", "pulse12":
+		"square", "pulse25", "pulse12", "lead":
 			return 1.0 if t < duty else -1.0
 		"triangle":
 			if t < 0.25:

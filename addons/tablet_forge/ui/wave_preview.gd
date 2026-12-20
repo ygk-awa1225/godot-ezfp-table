@@ -83,7 +83,7 @@ func _fmt_pct(v: float) -> String:
 
 
 func _label_for(inst_v: String) -> String:
-	for it in [["pluck", "拨弦"], ["bass", "贝斯"], ["pad", "柔和"], ["sine", "正弦"], ["triangle", "三角"], ["square", "方波"], ["saw", "锯齿"], ["pulse25", "脉冲25"], ["pulse12", "脉冲12"], ["bell", "钟琴"], ["organ", "风琴"], ["drumkit", "鼓组"], ["sampler", "采样"]]:
+	for it in [["pluck", "拨弦"], ["bass", "贝斯"], ["pad", "柔和"], ["sine", "正弦"], ["triangle", "三角"], ["square", "方波"], ["saw", "锯齿"], ["pulse25", "脉冲25"], ["pulse12", "脉冲12"], ["bell", "钟琴"], ["organ", "风琴"], ["lead", "主音"], ["chipbass", "芯片贝斯"], ["sub", "次低音"], ["fm", "电钢"], ["brass", "铜管"], ["strings", "弦乐"], ["flute", "长笛"], ["marimba", "马林巴"], ["koto", "古筝"], ["noise", "噪声"], ["drumkit", "鼓组"], ["sampler", "采样"]]:
 		if str(it[0]) == inst_v:
 			return str(it[1])
 	return inst_v
@@ -92,6 +92,6 @@ func _label_for(inst_v: String) -> String:
 func _sub_for(inst_v: String) -> String:
 	if inst_v == "drumkit":
 		return "噪声"
-	if inst_v == "square" or inst_v == "pulse25" or inst_v == "pulse12":
+	if inst_v == "square" or inst_v == "pulse25" or inst_v == "pulse12" or inst_v == "lead":
 		return "可调波比"
 	return ""

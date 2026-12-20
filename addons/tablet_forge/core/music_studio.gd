@@ -5,7 +5,7 @@
 # =============================================================================
 extends RefCounted
 ## Pixel Forge 音乐工作室：最多 8 轨 × 16–512 步（最长 32 小节，拖到底自动加长）的离线芯片合成器、采样器与音序器。
-## 人机共用同一份工程：25 键两八度音域（鼓组 8 件）、每音符时值/力度、每轨乐器（含 WAV 采样器）/和弦类型/音量/声像/延迟/音色滤波/效果链（混响/失真/降位/合唱/压缩/高通）/静音/独奏、摇摆与主音量、主效果。
+## 人机共用同一份工程：25 键两八度音域（鼓组 16 件）、每音符时值/力度、每轨乐器（含 WAV 采样器）/和弦类型/音量/声像/延迟/音色滤波/效果链（混响/失真/降位/合唱/压缩/高通）/静音/独奏、摇摆与主音量、主效果。
 ## 多 Pattern 音型库 + Playlist 段落编排（歌曲模式），可渲染整曲。离线渲染为 44.1kHz 16-bit 立体声 WAV（循环无缝、效果尾音回卷、smpl 循环块），
 ## 可导出 / 导入标准 MIDI（SMF format 1）。不依赖任何音频素材或第三方代码。
 
@@ -17,17 +17,17 @@ const STEPS := 16
 const MAX_STEPS := 512
 const MAX_TRACKS := 8
 const SAMPLE_RATE := 44100
-const MELODIC_INSTRUMENTS := ["pluck", "bass", "pad", "sine", "triangle", "square", "saw", "pulse25", "pulse12", "bell", "organ"]
-const DRUM_INSTRUMENTS := ["kick", "snare", "hat", "openhat", "clap", "tom", "rim", "cowbell"]
-const ALL_INSTRUMENTS := ["pluck", "bass", "pad", "sine", "triangle", "square", "saw", "pulse25", "pulse12", "bell", "organ", "drumkit", "sampler"]
-const CHIP_INSTRUMENTS := ["square", "pulse25", "pulse12", "triangle", "saw", "drumkit"]
+const MELODIC_INSTRUMENTS := ["pluck", "bass", "pad", "sine", "triangle", "square", "saw", "pulse25", "pulse12", "bell", "organ", "lead", "chipbass", "sub", "fm", "brass", "strings", "flute", "marimba", "koto", "noise"]
+const DRUM_INSTRUMENTS := ["kick", "snare", "hat", "openhat", "clap", "tom", "rim", "cowbell", "shaker", "crash", "ride", "clave", "woodblock", "conga", "zap", "sub808"]
+const ALL_INSTRUMENTS := ["pluck", "bass", "pad", "sine", "triangle", "square", "saw", "pulse25", "pulse12", "bell", "organ", "lead", "chipbass", "sub", "fm", "brass", "strings", "flute", "marimba", "koto", "noise", "drumkit", "sampler"]
+const CHIP_INSTRUMENTS := ["square", "pulse25", "pulse12", "triangle", "saw", "lead", "chipbass", "noise", "drumkit"]
 const MAX_PATTERNS := 16
 const MAX_PLAYLIST := 32
 const MAX_NOTE_LEN := 32
 const MAX_CLIP_BARS := 32
 const FX_KEYS := ["reverb", "drive", "crush", "chorus", "comp", "hp"]
 const MASTER_FX_KEYS := ["reverb", "drive", "crush", "comp"]
-const DEFAULT_DRUM_ROWS := ["kick", "snare", "hat", "openhat", "clap", "tom", "rim", "cowbell"]
+const DEFAULT_DRUM_ROWS := ["kick", "snare", "hat", "openhat", "clap", "tom", "rim", "cowbell", "shaker", "crash", "ride", "clave", "woodblock", "conga", "zap", "sub808"]
 const CHORD_TYPES := ["off", "major", "minor", "maj7", "min7", "sus4", "power", "octave"]
 const CHORD_INTERVALS := {
 	"off": [0], "major": [0, 4, 7], "minor": [0, 3, 7], "maj7": [0, 4, 7, 11],
@@ -37,7 +37,10 @@ const INSTRUMENT_LABELS := {
 	"pluck": "拨弦 pluck", "bass": "低音 bass", "pad": "铺底 pad", "sine": "正弦 sine",
 	"triangle": "三角 triangle", "square": "方波 square", "saw": "锯齿 saw",
 	"pulse25": "脉冲25% pulse", "pulse12": "脉冲12% pulse", "bell": "钟琴 bell",
-	"organ": "风琴 organ", "drumkit": "鼓组 drumkit", "sampler": "采样器 sampler"
+	"organ": "风琴 organ", "lead": "主音 lead", "chipbass": "芯片贝斯 chipbass",
+	"sub": "次低音 sub", "fm": "电钢 fm", "brass": "铜管 brass", "strings": "弦乐 strings",
+	"flute": "长笛 flute", "marimba": "马林巴 marimba", "koto": "古筝 koto",
+	"noise": "噪声 noise", "drumkit": "鼓组 drumkit", "sampler": "采样器 sampler"
 }
 
 var store_path: String = ""
@@ -78,7 +81,7 @@ static func default_rows_for(inst: String) -> Array:
 	if inst == "drumkit":
 		return DEFAULT_DRUM_ROWS.duplicate()
 	var base_midi := 60
-	if inst == "bass":
+	if inst == "bass" or inst == "chipbass" or inst == "sub":
 		base_midi = 24
 	elif inst == "pad":
 		base_midi = 48
@@ -336,7 +339,9 @@ static func duty_effective(inst: String, duty_pct: float = 0.0) -> float:
 		d = 0.25
 	elif inst == "pulse12":
 		d = 0.125
-	if duty_pct > 0.0 and (inst == "square" or inst == "pulse25" or inst == "pulse12"):
+	elif inst == "lead":
+		d = 0.3
+	if duty_pct > 0.0 and (inst == "square" or inst == "pulse25" or inst == "pulse12" or inst == "lead"):
 		d = clampf(duty_pct / 100.0, 0.03, 0.5)
 	return d
 
@@ -378,6 +383,34 @@ static func instrument_wave_preview(inst: String, duty_pct: float = 0.0, points:
 				x = sin(p + 2.4 * sin(p * 3.0)) + 0.22 * sin(p * 2.0)
 			"organ":
 				x = (sin(p) + 0.52 * sin(p * 2.0) + 0.3 * sin(p * 3.0) + 0.16 * sin(p * 4.0)) * 0.48
+			"lead":
+				x = (1.0 if ph < 0.3 else -1.0) * 0.72 + 0.26 * sin(p * 2.0) + 0.12 * sin(p * 0.5)
+			"chipbass":
+				var tri_c: float = 2.0 * absf(2.0 * (ph - floor(ph + 0.5))) - 1.0
+				x = 0.46 * tri_c + 0.42 * (1.0 if ph < 0.5 else -1.0) + 0.12 * sin(p * 0.5)
+			"sub":
+				x = sin(p) + 0.12 * sin(p * 2.0)
+			"fm":
+				x = sin(p + 1.9 * sin(p * 2.0)) + 0.14 * sin(p * 2.0)
+			"brass":
+				var saw_b: float = 2.0 * (ph - floor(ph + 0.5))
+				x = 0.62 * saw_b + 0.38 * sin(p) + 0.12 * sin(p * 2.0)
+			"strings":
+				var s1: float = 2.0 * (ph - floor(ph + 0.5))
+				var s2: float = 2.0 * (fposmod(ph * 1.006, 1.0) - 0.5)
+				var s3: float = 2.0 * (fposmod(ph * 0.994, 1.0) - 0.5)
+				x = (s1 + s2 + s3) * 0.28 + 0.12 * sin(p * 2.0)
+			"flute":
+				x = sin(p) + 0.2 * sin(p * 2.0) + 0.06 * sin(p * 3.0)
+			"marimba":
+				x = sin(p) + 0.34 * sin(p * 4.0) + 0.16 * sin(p * 2.0)
+			"koto":
+				var tri_k: float = 2.0 * absf(2.0 * (ph - floor(ph + 0.5))) - 1.0
+				var saw_k: float = 2.0 * (ph - floor(ph + 0.5))
+				x = 0.46 * tri_k + 0.36 * saw_k + 0.2 * sin(p * 2.0)
+			"noise":
+				var hsh_n: float = fposmod(sin(float(i) * 12.9898 + 78.233) * 43758.5453, 1.0)
+				x = (hsh_n * 2.0 - 1.0) * 0.9
 			"drumkit":
 				# 确定性噪声（固定公式，重绘不闪烁），尾巴衰减模拟鼓件冲击
 				var hsh: float = fposmod(sin(float(i) * 12.9898 + 4.1414) * 43758.5453, 1.0)
@@ -562,7 +595,7 @@ func validate_pattern(raw: Dictionary) -> Dictionary:
 		if not (inst in ALL_INSTRUMENTS):
 			inst = "pluck"
 		var is_drum: bool = inst == "drumkit"
-		# rows：旧版 8 音阶自动升级为完整两八度（25 键）/ 鼓组 8 件
+		# rows：旧版 8 音阶自动升级为完整两八度（25 键）/ 鼓组 16 件
 		var rows: Array = []
 		var raw_rows = t.get("rows", [])
 		if typeof(raw_rows) == TYPE_ARRAY:
@@ -1630,18 +1663,72 @@ func _render_pitched(tb: PackedFloat32Array, start_idx: int, dur_samples: int, i
 			atk_sec = 0.008
 			rel_sec = 0.04
 			sustain_drop = 4.0
+		"lead":
+			amp = 0.27
+			atk_sec = 0.003
+			rel_sec = 0.02
+			sustain_drop = 5.0
+		"chipbass":
+			amp = 0.42
+			atk_sec = 0.002
+			rel_sec = 0.02
+			sustain_drop = 6.0
+		"sub":
+			amp = 0.48
+			atk_sec = 0.008
+			rel_sec = 0.06
+			sustain_drop = 2.5
+		"fm":
+			amp = 0.34
+			atk_sec = 0.002
+			rel_sec = 0.06
+			decay_curve = 0.55
+		"brass":
+			amp = 0.3
+			atk_sec = 0.022
+			rel_sec = 0.04
+			sustain_drop = 4.5
+		"strings":
+			amp = 0.3
+			atk_sec = 0.08
+			rel_sec = 0.18
+			is_pad = true
+			sustain_drop = 2.4
+		"flute":
+			amp = 0.34
+			atk_sec = 0.03
+			rel_sec = 0.05
+			sustain_drop = 3.0
+		"marimba":
+			amp = 0.44
+			atk_sec = 0.001
+			rel_sec = 0.02
+			decay_curve = 0.34
+		"koto":
+			amp = 0.42
+			atk_sec = 0.001
+			rel_sec = 0.03
+			decay_curve = 0.45
+		"noise":
+			amp = 0.24
+			atk_sec = 0.002
+			rel_sec = 0.02
+			decay_curve = 0.5
 	if is_pad:
 		atk_sec = minf(atk_sec, dur_sec * 0.3)
 		rel_sec = minf(rel_sec, maxf(dur_sec * 0.35, 0.02))
 	var inv_sr := 1.0 / sr
 	var hold_gain: float = 1.0 - 0.24 * exp(-dur_sec * sustain_drop)
+	var prng := RandomNumberGenerator.new()
+	prng.seed = int(_seed_val) * 2654435761 + 424242
+	var prev_breath := 0.0
 	# 方波 / 脉冲波的占空比（波比）：0 表示按乐器预设（方波 50%、脉冲25 25%、脉冲12 12.5%），否则用轨道自定义 3%–50%
 	var duty_eff := 0.5
 	if inst == "pulse25":
 		duty_eff = 0.25
 	elif inst == "pulse12":
 		duty_eff = 0.125
-	if duty_pct > 0.0 and (inst == "square" or inst == "pulse25" or inst == "pulse12"):
+	if duty_pct > 0.0 and (inst == "square" or inst == "pulse25" or inst == "pulse12" or inst == "lead"):
 		duty_eff = clampf(duty_pct / 100.0, 0.03, 0.5)
 	for i in range(n):
 		var t := float(i) * inv_sr
@@ -1677,6 +1764,44 @@ func _render_pitched(tb: PackedFloat32Array, start_idx: int, dur_samples: int, i
 			x = sin(p + idx * sin(p * 3.0)) + 0.22 * sin(p * 2.0) * exp(-t * 3.0)
 		elif inst == "organ":
 			x = (sin(p) + 0.52 * sin(p * 2.0) + 0.3 * sin(p * 3.0) + 0.16 * sin(p * 4.0)) * 0.48
+		elif inst == "lead":
+			# 芯片主音：方波 + 轻微颤音（5.6Hz 相位调制）
+			var vp: float = p + 0.32 * (p / TAU) * sin(TAU * 5.6 * t)
+			var cyc_l: float = vp / TAU - floor(vp / TAU)
+			x = (1.0 if cyc_l < duty_eff else -1.0) * 0.74 + 0.2 * sin(p * 2.0) + 0.1 * sin(p * 0.5)
+		elif inst == "chipbass":
+			var cyc_b: float = p / TAU - floor(p / TAU)
+			var tri_b: float = 2.0 * absf(2.0 * (cyc_b - floor(cyc_b + 0.5))) - 1.0
+			x = 0.46 * tri_b + 0.42 * (1.0 if cyc_b < 0.5 else -1.0) + 0.12 * sin(p * 0.5)
+		elif inst == "sub":
+			x = sin(p) + 0.12 * sin(p * 2.0)
+		elif inst == "fm":
+			var idx_f: float = 1.9 * exp(-t * 3.0)
+			x = sin(p + idx_f * sin(p * 2.0)) + 0.14 * sin(p * 2.0) * exp(-t * 2.0)
+		elif inst == "brass":
+			var s_b: float = p / TAU - floor(p / TAU + 0.5)
+			var env_b: float = 0.55 + 0.45 * minf(t / 0.03, 1.0)
+			x = (2.0 * s_b * 0.62 + 0.38 * sin(p) + 0.12 * sin(p * 2.0)) * env_b
+		elif inst == "strings":
+			var s_a: float = p / TAU - floor(p / TAU + 0.5)
+			var s_c: float = p * 1.006 / TAU - floor(p * 1.006 / TAU + 0.5)
+			var s_d: float = p * 0.994 / TAU - floor(p * 0.994 / TAU + 0.5)
+			x = (2.0 * s_a + 2.0 * s_c + 2.0 * s_d) * 0.28 + 0.12 * sin(p * 2.0)
+		elif inst == "flute":
+			var nz_f: float = prng.randf_range(-1.0, 1.0)
+			prev_breath = prev_breath * 0.82 + nz_f * 0.18
+			x = sin(p) + 0.2 * sin(p * 2.0) + 0.06 * sin(p * 3.0) + prev_breath * 0.2 * (1.0 - exp(-t * 14.0))
+		elif inst == "marimba":
+			x = sin(p) + 0.34 * sin(p * 4.0) * exp(-t * 12.0) + 0.16 * sin(p * 2.0) * exp(-t * 7.0)
+		elif inst == "koto":
+			var cyc_k: float = p / TAU - floor(p / TAU)
+			var tri_k: float = 2.0 * absf(2.0 * (cyc_k - floor(cyc_k + 0.5))) - 1.0
+			var saw_k: float = p / TAU - floor(p / TAU + 0.5)
+			x = 0.46 * tri_k + 0.34 * saw_k + 0.2 * sin(p * 2.0) * exp(-t * 5.0)
+		elif inst == "noise":
+			var nz_raw: float = prng.randf_range(-1.0, 1.0)
+			prev_breath = prev_breath * 0.45 + nz_raw * 0.55
+			x = prev_breath
 		else:
 			x = sin(p)
 		var env := 1.0
@@ -1696,7 +1821,12 @@ func _render_drum(tb: PackedFloat32Array, start_idx: int, key: String, gain: flo
 	var total := tb.size()
 	if start_idx < 0 or start_idx >= total:
 		return
-	var n: int = mini(int(0.42 * SAMPLE_RATE), total - start_idx)
+	var dur_s := 0.42
+	if key == "crash" or key == "ride" or key == "sub808":
+		dur_s = 1.1
+	elif key == "zap":
+		dur_s = 0.6
+	var n: int = mini(int(dur_s * SAMPLE_RATE), total - start_idx)
 	if n <= 0:
 		return
 	var rng := RandomNumberGenerator.new()
@@ -1750,6 +1880,36 @@ func _render_drum(tb: PackedFloat32Array, start_idx: int, key: String, gain: flo
 				var sq_a: float = 1.0 if sin(TAU * 545.0 * freq_mul * t) >= 0.0 else -1.0
 				var sq_b: float = 1.0 if sin(TAU * 815.0 * freq_mul * t) >= 0.0 else -1.0
 				x = (sq_a + sq_b) * 0.24 * exp(-t * 17.0)
+			"shaker":
+				var n6: float = rng.randf_range(-1.0, 1.0)
+				x = (n6 - prev_noise) * 0.42 * exp(-t * 85.0)
+				prev_noise = n6
+			"crash":
+				var n7: float = rng.randf_range(-1.0, 1.0)
+				ph_metal += TAU * 4130.0 * freq_mul * inv_sr
+				x = ((n7 - prev_noise) * 0.38 + (sin(ph_metal) + sin(ph_metal * 1.31)) * 0.055) * exp(-t * 4.6)
+				prev_noise = n7
+			"ride":
+				var n8: float = rng.randf_range(-1.0, 1.0)
+				ph_metal += TAU * 5320.0 * freq_mul * inv_sr
+				x = ((n8 - prev_noise) * 0.16 + sin(ph_metal) * 0.12 + sin(ph_metal * 1.52) * 0.07) * exp(-t * 22.0)
+				prev_noise = n8
+			"clave":
+				x = (sin(TAU * 2480.0 * freq_mul * t) * 0.72 + sin(TAU * 3720.0 * freq_mul * t) * 0.3) * exp(-t * 82.0) * 0.9
+			"woodblock":
+				x = (sin(TAU * 1180.0 * freq_mul * t) * 0.7 + sin(TAU * 1740.0 * freq_mul * t) * 0.35) * exp(-t * 105.0) * 0.85
+			"conga":
+				var f_c: float = (150.0 + 95.0 * exp(-t * 28.0)) * freq_mul
+				ph_tom += TAU * f_c * inv_sr
+				x = (sin(ph_tom) + 0.15 * sin(ph_tom * 2.0)) * exp(-t * 14.0) * 0.8
+			"zap":
+				var f_z: float = (150.0 + 1900.0 * exp(-t * 38.0)) * freq_mul
+				ph_metal += TAU * f_z * inv_sr
+				x = sin(ph_metal) * exp(-t * 16.0) * 0.55
+			"sub808":
+				var f_8: float = (42.0 + 95.0 * exp(-t * 38.0)) * freq_mul
+				ph_kick += TAU * f_8 * inv_sr
+				x = sin(ph_kick) * exp(-t * 4.2) * 0.95
 			_:
 				x = rng.randf_range(-1.0, 1.0) * 0.2 * exp(-t * 40.0)
 		tb[start_idx + i] += x * gain * 0.62
@@ -2074,13 +2234,16 @@ static func _ascii(s: String) -> PackedByteArray:
 
 
 static func _drum_midi(key: String) -> int:
-	return {"kick": 36, "snare": 38, "hat": 42, "openhat": 46, "clap": 39, "tom": 45, "rim": 37, "cowbell": 56}.get(key.to_lower(), 38)
+	return {"kick": 36, "snare": 38, "hat": 42, "openhat": 46, "clap": 39, "tom": 45, "rim": 37, "cowbell": 56,
+		"shaker": 82, "crash": 49, "ride": 51, "clave": 75, "woodblock": 76, "conga": 63, "zap": 72, "sub808": 35}.get(key.to_lower(), 38)
 
 
 static func _program_for(inst: String) -> int:
 	return {
 		"pluck": 80, "bass": 38, "pad": 89, "sine": 80, "triangle": 80,
-		"square": 80, "saw": 81, "pulse25": 80, "pulse12": 80, "bell": 14, "organ": 19, "drumkit": 0, "sampler": 80
+		"square": 80, "saw": 81, "pulse25": 80, "pulse12": 80, "bell": 14, "organ": 19,
+		"lead": 80, "chipbass": 38, "sub": 38, "fm": 4, "brass": 61, "strings": 48,
+		"flute": 73, "marimba": 12, "koto": 107, "noise": 80, "drumkit": 0, "sampler": 80
 	}.get(inst, 80)
 
 
@@ -2303,8 +2466,22 @@ static func _midi_drum_key(midi: int) -> String:
 			return "tom"
 		37, 54, 56:
 			return "rim"
-		52, 53, 55, 57, 59:
+		52, 53, 55:
 			return "cowbell"
+		49, 57:
+			return "crash"
+		51, 59, 60:
+			return "ride"
+		70, 82:
+			return "shaker"
+		75:
+			return "clave"
+		76:
+			return "woodblock"
+		63, 64, 62:
+			return "conga"
+		72:
+			return "zap"
 	return "kick"
 
 

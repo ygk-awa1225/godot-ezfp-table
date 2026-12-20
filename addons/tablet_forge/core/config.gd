@@ -32,6 +32,7 @@ static func default_config() -> Dictionary:
 			"image": true,
 			"music": true,
 			"quick_board": true,
+			"vcmds": true,
 			"shell": false
 		},
 		"providers": {
@@ -141,6 +142,7 @@ static func plugin_catalog() -> Array:
 		{"key": "image", "name": "AI 像素与图像编辑", "desc": "AI 可用图像编辑器读取、修改项目图片并导出；结果在对话区显示可编辑预览。关闭后人类仍可用顶栏「画板」全部功能。"},
 		{"key": "music", "name": "AI 像素配乐", "desc": "AI 可读取、改写 16 步芯片配乐并导出 WAV；结果在对话区可点格子修改。关闭后人类仍可用顶栏「配乐」完整工作台。"},
 		{"key": "quick_board", "name": "AI 快速像素画板提问", "desc": "AI 可弹出快速像素画板提问（选项、草图、文字），用户可修改画面并答复。关闭后 AI 不能主动弹窗打断你。"},
+		{"key": "vcmds", "name": "虚拟命令", "desc": "AI 可调用你在设置页「虚拟命令」里自定义的命令（每条命令可写输入文本、勾选所需权限）。调用前按命令声明的权限逐项确认。"},
 		{"key": "shell", "name": "终端命令（高危）", "desc": "允许执行 shell 命令。默认关闭；开启后每次执行仍需人工确认，命令可绕过路径限制。"}
 	]
 
