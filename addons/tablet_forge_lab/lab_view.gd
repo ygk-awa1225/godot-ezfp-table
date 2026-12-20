@@ -20,7 +20,7 @@ const LabFlow = preload("res://addons/tablet_forge_lab/lab_flow.gd")
 signal notify(text: String)
 signal fullscreen_requested(on: bool)
 
-const DEV_TABS := [["default", "默认"], ["edit", "编辑"], ["ai", "AI"], ["stats", "统计"]]
+const DEV_TABS := [["default", "画布"], ["ai", "AI"], ["stats", "统计"]]
 # v3：所有页面默认空白，不再预置示例节点。
 const SAMPLE_NODES := []
 const SAMPLE_EDGES := []
@@ -212,7 +212,7 @@ func build(p_app) -> void:
 	add_child(body)
 
 	_build_tab_default(body)
-	_build_tab_edit(body)
+	_build_tab_edit(_tab_panels["default"])
 	_build_tab_ai(body)
 	_build_tab_stats(body)
 
@@ -278,6 +278,9 @@ func _build_tab_default(body: VBoxContainer) -> void:
 	_flow_default.node_clicked.connect(_on_flow_node_clicked)
 	_flow_default.node_moved.connect(_on_flow_node_moved)
 	_flow_default.blank_clicked.connect(_on_flow_blank_clicked)
+	_flow_default.node_linked.connect(_on_flow_node_linked)
+	_flow_default.node_created.connect(_on_flow_node_created)
+	_flow_default.node_dblclick.connect(_on_flow_node_dblclick)
 
 	# 右侧竖排：统计 / 想法 / 修改 + 「图 N 次」
 	var rail := VBoxContainer.new()
@@ -376,24 +379,10 @@ func _build_tab_default(body: VBoxContainer) -> void:
 # 栏 2：编辑（空白画布 + 弹出工具栏：箭头 / 创建条目 / 想法 / 更多）
 # ===========================================================================
 
-func _build_tab_edit(body: VBoxContainer) -> void:
-	var wrap := Control.new()
-	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	wrap.custom_minimum_size = Vector2(0, 360)
-	body.add_child(wrap)
-	_tab_panels["edit"] = wrap
-
-	# 一张空白画布，默认没有任何节点
-	_flow_edit = LabFlow.new()
-	wrap.add_child(_flow_edit)
-	_flow_edit.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_flow_edit.node_clicked.connect(_on_flow_node_clicked)
-	_flow_edit.node_linked.connect(_on_flow_node_linked)
-	_flow_edit.node_created.connect(_on_flow_node_created)
-	_flow_edit.node_dblclick.connect(_on_flow_node_dblclick)
-	_flow_edit.node_moved.connect(_on_flow_node_moved)
-	_flow_edit.blank_clicked.connect(_on_flow_blank_clicked)
+func _build_tab_edit(wrap: Control) -> void:
+	# v5：编辑画布即默认画布——不再另建一张、也不再切 tab。
+	# 所有编辑浮层（工具栏 / 记事本 / 输入条）直接挂到默认画布上，点画布即可编辑。
+	_flow_edit = _flow_default
 
 	# 悬浮「编辑」按钮：点一下才弹出工具栏，平时画布保持干净
 	_edit_fab = UIKit.button("✎ 编辑", "primary", true)
@@ -933,10 +922,12 @@ func _on_rail_pressed(k: String) -> void:
 	if k == "stats":
 		_set_dev_tab("stats")
 	elif k == "edit":
-		_set_dev_tab("edit")
+		# 不再切 tab：直接弹出下方编辑工具栏
+		_set_dev_tab("default")
+		_open_edit_toolbar()
 	else:
-		# 想法：打开记事本
-		_set_dev_tab("edit")
+		# 想法：打开记事本（就地弹出，不切 tab）
+		_set_dev_tab("default")
 		_toggle_idea()
 
 
@@ -945,8 +936,19 @@ func _on_quick_upload_pressed() -> void:
 		_open_image_dialog()
 	else:
 		_set_with_form(true)
-		_set_dev_tab("edit")
+		_set_dev_tab("default")
 		_set_more_open(true)
+
+
+# 就地弹出编辑工具栏（不切 tab），供「修改」按钮等调用
+func _open_edit_toolbar() -> void:
+	if _edit_toolbar == null or not is_instance_valid(_edit_toolbar):
+		return
+	if _idea_panel != null and is_instance_valid(_idea_panel):
+		_idea_panel.visible = false
+	_set_more_open(false)
+	_edit_toolbar.visible = true
+	_refresh_edit_chrome()
 
 
 func _on_quick_ai_pressed() -> void:
@@ -1285,6 +1287,9 @@ func _on_flow_blank_clicked() -> void:
 		_link_from = ""
 	if _node_input_panel != null and is_instance_valid(_node_input_panel):
 		_node_input_panel.visible = false
+	# v5：点画布空白处即弹出底部工具栏（就地编辑，不再切 tab）
+	if _edit_tool == "arrow" and (_edit_toolbar == null or not _edit_toolbar.visible):
+		_open_edit_toolbar()
 	_refresh_all()
 
 
@@ -1367,10 +1372,9 @@ func _action_new_plan() -> void:
 # ---------------------------------------------------------------------------
 
 func _refresh_flows() -> void:
+	# v5：默认画布即编辑画布，始终可编辑；不再随 tab 切换显隐。
 	if _flow_default != null and is_instance_valid(_flow_default):
-		_flow_default.set_state(nodes, edges, _sel_node, _link_from, "arrow", false)
-	if _flow_edit != null and is_instance_valid(_flow_edit):
-		_flow_edit.set_state(nodes, edges, _sel_node, _link_from, _edit_tool, _dev_tab == "edit")
+		_flow_default.set_state(nodes, edges, _sel_node, _link_from, _edit_tool, true)
 
 
 func _refresh_thumb() -> void:
@@ -1383,22 +1387,21 @@ func _refresh_thumb() -> void:
 
 
 func _refresh_edit_chrome() -> void:
-	# v3：工具栏 / 记事本默认不显示，由悬浮「编辑」按钮与工具按钮弹出
-	if _dev_tab != "edit":
+	# v5：画布即编辑画布，常驻可编辑；工具栏 / 记事本由用户点右下按钮弹出，不再切 tab。
+	# 画布无节点时给一句极轻的空白提示
+	if _blank_hint != null and is_instance_valid(_blank_hint):
+		_blank_hint.visible = nodes.is_empty() and (_edit_toolbar == null or not _edit_toolbar.visible)
+		_blank_hint.text = "空白画布 · 点下方「编辑」弹出工具栏" if nodes.is_empty() else ""
+	# 编辑浮层只在「画布」页显示（切到 AI / 统计时收起）
+	if _dev_tab != "default":
 		if _edit_toolbar != null and is_instance_valid(_edit_toolbar):
 			_edit_toolbar.visible = false
 		if _idea_panel != null and is_instance_valid(_idea_panel):
 			_idea_panel.visible = false
-	# 画布无节点时给一句极轻的空白提示
-	if _blank_hint != null and is_instance_valid(_blank_hint):
-		_blank_hint.visible = _dev_tab == "edit" and nodes.is_empty()
-		_blank_hint.text = "空白画布 · 点右下「编辑」弹出工具栏" if nodes.is_empty() else ""
-	# 编辑栏画布始终铺满、始终可编辑
-	if _flow_edit != null and is_instance_valid(_flow_edit):
-		_flow_edit.visible = _dev_tab == "edit"
-		_flow_edit.offset_bottom = 0.0
+		if _node_input_panel != null and is_instance_valid(_node_input_panel):
+			_node_input_panel.visible = false
 	if _edit_fab != null and is_instance_valid(_edit_fab):
-		_edit_fab.visible = _dev_tab == "edit"
+		_edit_fab.visible = _dev_tab == "default"
 	# 工具高亮：箭头 / 创建条目
 	for k in ["arrow", "create"]:
 		var b: Button = _tool_btns.get(k)
@@ -1726,7 +1729,7 @@ func _shortcut_input(event: InputEvent) -> void:
 				_set_more_open(false)
 				get_viewport().set_input_as_handled()
 				return
-			if _dev_tab == "edit":
+			if _dev_tab == "default":
 				if _idea_panel != null and is_instance_valid(_idea_panel) and _idea_panel.visible:
 					_idea_panel.visible = false
 					get_viewport().set_input_as_handled()

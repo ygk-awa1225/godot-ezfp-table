@@ -112,7 +112,10 @@ static func _apply_node(n: Node) -> void:
 		else:
 			base_cms = c.custom_minimum_size
 			c.set_meta("_cms_base", base_cms)
-		c.custom_minimum_size = Vector2(round(base_cms.x * mul), round(base_cms.y * mul))
+		# 布局尺寸温和放大：字号按 mul 全量放大，但控件最小尺寸/间距只放大约 1/3，
+		# 避免高缩放（130%~200%）下所有控件累加后超出屏幕、底部按钮点不到。
+		var layout_mul: float = 1.0 + (mul - 1.0) * 0.35
+		c.custom_minimum_size = Vector2(round(base_cms.x * layout_mul), round(base_cms.y * layout_mul))
 		var cbase: Dictionary
 		if c.has_meta("_const_base"):
 			cbase = c.get_meta("_const_base")
@@ -123,7 +126,7 @@ static func _apply_node(n: Node) -> void:
 					cbase[cname] = c.get_theme_constant(cname)
 			c.set_meta("_const_base", cbase)
 		for cname2 in cbase.keys():
-			c.add_theme_constant_override(str(cname2), int(round(float(cbase[cname2]) * mul)))
+			c.add_theme_constant_override(str(cname2), int(round(float(cbase[cname2]) * layout_mul)))
 		if c.has_method("on_ui_scale_changed"):
 			c.call("on_ui_scale_changed")
 	for ch in n.get_children():
