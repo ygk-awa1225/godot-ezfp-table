@@ -245,6 +245,10 @@ addons/
 ├── tablet_forge/                     # 主插件：AI 助手（右侧停靠 / 全屏）
 │   ├── plugin.cfg / plugin.gd        # 停靠面板、全屏浮层、工具菜单、聚焦 AI 标签页
 │   ├── icon.svg                      # 只在「设置 → 关于」显示
+│   ├── icons/                        # 白色图标图集（透明底，深色主题适配）
+│   │   ├── atlas_icons_white.png     # 128×128 / 8×8 / 每格 16×16，64 枚白色线条图标
+│   │   ├── atlas_icons.json          # 图集元数据：每枚图标名称、分类（ai/画图/音乐/系统/鼓）、格坐标
+│   │   └── icon_atlas.gd             # 读取器：按名称/分类取 AtlasTexture 切片（icon()/region_of()/names_in()）
 │   ├── LICENSE                       # MIT
 │   ├── core/
 │   │   ├── app.gd                    # 共享运行时 App.shared()：一份配置/沙箱/会话/配乐
