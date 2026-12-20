@@ -4,7 +4,7 @@
 
 > 实测基线 **Godot 4.7.2-stable**（官方 4.7 分支当前最新版本；纯 GDScript，无第三方依赖）。全项目采用 **MIT** 协议，见 `LICENSE`（各插件目录内另附一份 `LICENSE`）。
 >
-> **GitHub 仓库**：[ygk-awa1225/godot-ez-of](https://github.com/ygk-awa1225/godot-ez-of) ——「方便平板端开发的插件ai作品」；源码、设计稿、截图与交付包同仓库维护。设计稿 v2 见 [`design/design-v2.html`](design/design-v2.html)。
+> **GitHub 仓库**：[ygk-awa1225/godot-ezfp-table](https://github.com/ygk-awa1225/godot-ezfp-table) ——「方便平板端开发的插件ai作品」；源码、设计稿、截图与交付包同仓库维护。设计稿 v2 见 [`design/design-v2.html`](design/design-v2.html)。
 
 ![顶栏「画板」：像素画模式](screenshots/14-board-pixel.png)
 
@@ -443,4 +443,4 @@ addons/
 - 本项目整体以 **MIT License** 发布，版权行 `Copyright (c) 2026 Pixel Forge Contributors`。
 - 画板与配乐的功能规划只参考了公开像素画板插件的通用功能列表；**未复制、未改写任何第三方源代码、美术或音频素材**，全部界面、引擎与素材为本项目独立实现。
 - 插件运行时会调用你配置的第三方模型 / MCP 服务，相关服务的使用条款由你与服务商约定。
-- **GitHub**：<https://github.com/ygk-awa1225/godot-ez-of>（描述：方便平板端开发的插件ai作品）——`addons/` 四个插件源码、`design/design-v2.html`、`screenshots/`、`README.md`、`LICENSE` 与交付 zip 同仓库维护；欢迎 Issue / PR。
+- **GitHub**：<https://github.com/ygk-awa1225/godot-ezfp-table>（描述：方便平板端开发的插件ai作品）——`addons/` 四个插件源码、`design/design-v2.html`、`screenshots/`、`README.md`、`LICENSE` 与交付 zip 同仓库维护；欢迎 Issue / PR。
