@@ -18,7 +18,6 @@ const StereoMeter = preload("res://addons/tablet_forge/ui/stereo_meter.gd")
 const WaveformView = preload("res://addons/tablet_forge/ui/waveform_view.gd")
 const WavePreview = preload("res://addons/tablet_forge/ui/wave_preview.gd")
 const ArrangeView = preload("res://addons/tablet_forge/ui/arrange_view.gd")
-const DrumPad = preload("res://addons/tablet_forge/ui/drum_pad.gd")
 
 signal notify(text: String)
 signal fullscreen_requested(on: bool)
@@ -227,10 +226,12 @@ var swing_lbl: Label
 var save_btn: Button
 var export_btn: Button
 var import_btn: Button
-# ---- v2：页面最下面的鼓分区 ----
-var drum_panel: PanelContainer
-var drum_pad
-var drum_title_lbl: Label
+var roll_hbar: HScrollBar
+var arr_hbar: HScrollBar
+var _syncing_hbar: bool = false
+var _roll_extend_armed: bool = true
+var _arr_extend_armed: bool = true
+var _arrange_bars_extra: int = 0
 
 
 func build(p_app) -> void:
@@ -306,12 +307,6 @@ func build(p_app) -> void:
 	bpm_spin.value_changed.connect(_on_bpm_changed)
 	swing_spin = UIKit.spin_box(0, 60, 1, 0)
 	swing_spin.value_changed.connect(_on_swing_changed)
-
-	# ---------------- 波形条：整段音频镜像波形（8bit 模式琥珀色），播放时走播放头 ----------------
-	waveform = WaveformView.new()
-	waveform.custom_minimum_size = Vector2(0, 52)
-	waveform.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_child(waveform)
 
 	# ---------------- 主体：左侧轨道机架 + 右侧钢琴卷帘 ----------------
 	var body := UIKit.hbox(8)
@@ -389,17 +384,17 @@ func build(p_app) -> void:
 	body.add_child(grid_panel)
 	var main_v := UIKit.vbox(4)
 	grid_panel.add_child(main_v)
+	# 波形条放在卷帘/编排正上方，与下面的网格同一宽度、同一时间窗（小节线逐像素对齐）
+	waveform = WaveformView.new()
+	waveform.custom_minimum_size = Vector2(0, 42)
+	waveform.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	main_v.add_child(waveform)
 
 	# ---- 编排视图（main）：把「调」拖进 Main 行 ----
 	arrange_panel = UIKit.vbox(4)
 	arrange_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	main_v.add_child(arrange_panel)
 	var arr_tools := UIKit.flow(6, 4)
-	arr_tools.add_child(UIKit.label("Main", 13, UIKit.TEXT))
-	arr_tools.add_child(UIKit.label("把下面的调块拖进 Main；双击 clip 打开该调", 11, UIKit.FAINT))
-	arr_sel_lbl = UIKit.label("", 11, UIKit.ACCENT)
-	arr_sel_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	arr_tools.add_child(arr_sel_lbl)
 	var arr_sp := Control.new()
 	arr_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	arr_tools.add_child(arr_sp)
@@ -426,7 +421,7 @@ func build(p_app) -> void:
 	arrange_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	arrange_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	arrange_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	arrange_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	arrange_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	arrange_view = ArrangeView.new()
 	arrange_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	arrange_view.clip_selected.connect(_on_arrange_clip_selected)
@@ -434,20 +429,27 @@ func build(p_app) -> void:
 	arrange_view.clip_move_requested.connect(_on_clip_move_requested)
 	arrange_view.clip_add_requested.connect(_on_clip_add_requested)
 	arrange_view.pattern_open_requested.connect(_on_arrange_open_pattern)
-	arrange_view.notice.connect(func(t): notify.emit(t))
+	arrange_view.view_changed.connect(_on_arr_view_changed)
 	arrange_scroll.add_child(arrange_view)
 	arrange_panel.add_child(arrange_scroll)
+	arr_hbar = HScrollBar.new()
+	arr_hbar.custom_minimum_size = Vector2(0, 16)
+	arr_hbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	arr_hbar.min_value = 0
+	arr_hbar.step = 1
+	arr_hbar.value_changed.connect(_on_arr_hbar_changed)
+	arrange_panel.add_child(arr_hbar)
 
 	# ---- 卷帘区（当前打开某个调）：步长调整就在卷帘上方 ----
 	roll_panel = UIKit.vbox(4)
 	roll_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	main_v.add_child(roll_panel)
 	var roll_tools := UIKit.flow(6, 4)
-	roll_back_btn = UIKit.button("← Main 编排", "secondary", true)
-	roll_back_btn.tooltip_text = "回到 main 编排（把调拖进 Main）"
+	roll_back_btn = UIKit.button("← Main", "secondary", true)
+	roll_back_btn.tooltip_text = "回到 Main 编排"
 	roll_back_btn.pressed.connect(func(): _set_open(-1))
 	roll_tools.add_child(roll_back_btn)
-	roll_title_lbl = UIKit.label("调 1 · 16 步", 13, UIKit.TEXT)
+	roll_title_lbl = UIKit.label("调 1", 13, UIKit.TEXT)
 	roll_title_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	roll_tools.add_child(roll_title_lbl)
 	roll_tools.add_child(UIKit.label("步长", 11, UIKit.MUTED))
@@ -466,9 +468,7 @@ func build(p_app) -> void:
 	step_len_inc.tooltip_text = "步长 +1：没选音符时改新音符步长；点选了已有音符时微调它的时值"
 	step_len_inc.pressed.connect(_on_step_len_step.bind(1))
 	roll_tools.add_child(step_len_inc)
-	step_len_hint = UIKit.label("新音符时值；点已有音符后用 ± 微调它（拖右缘也行）", 11, UIKit.FAINT)
-	step_len_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	roll_tools.add_child(step_len_hint)
+	step_len_hint = null
 	vel_toggle_btn = UIKit.button("力度", "tab")
 	vel_toggle_btn.toggle_mode = true
 	vel_toggle_btn.button_pressed = false
@@ -484,8 +484,8 @@ func build(p_app) -> void:
 	grid_scroll = ScrollContainer.new()
 	grid_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	grid_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	grid_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	grid_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	grid_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	piano_roll = PianoRoll.new()
 	piano_roll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	piano_roll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -497,8 +497,17 @@ func build(p_app) -> void:
 	piano_roll.paint_committed.connect(_on_paint_committed)
 	piano_roll.note_foreign_clicked.connect(_on_note_foreign_clicked)
 	piano_roll.show_velocity = false
+	piano_roll.drum_edits.connect(_on_roll_drum_edits)
+	piano_roll.view_changed.connect(_on_roll_view_changed)
 	grid_scroll.add_child(piano_roll)
 	roll_panel.add_child(grid_scroll)
+	roll_hbar = HScrollBar.new()
+	roll_hbar.custom_minimum_size = Vector2(0, 16)
+	roll_hbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	roll_hbar.min_value = 0
+	roll_hbar.step = 1
+	roll_hbar.value_changed.connect(_on_roll_hbar_changed)
+	roll_panel.add_child(roll_hbar)
 
 	# ---------------- 底部抽屉：一次只展开一组，平板触屏好按 ----------------
 	drawer = UIKit.panel(UIKit.CARD, 10, UIKit.BORDER, 1, Vector4(10, 8, 10, 8))
@@ -889,8 +898,6 @@ func build(p_app) -> void:
 	var sp_bar := Control.new()
 	sp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar_row.add_child(sp_bar)
-	var sc_hint := UIKit.label("空格 播放 · Ctrl+Z/Y 撤销重做 · 拖音符右缘改时值 · 拖底部力度条改力度", 11, UIKit.FAINT)
-	bar_row.add_child(sc_hint)
 	sec_bar.add_child(bar_row)
 	drawer_sections["bar"] = sec_bar
 	drawer_v.add_child(sec_bar)
@@ -1016,22 +1023,6 @@ func build(p_app) -> void:
 	bp_right.add_child(wave_preview)
 	bp_row.add_child(bp_right)
 	add_child(bottom_panel)
-
-	# ---------------- 页面最下面：鼓分区（独立一条，不进卷帘）----------------
-	drum_panel = UIKit.panel(Color("#15110B"), 10, Color(1.0, 0.81, 0.48, 0.28), 1, Vector4(8, 5, 8, 6))
-	var dp_v := UIKit.vbox(3)
-	drum_panel.add_child(dp_v)
-	var dp_head := UIKit.flow(8, 4)
-	drum_title_lbl = UIKit.label("7 · 鼓（鼓类乐器）", 12, Color("#FFD89A"))
-	dp_head.add_child(drum_title_lbl)
-	dp_head.add_child(UIKit.label("页面最下面的专属分区 · 不进卷帘", 11, Color("#C9A97A")))
-	dp_head.add_child(UIKit.label("底鼓 / 军鼓 / 闭镲 / 开镲 × 16 步：点或按住划动点亮 / 熄灭", 11, UIKit.FAINT))
-	dp_v.add_child(dp_head)
-	drum_pad = DrumPad.new()
-	drum_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	drum_pad.painted.connect(_on_drum_painted)
-	dp_v.add_child(drum_pad)
-	add_child(drum_panel)
 
 	# ---------------- 底部面板标签栏 + 状态（自动换行，窄屏不裁切）----------------
 	var bottom := UIKit.flow(5, 4)
@@ -1199,7 +1190,6 @@ func _on_drawer_tab(key: String) -> void:
 		_bottom_mode = key
 		_drawer_active = ""
 		_sync_drawer()
-		notify.emit("底部面板：" + ("音色与占空比" if key == "inst" else "左右声像"))
 		return
 	if _drawer_active == key:
 		_drawer_active = ""
@@ -1265,7 +1255,6 @@ func _on_new_project(pmode: String) -> void:
 	_set_new_len(2)
 	refresh_from_model()
 	_scroll_track_view()
-	notify.emit("已新建 " + ("8bit 简化工程" if pmode == "chip" else "标准工程"))
 
 
 func _build_inst_buttons() -> void:
@@ -1413,7 +1402,7 @@ func refresh_from_model() -> void:
 		bpm_lbl.text = str(int(round(float(p.get("bpm", 108)))))
 	if swing_lbl != null and is_instance_valid(swing_lbl):
 		swing_lbl.text = "%d%%" % int(round(float(p.get("swing", 0))))
-	var st: int = clampi(int(p.get("steps", 16)), 16, 128)
+	var st: int = clampi(int(p.get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 	if st != _step_ui_state:
 		_step_ui_state = st
 		for pair in [[16, step16_btn], [32, step32_btn], [64, step64_btn], [128, step128_btn]]:
@@ -1442,13 +1431,14 @@ func refresh_from_model() -> void:
 	_sync_track_controls()
 	_sync_bar_controls()
 	_sync_arrange_controls()
-	_sync_drum_pad()
 	_update_open_ui(p)
 	_refresh_view_mode()
 	_sync_drawer()
 	_sync_fx_controls()
 	piano_roll.set_model(p, _current_track, _sel_step, _track_color(_current_track), _track_colors())
 	piano_roll.set_step_len(_new_len)
+	_sync_scrollbars()
+	_sync_wave_window()
 	_update_history_buttons()
 	var notes_total := 0
 	for tr in tracks:
@@ -1458,9 +1448,11 @@ func refresh_from_model() -> void:
 		var pats: Array = p.get("patterns", [])
 		var act: int = clampi(int(p.get("active_pattern", 0)), 0, maxi(0, pats.size() - 1))
 		var pname := str(pats[act].get("name", "Pattern 1")) if act < pats.size() else "Pattern 1"
-		status_lbl.text = "就绪 · %s · %d 轨 · %d 步（%d 小节）· BPM %d · %d 个音符" % [pname, tracks.size(), st, int(st / BAR_STEPS), int(p.get("bpm", 108)), notes_total]
+		status_lbl.text = "%s · %d 步" % [pname, st]
 	_building = false
-	_schedule_preview()
+	_sync_scrollbars()
+	_sync_wave_window()
+	_schedule_preview.call_deferred()
 
 
 func _track_colors() -> Array:
@@ -1594,7 +1586,7 @@ func _sync_track_controls() -> void:
 func _sync_bar_controls() -> void:
 	if bars_row == null:
 		return
-	var st: int = clampi(int(_pattern().get("steps", 16)), 16, 128)
+	var st: int = clampi(int(_pattern().get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 	var bars: int = maxi(1, int(st / BAR_STEPS))
 	_active_bar = clampi(_active_bar, 0, bars - 1)
 	if _bar_buttons.size() != bars:
@@ -1654,21 +1646,14 @@ func _sync_arrange_controls() -> void:
 	var clips: Array = app.music.playlist_clips(p)
 	_arrange_sel_clip = clampi(_arrange_sel_clip, -1, clips.size() - 1)
 	_arrange_sel_src = clampi(_arrange_sel_src, 0, maxi(0, pats.size() - 1))
-	arrange_view.set_state(clips, pats, clampi(int(p.get("steps", 16)), 16, 128), _tracks(), _track_colors(), _arrange_sel_clip, _arrange_sel_src, _arrange_play_step)
-	if arr_sel_lbl != null and is_instance_valid(arr_sel_lbl):
-		if _arrange_sel_clip >= 0 and _arrange_sel_clip < clips.size():
-			var c: Dictionary = clips[_arrange_sel_clip]
-			var s: int = int(c.get("start", 0)) / BAR_STEPS + 1
-			var e: int = maxi(s, s + int(c.get("len", BAR_STEPS)) / BAR_STEPS - 1)
-			arr_sel_lbl.text = "已选：%s · 第 %d–%d 小节" % [_pat_display_name(int(c.get("pat", 0))), s, e]
-		else:
-			arr_sel_lbl.text = "点 clip 选中；把下面的「调」拖进 Main 行"
+	arrange_view.set_state(clips, pats, clampi(int(p.get("steps", 16)), 16, MusicStudio.MAX_STEPS), _tracks(), _track_colors(), _arrange_sel_clip, _arrange_sel_src, _arrange_play_step, _arrange_bars_extra)
 	if clip_plus_btn != null and is_instance_valid(clip_plus_btn):
 		clip_plus_btn.disabled = _arrange_sel_clip < 0
 	if clip_minus_btn != null and is_instance_valid(clip_minus_btn):
 		clip_minus_btn.disabled = _arrange_sel_clip < 0
 	if clip_del_btn != null and is_instance_valid(clip_del_btn):
 		clip_del_btn.disabled = _arrange_sel_clip < 0 or clips.size() <= 1
+	_sync_scrollbars()
 
 
 func _update_open_ui(p: Dictionary = {}) -> void:
@@ -1677,14 +1662,13 @@ func _update_open_ui(p: Dictionary = {}) -> void:
 	var act: int = clampi(int(pp.get("active_pattern", 0)), 0, maxi(0, pats.size() - 1))
 	if open_btn != null and is_instance_valid(open_btn):
 		open_btn.text = ("main ▾" if _open_main else "调 %d ▾" % (act + 1))
-		open_btn.tooltip_text = ("当前打开：main（整首编排）" if _open_main else "当前打开：" + _pat_display_name(act) + "（卷帘里只画它自己的音符）") + "；点这里切换要打开的对象"
+		open_btn.tooltip_text = ""
 	if roll_title_lbl != null and is_instance_valid(roll_title_lbl):
-		var st: int = clampi(int(pp.get("steps", 16)), 16, 128)
+		var tracks2: Array = pp.get("tracks", [])
 		var nt := ""
-		var tracks: Array = pp.get("tracks", [])
-		if _current_track >= 0 and _current_track < tracks.size():
-			nt = str(tracks[_current_track].get("name", "")) + " · " + _inst_label(str(tracks[_current_track].get("instrument", "pluck")))
-		roll_title_lbl.text = "%s · %d 步%s" % [_pat_display_name(act), st, (" · " + nt) if nt != "" else ""]
+		if _current_track >= 0 and _current_track < tracks2.size():
+			nt = str(tracks2[_current_track].get("name", ""))
+		roll_title_lbl.text = _pat_display_name(act) + ((" · " + nt) if nt != "" else "")
 
 
 func _rebuild_open_menu() -> void:
@@ -1724,7 +1708,6 @@ func _set_open(idx: int) -> void:
 		if str(_pattern().get("play_mode", "pattern")) != "song":
 			app.music.set_play_mode("song")
 		refresh_from_model()
-		notify.emit("当前打开：main（整首编排）")
 		return
 	if pats.is_empty():
 		return
@@ -1748,7 +1731,6 @@ func _set_open(idx: int) -> void:
 			app.music.set_play_mode("pattern")
 		refresh_from_model()
 		_scroll_track_view()
-	notify.emit("当前打开：" + _pat_display_name(target))
 
 
 func _refresh_view_mode() -> void:
@@ -1758,6 +1740,8 @@ func _refresh_view_mode() -> void:
 		roll_panel.visible = not _open_main
 	if rack != null and is_instance_valid(rack):
 		rack.visible = not _open_main
+	_sync_scrollbars()
+	_sync_wave_window()
 
 
 func _on_arrange_clip_selected(idx: int) -> void:
@@ -1785,14 +1769,12 @@ func _on_clip_add_requested(pat_idx: int, start: int) -> void:
 	if pats.is_empty():
 		return
 	var pi: int = clampi(pat_idx, 0, pats.size() - 1)
-	var st: int = clampi(int(_pattern().get("steps", 16)), 16, 128)
+	var st: int = clampi(int(_pattern().get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 	var stt: int = maxi(0, int(round(float(start) / float(BAR_STEPS))) * BAR_STEPS)
 	var clips: Array = app.music.playlist_clips()
 	if clips.size() >= MusicStudio.MAX_PLAYLIST:
-		notify.emit("编排最多 %d 个 clip" % MusicStudio.MAX_PLAYLIST)
 		return
 	if not _clips_can_place(stt, st):
-		notify.emit("第 %d 小节起放不进去：和已有 clip 重叠" % (stt / BAR_STEPS + 1))
 		return
 	_stop_play()
 	var ok: bool = _edit_pattern(func(pp):
@@ -1804,7 +1786,6 @@ func _on_clip_add_requested(pat_idx: int, start: int) -> void:
 		_arrange_sel_clip = maxi(0, app.music.playlist_clips().size() - 1)
 		_arrange_sel_src = pi
 		refresh_from_model()
-		notify.emit("已把「%s」放进 Main · 第 %d 小节起（%d 小节）" % [_pat_display_name(pi), stt / BAR_STEPS + 1, int(st / BAR_STEPS)])
 
 
 func _on_clip_move_requested(idx: int, new_start: int) -> void:
@@ -1818,7 +1799,6 @@ func _on_clip_move_requested(idx: int, new_start: int) -> void:
 	if stt == int(c.get("start", 0)):
 		return
 	if not _clips_can_place(stt, int(c.get("len", BAR_STEPS)), idx):
-		notify.emit("第 %d 小节已有别的 clip，不能移到那里" % (stt / BAR_STEPS + 1))
 		return
 	_stop_play()
 	var ok: bool = _edit_pattern(func(pp):
@@ -1831,7 +1811,6 @@ func _on_clip_move_requested(idx: int, new_start: int) -> void:
 	if ok:
 		_arrange_sel_clip = idx
 		refresh_from_model()
-		notify.emit("已移动到第 %d 小节" % (stt / BAR_STEPS + 1))
 
 
 func _on_clip_resize(delta: int) -> void:
@@ -1839,21 +1818,17 @@ func _on_clip_resize(delta: int) -> void:
 		return
 	var clips: Array = app.music.playlist_clips()
 	if _arrange_sel_clip < 0 or _arrange_sel_clip >= clips.size():
-		notify.emit("先在 Main 行点选一个 clip")
 		return
 	var idx: int = _arrange_sel_clip
 	var c: Dictionary = clips[idx]
 	var cur_len: int = int(c.get("len", BAR_STEPS))
 	var new_len: int = cur_len + delta
 	if new_len < BAR_STEPS:
-		notify.emit("clip 至少 1 小节（想删掉用「删除 clip」）")
 		return
 	if new_len > BAR_STEPS * MusicStudio.MAX_CLIP_BARS:
-		notify.emit("clip 最长 %d 小节" % MusicStudio.MAX_CLIP_BARS)
 		return
 	var stt: int = int(c.get("start", 0))
 	if not _clips_can_place(stt, new_len, idx):
-		notify.emit("右边被别的 clip 挡住了，没法再加长")
 		return
 	_stop_play()
 	var ok: bool = _edit_pattern(func(pp):
@@ -1865,7 +1840,6 @@ func _on_clip_resize(delta: int) -> void:
 		return true)
 	if ok:
 		refresh_from_model()
-		notify.emit("%s：%d 小节" % [_pat_display_name(int(c.get("pat", 0))), int(new_len / BAR_STEPS)])
 
 
 func _on_clip_delete() -> void:
@@ -1873,10 +1847,8 @@ func _on_clip_delete() -> void:
 		return
 	var clips: Array = app.music.playlist_clips()
 	if clips.size() <= 1:
-		notify.emit("至少保留 1 个 clip")
 		return
 	if _arrange_sel_clip < 0 or _arrange_sel_clip >= clips.size():
-		notify.emit("先在 Main 行点选一个 clip")
 		return
 	var idx: int = _arrange_sel_clip
 	var nm: String = _pat_display_name(int(clips[idx].get("pat", 0)))
@@ -1891,7 +1863,6 @@ func _on_clip_delete() -> void:
 	if ok:
 		_arrange_sel_clip = clampi(idx - 1, 0, maxi(0, app.music.playlist_clips().size() - 1))
 		refresh_from_model()
-		notify.emit("已从 Main 删除「%s」" % nm)
 
 
 func _sync_fx_controls() -> void:
@@ -1982,7 +1953,6 @@ func _set_play_mode(mode: String) -> void:
 	_stop_play()
 	app.music.set_play_mode(mode)
 	refresh_from_model()
-	notify.emit("播放模式：" + ("歌曲（按编排）" if mode == "song" else "Pattern（循环当前音型）"))
 
 
 func _on_pattern_selected(idx: int) -> void:
@@ -1998,7 +1968,6 @@ func _on_pattern_selected(idx: int) -> void:
 		refresh_from_model()
 		_scroll_track_view()
 		var pats: Array = _pattern().get("patterns", [])
-		notify.emit("切换到 " + (str(pats[idx].get("name", "")) if idx < pats.size() else "Pattern"))
 
 
 func _on_pattern_add() -> void:
@@ -2007,7 +1976,6 @@ func _on_pattern_add() -> void:
 	var before: Dictionary = app.music.pattern.duplicate(true)
 	var idx: int = app.music.add_pattern("", false)
 	if idx < 0:
-		notify.emit("最多 %d 个 Pattern" % MusicStudio.MAX_PATTERNS)
 		return
 	_push_history(before)
 	_stop_play()
@@ -2015,7 +1983,6 @@ func _on_pattern_add() -> void:
 	_arrange_sel_clip = -1
 	_open_main = false
 	_set_open(idx)
-	notify.emit("已新建 " + _pat_display_name(idx) + "，正在它的卷帘里")
 
 
 func _on_pattern_duplicate() -> void:
@@ -2025,7 +1992,6 @@ func _on_pattern_duplicate() -> void:
 	var act: int = int(_pattern().get("active_pattern", 0))
 	var idx: int = app.music.duplicate_pattern(act, "")
 	if idx < 0:
-		notify.emit("最多 %d 个 Pattern" % MusicStudio.MAX_PATTERNS)
 		return
 	_push_history(before)
 	_stop_play()
@@ -2033,7 +1999,6 @@ func _on_pattern_duplicate() -> void:
 	_arrange_sel_clip = -1
 	_open_main = false
 	_set_open(idx)
-	notify.emit("已复制为 " + _pat_display_name(idx) + "，正在它的卷帘里")
 
 
 func _on_pattern_delete() -> void:
@@ -2041,7 +2006,6 @@ func _on_pattern_delete() -> void:
 		return
 	var pats: Array = _pattern().get("patterns", [])
 	if pats.size() <= 1:
-		notify.emit("至少保留一个 Pattern")
 		return
 	var before: Dictionary = app.music.pattern.duplicate(true)
 	var act: int = int(_pattern().get("active_pattern", 0))
@@ -2056,7 +2020,6 @@ func _on_pattern_delete() -> void:
 		else:
 			_open_main = false
 			_set_open(clampi(int(_pattern().get("active_pattern", 0)), 0, maxi(0, (_pattern().get("patterns", []) as Array).size() - 1)))
-		notify.emit("已删除 Pattern")
 
 
 func _on_save_pressed() -> void:
@@ -2067,7 +2030,6 @@ func _on_save_pressed() -> void:
 	if _save_timer != null:
 		_save_timer.stop()
 	status_lbl.text = "已保存"
-	notify.emit("已保存配乐工程到 .tablet_forge/music.json")
 
 
 func _on_bpm_step(delta: float) -> void:
@@ -2076,7 +2038,6 @@ func _on_bpm_step(delta: float) -> void:
 	var cur: int = int(round(clampf(float(_pattern().get("bpm", 108)), 40.0, 240.0)))
 	var nxt: int = clampi(cur + int(round(delta)), 40, 240)
 	if nxt == cur:
-		notify.emit("BPM 已到%s（%d）" % ["上限 240" if delta > 0 else "下限 40", cur])
 		return
 	_stop_play()
 	_edit_pattern(func(p):
@@ -2090,7 +2051,6 @@ func _on_swing_step(delta: float) -> void:
 	var cur: float = clampf(float(_pattern().get("swing", 0.0)), 0.0, 60.0)
 	var nxt: float = clampf(cur + delta, 0.0, 60.0)
 	if is_equal_approx(nxt, cur):
-		notify.emit("摇摆已到%s（%d%%）" % ["上限 60%" if delta > 0 else "下限 0%", int(round(cur))])
 		return
 	_stop_play()
 	_edit_pattern(func(p):
@@ -2106,83 +2066,44 @@ func _drum_track_index(p: Dictionary) -> int:
 	return -1
 
 
-## 把「鼓组」轨上的 kick / snare / hat / openhat 格子同步到页面最下面的鼓分区。
-func _sync_drum_pad() -> void:
-	if drum_pad == null or app == null or not is_instance_valid(drum_pad):
-		return
-	var p: Dictionary = _pattern()
-	var st: int = clampi(int(p.get("steps", 16)), 16, 128)
-	var grid: Dictionary = {}
-	for row in DrumPad.LANES:
-		var arr: Array = []
-		for i in range(st):
-			arr.append(false)
-		grid[str(row[0])] = arr
-	var ti: int = _drum_track_index(p)
-	if ti >= 0:
-		var tr: Dictionary = p["tracks"][ti]
-		var notes: Array = tr.get("notes", [])
-		for s in range(mini(st, notes.size())):
-			for nt in MusicStudio._note_list(notes[s]):
-				var key := str(nt)
-				if grid.has(key) and s < (grid[key] as Array).size():
-					grid[key][s] = true
-	drum_pad.set_state(grid, st, ti >= 0)
-
-
-## 鼓分区被点 / 连涂：直接写进「鼓组」轨（没有就自动建一条），整笔只记一步撤销。
-func _on_drum_painted(edits: Array) -> void:
+## 鼓组也是乐器：在卷帘里直接把鼓点写进当前鼓组轨（整笔只记一步撤销）。
+func _on_roll_drum_edits(edits: Array) -> void:
 	if _building or app == null or edits.is_empty():
 		return
 	_stop_play()
-	var ti0: int = _drum_track_index(_pattern())
-	if ti0 < 0 and _tracks().size() >= MusicStudio.MAX_TRACKS:
-		notify.emit("轨道已满（最多 %d 轨），放不下鼓组轨" % MusicStudio.MAX_TRACKS)
-		return
-	var new_ti: int = ti0 if ti0 >= 0 else _tracks().size()
 	var ok: bool = _edit_pattern(func(p):
-		var st: int = clampi(int(p.get("steps", 16)), 16, 128)
-		var ti: int = _drum_track_index(p)
-		var created: bool = false
-		if ti < 0:
-			var tracks: Array = p.get("tracks", [])
-			if tracks.size() >= MusicStudio.MAX_TRACKS:
-				return false
-			var id := "trk%d" % (Time.get_ticks_msec() % 100000000)
-			var tr_new: Dictionary = MusicStudio._make_track(id, "鼓", "drumkit", "off", MusicStudio.default_rows_for("drumkit"), st, MusicStudio._blank_notes(st), MusicStudio._filled_ints(st, 1), MusicStudio._filled_ints(st, 100), {"pan": 0.0, "echo": 0.0, "tone": 88.0})
-			tracks.append(tr_new)
-			p["tracks"] = tracks
-			ti = tracks.size() - 1
-			created = true
-		var tr2: Dictionary = p["tracks"][ti]
+		var st: int = clampi(int(p.get("steps", 16)), 16, MusicStudio.MAX_STEPS)
+		var tracks: Array = p.get("tracks", [])
+		var ti: int = clampi(_current_track, 0, maxi(0, tracks.size() - 1))
+		if ti < 0 or ti >= tracks.size():
+			return false
+		var tr2: Dictionary = tracks[ti]
+		if str(tr2.get("instrument", "")) != "drumkit":
+			return false
 		_ensure_arrays(tr2, st)
-		var changed: bool = created
+		var changed: bool = false
 		for e in edits:
 			if typeof(e) != TYPE_DICTIONARY:
 				continue
-			var key := str(e.get("drum", ""))
-			var s: int = int(e.get("step", -1))
+			var key: String = str(e.get("drum", ""))
+			var sd: int = int(e.get("step", -1))
 			var on: bool = bool(e.get("on", true))
-			if (key != "kick" and key != "snare" and key != "hat" and key != "openhat") or s < 0 or s >= st:
+			if not (key in MusicStudio.DRUM_INSTRUMENTS) or sd < 0 or sd >= st:
 				continue
-			var cell: Array = tr2["notes"][s] if tr2["notes"][s] is Array else []
-			if on:
-				if not cell.has(key):
-					cell.append(key)
-					changed = true
-			elif cell.has(key):
+			var cell: Array = tr2["notes"][sd] if tr2["notes"][sd] is Array else []
+			if on and not cell.has(key):
+				cell.append(key)
+				changed = true
+			elif not on and cell.has(key):
 				cell.erase(key)
 				changed = true
-			tr2["notes"][s] = cell
-			if cell.is_empty():
-				tr2["lens"][s] = 1
-				tr2["vels"][s] = 100
+			tr2["notes"][sd] = cell
+			tr2["lens"][sd] = 1
+			tr2["vels"][sd] = clampi(_new_vel, 1, 127) if not cell.is_empty() else 100
 		return changed)
 	if ok:
-		_current_track = clampi(new_ti, 0, maxi(0, _tracks().size() - 1))
 		_sel_step = -1
 		refresh_from_model()
-		notify.emit("鼓分区已更新" + ("（新建了「鼓」轨）" if ti0 < 0 else ""))
 
 
 func _on_fx_changed(v: float, key: String) -> void:
@@ -2223,7 +2144,6 @@ func _on_sample_file_selected(path: String) -> void:
 	sample_edit.text = p
 	app.music.set_sample_info(_current_track, p)
 	refresh_from_model()
-	notify.emit("采样已设置：" + p.get_file())
 
 
 ## 采样根音列表（C2…B6，按半音排列共 60 个，含 # 音）
@@ -2287,7 +2207,6 @@ func _on_midi_file_selected(path: String) -> void:
 	var res: Dictionary = app.music.import_midi(path)
 	if not bool(res.get("ok", false)):
 		status_lbl.text = "MIDI 导入失败：" + str(res.get("error", ""))
-		notify.emit("MIDI 导入失败")
 		return
 	_push_history(before)
 	_current_track = 0
@@ -2297,7 +2216,6 @@ func _on_midi_file_selected(path: String) -> void:
 	refresh_from_model()
 	_scroll_track_view()
 	status_lbl.text = "已导入 MIDI · %d 轨 · %d 步 · BPM %d" % [int(res.get("tracks", 0)), int(res.get("steps", 0)), int(res.get("bpm", 108))]
-	notify.emit("MIDI 已导入：" + path.get_file())
 
 
 # ---------------------------------------------------------------------------
@@ -2343,18 +2261,17 @@ func _do_scroll_track_view() -> void:
 
 
 func _scroll_to_bar(b: int) -> void:
-	if grid_scroll == null or piano_roll == null:
+	if piano_roll == null or not is_instance_valid(piano_roll):
 		return
-	var st: int = clampi(int(_pattern().get("steps", 16)), 16, 128)
+	var st: int = clampi(int(_pattern().get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 	var bar: int = clampi(b, 0, maxi(0, int(st / BAR_STEPS) - 1))
-	grid_scroll.scroll_horizontal = int(maxf(0.0, piano_roll.label_w() + float(bar * BAR_STEPS) * piano_roll._cell_w() - 4.0))
+	piano_roll.set_view_px(float(bar * BAR_STEPS) * piano_roll._cell_w())
 
 
 func _on_add_track() -> void:
 	if app == null:
 		return
 	if _tracks().size() >= MusicStudio.MAX_TRACKS:
-		notify.emit("最多 %d 轨" % MusicStudio.MAX_TRACKS)
 		return
 	var before: Dictionary = app.music.pattern.duplicate(true)
 	var idx: int = app.music.add_track("轨道 %d" % (_tracks().size() + 1), "square")
@@ -2367,12 +2284,10 @@ func _on_add_track() -> void:
 	_current_track = idx
 	_sel_step = -1
 	refresh_from_model()
-	notify.emit("已添加轨道")
 
 
 func _on_remove_track() -> void:
 	if _tracks().size() <= 1:
-		notify.emit("至少保留一条轨道")
 		return
 	var before: Dictionary = app.music.pattern.duplicate(true)
 	if not app.music.remove_track(_current_track):
@@ -2384,7 +2299,6 @@ func _on_remove_track() -> void:
 	_current_track = clampi(_current_track, 0, _tracks().size() - 1)
 	_sel_step = -1
 	refresh_from_model()
-	notify.emit("已删除轨道")
 
 
 func _inst_label(inst: String) -> String:
@@ -2458,7 +2372,7 @@ func _apply_instrument(inst: String) -> void:
 	var tr: Dictionary = _tracks()[_current_track]
 	if str(tr.get("instrument", "")) == inst:
 		return
-	var steps: int = clampi(int(_pattern().get("steps", 16)), 16, 128)
+	var steps: int = clampi(int(_pattern().get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 	_edit_pattern(func(p):
 		var tr2: Dictionary = p["tracks"][_current_track]
 		var old_inst := str(tr2.get("instrument", "pluck"))
@@ -2489,7 +2403,6 @@ func _apply_instrument(inst: String) -> void:
 	_set_new_len(_default_note_len(inst))
 	refresh_from_model()
 	_scroll_track_view()
-	notify.emit("音色：" + _inst_label(inst))
 
 
 ## 旧测试 / 对话预览的按下标选择入口：按当前工程模式的下拉列表下标映射到音色。
@@ -2511,11 +2424,9 @@ func _on_chord_type_pressed(ctype: String) -> void:
 		tr2["chord"] = ctype != "off"
 		return true)
 	if not ok:
-		notify.emit("鼓组 / 采样器轨道不支持自动和弦")
 		return
 	for item in CHORD_OPTS:
 		if str(item[0]) == ctype:
-			notify.emit("和弦类型：" + str(item[1]))
 			return
 
 
@@ -2732,7 +2643,6 @@ func _refresh_wave_preview_live() -> void:
 func _transpose_current(semitone: int) -> void:
 	var is_drum: bool = str(_tracks()[_current_track].get("instrument", "")) == "drumkit"
 	if is_drum:
-		notify.emit("鼓组轨道不移调")
 		return
 	_edit_pattern(func(p):
 		var tr2: Dictionary = p["tracks"][_current_track]
@@ -2749,13 +2659,12 @@ func _transpose_current(semitone: int) -> void:
 		return true)
 	_sel_step = -1
 	# _edit_pattern 内已刷新，无需重复
-	notify.emit("当前轨道移调 %+d 半音" % semitone)
 
 
 func _on_clear_track() -> void:
 	_edit_pattern(func(p):
 		var tr2: Dictionary = p["tracks"][_current_track]
-		var st: int = clampi(int(p.get("steps", 16)), 16, 128)
+		var st: int = clampi(int(p.get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 		var inst := str(tr2.get("instrument", "pluck"))
 		var ns: Array = []
 		var ls: Array = []
@@ -2771,7 +2680,6 @@ func _on_clear_track() -> void:
 		return true)
 	_sel_step = -1
 	refresh_from_model()
-	notify.emit("已清空当前轨道")
 
 
 # ---------------------------------------------------------------------------
@@ -2861,7 +2769,7 @@ func _on_velocity_committed(step: int, vel: int) -> void:
 		return
 	var nv: int = clampi(vel, 1, 127)
 	_edit_pattern(func(p):
-		var st: int = clampi(int(p.get("steps", 16)), 16, 128)
+		var st: int = clampi(int(p.get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 		var tr2: Dictionary = p["tracks"][_current_track]
 		_ensure_arrays(tr2, st)
 		if step < 0 or step >= st or MusicStudio._note_list(tr2["notes"][step]).is_empty():
@@ -2903,7 +2811,7 @@ func _on_paint_committed(cells: Array) -> void:
 	var last_cell: Array = []
 	_sel_step = -1
 	var ok: bool = _edit_pattern(func(p):
-		var st: int = clampi(int(p.get("steps", 16)), 16, 128)
+		var st: int = clampi(int(p.get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 		var ti: int = clampi(_current_track, 0, maxi(0, p.get("tracks", []).size() - 1))
 		var tr2: Dictionary = p["tracks"][ti]
 		_ensure_arrays(tr2, st)
@@ -2944,7 +2852,6 @@ func _on_note_foreign_clicked(step: int, track: int, pitch: String = "") -> void
 	if track < 0 or track >= tracks.size():
 		return
 	_stop_play()
-	var changed: bool = track != _current_track
 	_current_track = track
 	_sel_step = step
 	refresh_from_model()
@@ -2957,8 +2864,6 @@ func _on_note_foreign_clicked(step: int, track: int, pitch: String = "") -> void
 		var cell: Array = MusicStudio._note_list(notes[step])
 		if not cell.is_empty():
 			_audition(str(tr.get("instrument", "pluck")), cell)
-	if changed:
-		notify.emit("已切到轨道：" + str(tr.get("name", "")))
 
 
 func _on_cell_clicked(row_idx, step: int) -> void:
@@ -2966,7 +2871,7 @@ func _on_cell_clicked(row_idx, step: int) -> void:
 		return
 	_stop_play()
 	var ok: bool = _edit_pattern(func(p):
-		var st: int = clampi(int(p.get("steps", 16)), 16, 128)
+		var st: int = clampi(int(p.get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 		var ti: int = clampi(_current_track, 0, maxi(0, p.get("tracks", []).size() - 1))
 		var tr2: Dictionary = p["tracks"][ti]
 		_ensure_arrays(tr2, st)
@@ -3033,7 +2938,7 @@ func _on_note_clicked(step: int, pitch: String = "") -> void:
 
 func _on_note_right_clicked(step: int, pitch: String = "") -> void:
 	_edit_pattern(func(p):
-		var st: int = clampi(int(p.get("steps", 16)), 16, 128)
+		var st: int = clampi(int(p.get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 		var tr2: Dictionary = p["tracks"][_current_track]
 		_ensure_arrays(tr2, st)
 		if step < 0 or step >= st:
@@ -3055,7 +2960,7 @@ func _on_note_right_clicked(step: int, pitch: String = "") -> void:
 func _on_note_drag_committed(step: int, new_step: int, new_len: int, pitch: String = "") -> void:
 	var new_sel: int = new_step
 	_edit_pattern(func(p):
-		var st: int = clampi(int(p.get("steps", 16)), 16, 128)
+		var st: int = clampi(int(p.get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 		var tr2: Dictionary = p["tracks"][_current_track]
 		_ensure_arrays(tr2, st)
 		var notes: Array = tr2["notes"]
@@ -3095,10 +3000,7 @@ func _on_note_drag_committed(step: int, new_step: int, new_len: int, pitch: Stri
 func _on_len_pressed(lv: int) -> void:
 	_set_new_len(lv)
 	if _sel_step >= 0:
-		if _apply_len_to_selected(lv):
-			notify.emit("选中音符时值：%d 步" % _new_len)
-			return
-	notify.emit("新音符步长：%d 步" % _new_len)
+		_apply_len_to_selected(lv)
 
 
 ## 设置「新音符步长」（1–16 步）：卷帘上方「步长 − N ＋」与「时值」按钮都走这里。
@@ -3136,7 +3038,7 @@ func _update_len_buttons() -> void:
 		else:
 			UIKit.set_tab_inactive(b)
 	if len_row_hint != null and is_instance_valid(len_row_hint):
-		len_row_hint.text = "新音符按 %d 步画；卷帘上方「步长 − ＋」可微调，选中音符后改的是它的时值" % _new_len
+		len_row_hint.text = ""
 	var sl: int = _selected_note_len()
 	if step_len_lbl != null and is_instance_valid(step_len_lbl):
 		if sl > 0:
@@ -3145,11 +3047,6 @@ func _update_len_buttons() -> void:
 		else:
 			step_len_lbl.text = "%d 步" % _new_len
 			step_len_lbl.add_theme_color_override("font_color", UIKit.ACCENT)
-	if step_len_hint != null and is_instance_valid(step_len_hint):
-		if sl > 0:
-			step_len_hint.text = "正在微调所选音符（%d 步）：± 改它；点空白处取消选择" % sl
-		else:
-			step_len_hint.text = "新音符时值；点已有音符后用 ± 微调它（拖右缘也行）"
 	if del_note_top_btn != null and is_instance_valid(del_note_top_btn):
 		del_note_top_btn.disabled = _sel_step < 0
 
@@ -3162,20 +3059,14 @@ func _on_step_len_step(delta: int) -> void:
 	if sl > 0 and _sel_step >= 0:
 		var want: int = clampi(sl + delta, 1, MusicStudio.MAX_NOTE_LEN)
 		if want == sl:
-			notify.emit("时值已到%d（%d 步）" % ["上限" if delta > 0 else "下限", sl])
 			return
-		if _apply_len_to_selected(want):
-			notify.emit("所选音符时值：%d 步" % _selected_note_len())
-		else:
-			notify.emit("右边被已有音符或小节末尾挡住了，没法加长")
+		_apply_len_to_selected(want)
 		_update_len_buttons()
 		return
 	var nv: int = clampi(_new_len + delta, 1, 16)
 	if nv == _new_len:
-		notify.emit("新音符步长已到%s（%d 步）" % ["上限 16" if delta > 0 else "下限 1", _new_len])
 		return
 	_set_new_len(nv)
-	notify.emit("新音符步长：%d 步（画一下就是 %d 格，往右补空位、遇已有音符停）" % [nv, nv])
 
 
 ## 给选中音符套用时值。加长时遇到右边同音高已有音符 / 小节末尾 → 失败（不吞已有音符）。
@@ -3186,11 +3077,10 @@ func _apply_len_to_selected(lv: int) -> bool:
 	if _current_track < 0 or _current_track >= tracks.size():
 		return false
 	if str(tracks[_current_track].get("instrument", "pluck")) == "drumkit":
-		notify.emit("鼓轨的格子固定 1 步，没有时值可调")
 		return false
 	var target_step: int = _sel_step
 	var ok: bool = _edit_pattern(func(p):
-		var st: int = clampi(int(p.get("steps", 16)), 16, 128)
+		var st: int = clampi(int(p.get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 		var ti: int = clampi(_current_track, 0, maxi(0, p.get("tracks", []).size() - 1))
 		var tr2: Dictionary = p["tracks"][ti]
 		_ensure_arrays(tr2, st)
@@ -3230,7 +3120,7 @@ func _on_vel_changed(v: float) -> void:
 		return
 	var target_step: int = _sel_step
 	_edit_pattern(func(p):
-		var st: int = clampi(int(p.get("steps", 16)), 16, 128)
+		var st: int = clampi(int(p.get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 		var tr2: Dictionary = p["tracks"][_current_track]
 		_ensure_arrays(tr2, st)
 		if target_step < 0 or target_step >= st or MusicStudio._note_list(tr2["notes"][target_step]).is_empty():
@@ -3241,7 +3131,6 @@ func _on_vel_changed(v: float) -> void:
 
 func _on_delete_selected() -> void:
 	if _sel_step < 0:
-		notify.emit("先点选一个音符")
 		return
 	_on_note_right_clicked(_sel_step)
 
@@ -3253,7 +3142,7 @@ func _on_delete_selected() -> void:
 func _request_steps(target: int) -> void:
 	if _building or app == null:
 		return
-	var cur: int = clampi(int(_pattern().get("steps", 16)), 16, 128)
+	var cur: int = clampi(int(_pattern().get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 	if cur == target:
 		refresh_from_model()
 		return
@@ -3320,12 +3209,12 @@ func _apply_steps(target: int) -> void:
 # ---------------------------------------------------------------------------
 
 func _on_bar_selected(idx: int) -> void:
-	_active_bar = clampi(idx, 0, maxi(0, int(clampi(int(_pattern().get("steps", 16)), 16, 128) / BAR_STEPS) - 1))
+	_active_bar = clampi(idx, 0, maxi(0, int(clampi(int(_pattern().get("steps", 16)), 16, MusicStudio.MAX_STEPS) / BAR_STEPS) - 1))
 	_scroll_to_bar(_active_bar)
 
 
 func _set_active_bar(b: int, scroll: bool = false) -> void:
-	var bars: int = maxi(1, int(clampi(int(_pattern().get("steps", 16)), 16, 128) / BAR_STEPS))
+	var bars: int = maxi(1, int(clampi(int(_pattern().get("steps", 16)), 16, MusicStudio.MAX_STEPS) / BAR_STEPS))
 	_active_bar = clampi(b, 0, bars - 1)
 	_restyle_bars()
 	if scroll:
@@ -3333,7 +3222,7 @@ func _set_active_bar(b: int, scroll: bool = false) -> void:
 
 
 func _on_copy_bar() -> void:
-	var st: int = clampi(int(_pattern().get("steps", 16)), 16, 128)
+	var st: int = clampi(int(_pattern().get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 	var b: int = clampi(_active_bar, 0, maxi(0, int(st / BAR_STEPS) - 1))
 	var tracks: Array = _tracks()
 	if _current_track < 0 or _current_track >= tracks.size():
@@ -3352,17 +3241,15 @@ func _on_copy_bar() -> void:
 		cl.append(int(lens[idx]) if idx < lens.size() else 1)
 		cv.append(int(vels[idx]) if idx < vels.size() else 100)
 	_bar_clip = {"notes": cn, "lens": cl, "vels": cv, "bar": b, "track": _current_track}
-	notify.emit("已复制第 %d 小节" % (b + 1))
 
 
 func _on_paste_bar() -> void:
 	if _bar_clip.is_empty():
-		notify.emit("先复制一个小节")
 		return
 	var target_bar: int = _active_bar
 	var clip: Dictionary = _bar_clip.duplicate(true)
 	var ok: bool = _edit_pattern(func(p):
-		var st: int = clampi(int(p.get("steps", 16)), 16, 128)
+		var st: int = clampi(int(p.get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 		var tr2: Dictionary = p["tracks"][_current_track]
 		_ensure_arrays(tr2, st)
 		var inst := str(tr2.get("instrument", "pluck"))
@@ -3385,13 +3272,12 @@ func _on_paste_bar() -> void:
 		return true)
 	if ok:
 		_sel_step = -1
-		notify.emit("已粘贴到第 %d 小节" % (target_bar + 1))
 
 
 func _on_clear_bar() -> void:
 	var target_bar: int = _active_bar
 	var ok: bool = _edit_pattern(func(p):
-		var st: int = clampi(int(p.get("steps", 16)), 16, 128)
+		var st: int = clampi(int(p.get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 		var tr2: Dictionary = p["tracks"][_current_track]
 		_ensure_arrays(tr2, st)
 		var inst := str(tr2.get("instrument", "pluck"))
@@ -3407,18 +3293,16 @@ func _on_clear_bar() -> void:
 		return true)
 	if ok:
 		_sel_step = -1
-		notify.emit("已清空第 %d 小节" % (target_bar + 1))
 
 
 func _on_fill_drum_bar() -> void:
 	if _current_track < 0 or _current_track >= _tracks().size():
 		return
 	if str(_tracks()[_current_track].get("instrument", "")) != "drumkit":
-		notify.emit("「基础鼓点」只作用于鼓组轨道")
 		return
 	var target_bar: int = _active_bar
-	var ok: bool = _edit_pattern(func(p):
-		var st: int = clampi(int(p.get("steps", 16)), 16, 128)
+	_edit_pattern(func(p):
+		var st: int = clampi(int(p.get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 		var tr2: Dictionary = p["tracks"][_current_track]
 		_ensure_arrays(tr2, st)
 		var drum_rows: Array = tr2.get("rows", [])
@@ -3442,8 +3326,6 @@ func _on_fill_drum_bar() -> void:
 				tr2["notes"][step_i] = dcell
 				tr2["vels"][step_i] = clampf(int(cfg[2]), 1, 127)
 		return true)
-	if ok:
-		notify.emit("已给第 %d 小节填入基础鼓点" % (target_bar + 1))
 
 
 func _on_bpm_changed(v: float) -> void:
@@ -3480,7 +3362,6 @@ func _on_load_demo() -> void:
 	_bottom_mode = "inst"
 	refresh_from_model()
 	_scroll_track_view()
-	notify.emit("已载入示例编曲")
 
 
 # ---------------------------------------------------------------------------
@@ -3529,7 +3410,7 @@ func _toggle_cell(row_idx: int, step: int) -> void:
 		return
 	_stop_play()
 	var p: Dictionary = app.music.pattern.duplicate(true)
-	var st: int = clampi(int(p.get("steps", 16)), 16, 128)
+	var st: int = clampi(int(p.get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 	var tracks: Array = p.get("tracks", [])
 	if _current_track < 0 or _current_track >= tracks.size():
 		return
@@ -3557,6 +3438,110 @@ func _toggle_cell(row_idx: int, step: int) -> void:
 	_fut.clear()
 	_commit_pattern(p)
 	refresh_from_model()
+
+
+# ---------------------------------------------------------------------------
+# 横向滚动条 / 自动加长 / 波形对齐
+# ---------------------------------------------------------------------------
+
+func _sync_scrollbars() -> void:
+	if roll_hbar == null or arr_hbar == null:
+		return
+	_syncing_hbar = true
+	if piano_roll != null and is_instance_valid(piano_roll):
+		var cw: float = piano_roll.cell_w()
+		var content: float = piano_roll.content_w()
+		var vw: float = maxf(piano_roll.size.x - piano_roll.label_w() - 2.0, 10.0)
+		var extra: float = cw * 16.0 if piano_roll.steps < MusicStudio.MAX_STEPS else 0.0
+		roll_hbar.min_value = 0.0
+		roll_hbar.page = vw
+		roll_hbar.max_value = maxf(content, vw) + extra
+		roll_hbar.value = piano_roll.view_px
+	if arrange_view != null and is_instance_valid(arrange_view):
+		var bw: float = arrange_view.bar_w()
+		var content2: float = arrange_view.content_w()
+		var vw2: float = maxf(arrange_view.size.x - arrange_view.label_w() - 2.0, 10.0)
+		var extra2: float = bw * 2.0 if arrange_view.bars < 64 else 0.0
+		arr_hbar.min_value = 0.0
+		arr_hbar.page = vw2
+		arr_hbar.max_value = maxf(content2, vw2) + extra2
+		arr_hbar.value = arrange_view.view_px
+	_syncing_hbar = false
+
+
+func _on_roll_view_changed(_px: float) -> void:
+	if _syncing_hbar:
+		return
+	_sync_scrollbars()
+	_sync_wave_window()
+
+
+func _on_arr_view_changed(_px: float) -> void:
+	if _syncing_hbar:
+		return
+	_sync_scrollbars()
+	_sync_wave_window()
+
+
+## 卷帘滚动条：拖动 → 卷帘横向滚动 + 波形时间窗同步；拖到最右端 → 自动加 1 小节（16 步）继续延长。
+func _on_roll_hbar_changed(v: float) -> void:
+	if _syncing_hbar:
+		return
+	if piano_roll != null and is_instance_valid(piano_roll):
+		piano_roll.set_view_px(v)
+	_sync_scrollbars()
+	_sync_wave_window()
+	if roll_hbar.value >= roll_hbar.max_value - roll_hbar.page - 1.0:
+		if _roll_extend_armed:
+			_extend_roll_steps()
+	else:
+		_roll_extend_armed = true
+
+
+## 卷帘自动加长：步数 +16（最多到 512 步 = 32 小节），可撤销。
+func _extend_roll_steps() -> void:
+	if _building or app == null:
+		return
+	var st: int = clampi(int(_pattern().get("steps", 16)), 16, MusicStudio.MAX_STEPS)
+	if st >= MusicStudio.MAX_STEPS:
+		return
+	_roll_extend_armed = false
+	_stop_play()
+	var target: int = mini(st + 16, MusicStudio.MAX_STEPS)
+	var ok: bool = _edit_pattern(func(p):
+		p["steps"] = target
+		return true)
+	if ok:
+		refresh_from_model()
+
+
+## 编排滚动条：拖动 → Main 横向滚动 + 波形同步；拖到最右端 → 时间轴自动加 2 小节空位。
+func _on_arr_hbar_changed(v: float) -> void:
+	if _syncing_hbar:
+		return
+	if arrange_view != null and is_instance_valid(arrange_view):
+		arrange_view.set_view_px(v)
+	_sync_scrollbars()
+	_sync_wave_window()
+	if arr_hbar.value >= arr_hbar.max_value - arr_hbar.page - 1.0:
+		if _arr_extend_armed:
+			_arr_extend_armed = false
+			_arrange_bars_extra = mini(_arrange_bars_extra + 2, 32)
+			_sync_arrange_controls()
+	else:
+		_arr_extend_armed = true
+
+
+## 让顶部波形的时间窗 = 当前视图（卷帘或编排）的可视时间窗，和下方小节线逐像素对齐。
+func _sync_wave_window() -> void:
+	if waveform == null or not is_instance_valid(waveform):
+		return
+	if _open_main and arrange_view != null and is_instance_valid(arrange_view):
+		var sp: Vector2 = arrange_view.visible_step_span()
+		waveform.set_window(sp.x, sp.y, arrange_view.label_w())
+	elif piano_roll != null and is_instance_valid(piano_roll):
+		var sp2: Vector2 = piano_roll.visible_step_span()
+		waveform.set_window(sp2.x, sp2.y, piano_roll.label_w())
 
 
 # ---------------------------------------------------------------------------
@@ -3611,7 +3596,7 @@ func _start_render(song_mode: bool, key: String, want_play: bool) -> void:
 		var ms = MusicStudio.new(p_dir)
 		ms.pattern = snapshot
 		var stream: AudioStreamWAV = ms.render_song_stream() if song_mode else ms.render_stream()
-		var total: int = ms.song_total_steps() if song_mode else clampi(int(snapshot.get("steps", 16)), 16, 128)
+		var total: int = ms.song_total_steps() if song_mode else clampi(int(snapshot.get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 		var peaks: PackedFloat32Array = ms.stream_peaks(stream, total, 4)
 		var lr: Array = ms.stream_waveform_lr(stream, 400)
 		return {"gen": gen, "key": key, "song": song_mode, "stream": stream, "peaks": peaks, "wave_l": lr[0], "wave_r": lr[1], "total": total, "want_play": want_play}
@@ -3683,6 +3668,7 @@ func _process(_delta: float) -> void:
 				if waveform != null and is_instance_valid(waveform):
 					waveform.set_grid(_wave_total, BAR_STEPS)
 					waveform.set_wave_lr(_wave_cache, _wave_r_cache, _wave_key, _wave_total)
+					_sync_wave_window()
 				if want:
 					_begin_play(_stream_cache, _peaks_cache, bool(res.get("song", false)))
 		i -= 1
@@ -3698,7 +3684,7 @@ func _begin_play(stream: AudioStreamWAV, peaks: PackedFloat32Array, song_mode: b
 	playing = true
 	play_btn.text = "停止"
 	_play_song_mode = song_mode
-	_play_steps_per_pat = clampi(int(app.music.pattern.get("steps", 16)), 16, 128)
+	_play_steps_per_pat = clampi(int(app.music.pattern.get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 	_play_total_steps = app.music.song_total_steps() if song_mode else _play_steps_per_pat
 	_loop_dur = maxf(float(stream.loop_end) / float(stream.mix_rate), 0.05)
 	_play_peaks = peaks
@@ -3732,8 +3718,6 @@ func _stop_play() -> void:
 		piano_roll.set_play_step(-1)
 	if arrange_view != null and is_instance_valid(arrange_view):
 		arrange_view.set_play_step(-1)
-	if drum_pad != null and is_instance_valid(drum_pad):
-		drum_pad.set_play_step(-1)
 	_arrange_play_step = -1
 	if meter != null:
 		meter.reset()
@@ -3742,15 +3726,9 @@ func _stop_play() -> void:
 
 
 func _follow_playhead(step: int) -> void:
-	if grid_scroll == null or piano_roll == null:
+	if piano_roll == null or not is_instance_valid(piano_roll):
 		return
-	var cw: float = piano_roll._cell_w()
-	var lw: float = piano_roll.label_w()
-	var sx: float = lw + float(step) * cw
-	var view_x: float = float(grid_scroll.scroll_horizontal)
-	var view_w: float = maxf(grid_scroll.size.x, 200.0)
-	if sx < view_x + lw or sx + cw > view_x + view_w - 6.0:
-		grid_scroll.scroll_horizontal = int(maxf(0.0, sx - lw + 2.0))
+	piano_roll.scroll_to_step(step)
 
 
 func _update_stereo_meter(pos: float, step_sec: float) -> void:
@@ -3776,7 +3754,7 @@ func _on_play_tick() -> void:
 	_update_stereo_meter(pos, step_sec)
 	if waveform != null and is_instance_valid(waveform):
 		waveform.set_play_frac(clampf(pos / maxf(_loop_dur, 0.05), 0.0, 1.0))
-	var st: int = clampi(int(p.get("steps", 16)), 16, 128)
+	var st: int = clampi(int(p.get("steps", 16)), 16, MusicStudio.MAX_STEPS)
 	if _play_song_mode:
 		# 整首编排：Main 行播放头走全局步；鼓分区与（打开某个调时的）卷帘跟着走
 		var total: int = maxi(_play_total_steps, 1)
@@ -3784,8 +3762,6 @@ func _on_play_tick() -> void:
 		_arrange_play_step = gstep
 		if arrange_view != null and is_instance_valid(arrange_view):
 			arrange_view.set_play_step(gstep)
-		if drum_pad != null and is_instance_valid(drum_pad):
-			drum_pad.set_play_step(gstep % st)
 		if _open_main:
 			piano_roll.set_play_step(-1)
 		else:
@@ -3807,8 +3783,6 @@ func _on_play_tick() -> void:
 	piano_roll.set_play_step(step)
 	if not _open_main:
 		_follow_playhead(step)
-	if drum_pad != null and is_instance_valid(drum_pad):
-		drum_pad.set_play_step(step)
 	if arrange_view != null and is_instance_valid(arrange_view):
 		arrange_view.set_play_step(-1)
 
@@ -3834,18 +3808,15 @@ func _on_export() -> void:
 		export_edit.text = raw
 	if not raw.to_lower().ends_with(".wav"):
 		status_lbl.text = "导出路径必须以 .wav 结尾"
-		notify.emit("导出路径需要 .wav 结尾")
 		return
 	var abs_path := _abs_export_path(raw, "wav")
 	var res: Dictionary = app.music.export_wav(abs_path, _is_song_mode())
 	if not bool(res.get("ok", false)):
 		status_lbl.text = "导出失败：" + str(res.get("error", ""))
-		notify.emit("导出失败")
 		return
 	app.notify_files_changed()
 	var scope_txt: String = "整首编排" if _is_song_mode() else ("当前调 " + _pat_display_name(int(_pattern().get("active_pattern", 0))))
 	status_lbl.text = "已导出 %s · %s · %.2f 秒" % [raw, Util.format_bytes(int(res.get("size", 0))), float(res.get("duration_sec", 0.0))]
-	notify.emit("WAV 已导出（%s）：%s" % [scope_txt, raw])
 
 
 func _on_export_midi() -> void:
@@ -3861,9 +3832,7 @@ func _on_export_midi() -> void:
 	var res: Dictionary = app.music.export_midi(abs_path, _is_song_mode())
 	if not bool(res.get("ok", false)):
 		status_lbl.text = "MIDI 导出失败：" + str(res.get("error", ""))
-		notify.emit("MIDI 导出失败")
 		return
 	app.notify_files_changed()
 	var scope_txt: String = "整首编排" if _is_song_mode() else ("当前调 " + _pat_display_name(int(_pattern().get("active_pattern", 0))))
 	status_lbl.text = "已导出 %s · %s · %d 轨" % [mid_raw, Util.format_bytes(int(res.get("size", 0))), int(res.get("tracks", 0))]
-	notify.emit("MIDI 已导出（%s）：%s" % [scope_txt, mid_raw])

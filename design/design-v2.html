@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>像素工坊 v2 · 提前设计稿（配乐 Main 机制 / 开发四栏）</title>
+<title>像素工坊 v3 · 设计稿（配乐 Main / 开发空白画布 · 含 v2 历史对照）</title>
 <style>
 :root{
   --bg:#050506; --panel:#0A0B0D; --card:#101114; --card2:#16181B; --card3:#1C1F23;
@@ -469,14 +469,27 @@ body.dnd-grabbing .cell{cursor:grabbing}
     <button data-pane="dev">② 开发 v2（四栏）</button>
     <button data-pane="spec">③ 设计规格 / 待确认</button>
   </nav>
-  <span class="doc-badge">只是设计稿，还没改代码</span>
+  <span class="doc-badge">v3 已落地到插件代码</span>
 </header>
 
 <main>
 
+<section style="border:1px solid var(--accbd);background:linear-gradient(180deg,#12201B,#0C100E);border-radius:14px;padding:16px 20px;margin-bottom:18px">
+  <h3 style="margin:0 0 8px;color:var(--accent)">v3 修订说明（用户强烈反馈，推翻部分 v2 设计）</h3>
+  <p style="margin:0 0 8px">下方 v2 设计稿保留作历史对照；实际插件已按以下 v3 方向实现：</p>
+  <ul style="margin:0;padding-left:20px;color:var(--text2)">
+    <li><b>鼓是乐器，不是独立分区</b>：删除页面最下面的鼓分区；选中鼓组轨时卷帘内画 8 件鼓件（底鼓 / 军鼓 / 闭镲 / 开镲 / 拍手 / 通鼓 / 边击 / 牛铃）并可直接点 / 划编辑。</li>
+    <li><b>开发编辑 = 空白画布 + 弹出工具栏</b>：所有页面默认空白、无示例节点、无「有表单 / 无表单」；悬浮「编辑」按钮弹出工具栏（箭头：点选 / 拖动 / 点两点连线；创建条目：点画布建框再点输入；想法：记事本；更多：参考图 / 标注）。</li>
+    <li><b>main 不另起页面</b>：编排与卷帘共用同一主区域 / 波形 / 时间窗。</li>
+    <li><b>波形时间对齐（设计稿原方案正确，v3 实现已对齐）</b>：小节线 / 拍线 / 播放头与下方网格逐像素对齐。</li>
+    <li><b>音乐拖动条常在</b>：拖到最右端自动按 16 步加长，最长 512 步；卷帘恢复黑白键音高显示。</li>
+    <li><b>删除大量无用提示</b>：只保留必要的失败原因与状态栏。</li>
+  </ul>
+</section>
+
 <!-- ===================================================== 配乐 -->
 <section class="pane on" id="pane-music">
-  <p class="lead">对应草图 1、2：<b>类 FL 的 Main 机制</b>——Main 是成品编排，下面「调 1 / 调 2…」是 Pattern 素材（就是 FL 里的 Pattern）。<b>把下面的「调」按住直接拖进 Main 行的时间轴，松手处就生成 clip</b>（对应 FL Playlist 把 Pattern 拖进轨道）；拖到已有 clip 上方会变红并拒绝。顶部 <code>main ▾</code> 是「当前打开」：切到某个「调」→ 上面的编排区变成<b>卷帘</b>，<b>只画这个调自己的音符</b>（一条声部、一个音色）：左边是半音钢琴键盘（白键/黑键、高音在上），上方有<b>步长 − N ＋</b>：画一下就是步长那么长，按住拖动连续画、同一行相邻格子合并成一条长音符（<b>只合并本次笔画的格子，不吞已有音符</b>）；点已有音符选中后，步长 ± 变成微调它的时值，或删除；<b>没有别的轨道叠进来，也没有鼓</b>。鼓（底鼓/军鼓/闭镲/开镲）不进卷帘——它是波形列表第 7 项「鼓类乐器」，单独在<b>页面最下面一条鼓分区</b>里按步点。下面整页按草图重排：上半是编排区，下半是速度 + 音色/左右 + 波形列表 + 波形预览/波比；最下面是鼓分区。右上是「导出」：在 main 导出整首，不在 main 时导出当前这个调。</p>
+  <p class="lead">对应草图 1、2：<b>类 FL 的 Main 机制</b>——Main 是成品编排，下面「调 1 / 调 2…」是 Pattern 素材（就是 FL 里的 Pattern）。<b>把下面的「调」按住直接拖进 Main 行的时间轴，松手处就生成 clip</b>（对应 FL Playlist 把 Pattern 拖进轨道）；拖到已有 clip 上方会变红并拒绝。顶部 <code>main ▾</code> 是「当前打开」：切到某个「调」→ 上面的编排区变成<b>卷帘</b>，<b>只画这个调自己的音符</b>（一条声部、一个音色）：左边是半音钢琴键盘（白键/黑键、高音在上），上方有<b>步长 − N ＋</b>：画一下就是步长那么长，按住拖动连续画、同一行相邻格子合并成一条长音符（<b>只合并本次笔画的格子，不吞已有音符</b>）；点已有音符选中后，步长 ± 变成微调它的时值，或删除；<b>没有别的轨道叠进来</b>。<span style="color:var(--warn)">【v3 已推翻】</span> v2 曾把鼓放在页面最下面的独立鼓分区；v3 中<b>鼓是乐器</b>，选中鼓组轨时卷帘内画 8 件鼓件（底鼓/军鼓/闭镲/开镲/拍手/通鼓/边击/牛铃）并按步点 / 划编辑，不再有独立鼓分区。下面整页按草图重排：上半是编排区，下半是速度 + 音色/左右 + 波形列表 + 波形预览/波比；最下面是鼓分区。右上是「导出」：在 main 导出整首，不在 main 时导出当前这个调。</p>
   <div class="stage">
     <div class="frame" id="musicFrame">
       <div class="m-top">

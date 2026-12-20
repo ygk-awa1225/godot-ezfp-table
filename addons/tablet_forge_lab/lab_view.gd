@@ -4,15 +4,13 @@
 # 本文件为独立原创实现，不依赖任何第三方代码或音频素材。
 # =============================================================================
 extends VBoxContainer
-## 顶栏主屏幕「开发」v2：四栏（默认 / 编辑 / AI / 统计）+ 有表单 / 无表单。
-##   有表单 · 默认：节点流程图 + 右侧竖排（统计 / 想法 / 修改）+ 左下参考图 + 「图 N 次」；
-##              示例节点「开始做 → ? → 通过」带「示例」标，只是示范，可改名 / 新建 / 删除。
-##   有表单 · 编辑：节点图画布 + 底部工具条（＋ 新建节点 / 连接 / 选择（可拖动）/ AI）；
-##              参考图、标注、补充描述与项目规格收在「参考图 / 标注」抽屉里。
-##   有表单 · AI：对话记录 + 输入框（A 发送），复用 providers.chat 与七宗罪系统提示，带当前节点 / 标注 / 规格。
-##   有表单 · 统计：左栏进度清单（步骤完成 / 标注完成 / 守则点亮 / 导出 dev_plan.md）+ 右栏过程计数 + 步骤与守则编辑。
-##   无表单：默认 = 无计划（打开一个 / 新建一个）；编辑 = 插图上传 / AI 生成 / 空白画布；AI = 空对话 + 输入框；统计 = 空白。
-## 数据仍保存在项目 .tablet_forge/lab.json（旧 annotations / steps / rules_done 保留兼容，新增 nodes / edges / stats / ai_msgs）。
+## 顶栏主屏幕「开发」v3：所有页面默认空白，不预置示例节点。
+##   编辑 = 一张空白画布 + 弹出工具栏（箭头 / 创建条目 / 想法 / 更多），不要满屏表单框：
+##     箭头：点一下目标选中，按住拖动；点第一个目标再点第二个目标即连成箭头。
+##     创建条目：点一下画布建框，再点一下框弹出输入框打字。
+##     想法：一个记事本（TextEdit），随手记，内容进补充描述供 AI 参考。
+##   参考图 / 标注 / 项目规格收在「更多」抽屉；AI 对话、统计保留为独立栏。
+## 数据仍保存在项目 .tablet_forge/lab.json（annotations / steps / rules_done / nodes / edges / stats / ai_msgs / desc）。
 
 const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
 const Util = preload("res://addons/tablet_forge/core/util.gd")
@@ -23,12 +21,9 @@ signal notify(text: String)
 signal fullscreen_requested(on: bool)
 
 const DEV_TABS := [["default", "默认"], ["edit", "编辑"], ["ai", "AI"], ["stats", "统计"]]
-const SAMPLE_NODES := [
-	{"id": "n1", "x": 12.0, "y": 12.0, "w": 190.0, "title": "开始做", "sub": "先做丑陋但可玩的原型", "sample": true},
-	{"id": "n2", "x": 46.0, "y": 42.0, "w": 76.0, "title": "?", "sub": "", "small": true, "sample": true},
-	{"id": "n3", "x": 30.0, "y": 68.0, "w": 190.0, "title": "通过", "sub": "核心循环 30 秒内能玩通", "sample": true}
-]
-const SAMPLE_EDGES := [["n1", "n2"], ["n2", "n3"]]
+# v3：所有页面默认空白，不再预置示例节点。
+const SAMPLE_NODES := []
+const SAMPLE_EDGES := []
 const STAT_DEFAULTS := {"req_add": 0, "edits": 0, "auditions": 0, "feedback": 0, "exports": 0}
 const CHAT_GREETING := "这里是开发助手。我可以把草图拆成节点、帮你排开发顺序，或者按「七宗罪」提醒范围风险。"
 const AI_CHAT_SYSTEM := """你是像素游戏的开发顾问，熟悉《游戏开发的七宗罪》的范围守门原则：先做丑陋但可玩的原型；一次只做一个引擎/技术栈；先定可发布标准再决定打磨什么；新点子先写进「以后再说」；每加一个功能前先问它是否直接服务核心循环。
@@ -108,7 +103,7 @@ var _with_form: bool = true
 var _blank: bool = false
 var _sel_node: String = ""
 var _link_from: String = ""
-var _edit_tool: String = "select"
+var _edit_tool: String = "arrow"
 var _next_node: int = 4
 var _exported: bool = false
 var _nodes_auto: bool = true
@@ -130,6 +125,13 @@ var _node_editor: PanelContainer
 var _node_title_edit: LineEdit
 var _node_sub_edit: LineEdit
 var _node_del_btn: Button
+# v3：弹出工具栏 + 想法记事本 + 节点输入浮条
+var _idea_notepad: TextEdit
+var _idea_panel: PanelContainer
+var _node_input: LineEdit
+var _node_input_panel: PanelContainer
+var _node_input_id: String = ""
+var _edit_fab: Button
 var _rail_stats_btn: Button
 var _rail_idea_btn: Button
 var _rail_edit_btn: Button
@@ -177,17 +179,13 @@ func build(p_app) -> void:
 		tabs_box.add_child(b)
 		_tab_btns[key] = b
 	top.add_child(tabs_box)
+	# v3：移除「有表单 / 无表单」切换；所有页面默认空白，不再分两种形态。
+	# 保留按钮实例只为兼容既有刷新代码，不从界面显示。
 	var seg_box := HBoxContainer.new()
-	seg_box.add_theme_constant_override("separation", 2)
+	seg_box.visible = false
 	_form_on_btn = UIKit.button("有表单", "tab")
-	_form_on_btn.custom_minimum_size = Vector2(66, 34)
-	_form_on_btn.tooltip_text = "有表单：正常开发界面（节点图 + 侧边按钮 / 工具条 / 输入框 / 统计）"
-	_form_on_btn.pressed.connect(_on_form_seg_pressed.bind(true))
-	seg_box.add_child(_form_on_btn)
 	_form_off_btn = UIKit.button("无表单", "tab")
-	_form_off_btn.custom_minimum_size = Vector2(66, 34)
-	_form_off_btn.tooltip_text = "无表单：空态（默认：无计划 / 打开一个 / 新建一个；编辑：插图上传 / AI 生成 / 空白画布）"
-	_form_off_btn.pressed.connect(_on_form_seg_pressed.bind(false))
+	seg_box.add_child(_form_on_btn)
 	seg_box.add_child(_form_off_btn)
 	top.add_child(seg_box)
 	var sp := Control.new()
@@ -375,7 +373,7 @@ func _build_tab_default(body: VBoxContainer) -> void:
 
 
 # ===========================================================================
-# 栏 2：编辑（有表单 = 节点图 + 底部工具条 + 参考图/标注抽屉；无表单 = 三个入口）
+# 栏 2：编辑（空白画布 + 弹出工具栏：箭头 / 创建条目 / 想法 / 更多）
 # ===========================================================================
 
 func _build_tab_edit(body: VBoxContainer) -> void:
@@ -386,129 +384,135 @@ func _build_tab_edit(body: VBoxContainer) -> void:
 	body.add_child(wrap)
 	_tab_panels["edit"] = wrap
 
+	# 一张空白画布，默认没有任何节点
 	_flow_edit = LabFlow.new()
 	wrap.add_child(_flow_edit)
 	_flow_edit.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_flow_edit.node_clicked.connect(_on_flow_node_clicked)
+	_flow_edit.node_linked.connect(_on_flow_node_linked)
+	_flow_edit.node_created.connect(_on_flow_node_created)
+	_flow_edit.node_dblclick.connect(_on_flow_node_dblclick)
 	_flow_edit.node_moved.connect(_on_flow_node_moved)
 	_flow_edit.blank_clicked.connect(_on_flow_blank_clicked)
 
-	# 选中节点的小编辑条（改名 / 副标题 / 删除）
-	_node_editor = UIKit.panel(UIKit.CARD2, 10, UIKit.BORDER, 1, Vector4(10, 8, 10, 8))
-	_node_editor.anchor_left = 1.0
-	_node_editor.anchor_right = 1.0
-	_node_editor.anchor_top = 0.0
-	_node_editor.anchor_bottom = 0.0
-	_node_editor.offset_left = -480.0
-	_node_editor.offset_top = 14.0
-	_node_editor.offset_right = -14.0
-	_node_editor.offset_bottom = 100.0
-	wrap.add_child(_node_editor)
-	var nev := VBoxContainer.new()
-	nev.add_theme_constant_override("separation", 6)
-	_node_editor.add_child(nev)
-	var nerow1 := HBoxContainer.new()
-	nerow1.add_theme_constant_override("separation", 6)
-	nev.add_child(nerow1)
-	_node_title_edit = UIKit.line_edit("节点标题（≤14 字）")
-	_node_title_edit.max_length = 40
-	_node_title_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_node_title_edit.text_changed.connect(_on_node_title_changed)
-	nerow1.add_child(_node_title_edit)
-	_node_del_btn = UIKit.button("删除节点", "ghost", true)
-	_node_del_btn.tooltip_text = "删除当前选中的节点（与它相连的线一起删掉）"
-	_node_del_btn.pressed.connect(_on_delete_node_pressed)
-	nerow1.add_child(_node_del_btn)
-	_node_sub_edit = UIKit.line_edit("副标题：一句话验收标准（可选）")
-	_node_sub_edit.max_length = 80
-	_node_sub_edit.text_changed.connect(_on_node_sub_changed)
-	nev.add_child(_node_sub_edit)
+	# 悬浮「编辑」按钮：点一下才弹出工具栏，平时画布保持干净
+	_edit_fab = UIKit.button("✎ 编辑", "primary", true)
+	_edit_fab.custom_minimum_size = Vector2(96, 42)
+	_edit_fab.anchor_left = 1.0
+	_edit_fab.anchor_right = 1.0
+	_edit_fab.anchor_top = 1.0
+	_edit_fab.anchor_bottom = 1.0
+	_edit_fab.offset_left = -110.0
+	_edit_fab.offset_right = -14.0
+	_edit_fab.offset_top = -58.0
+	_edit_fab.offset_bottom = -14.0
+	_edit_fab.pressed.connect(_toggle_edit_toolbar)
+	wrap.add_child(_edit_fab)
 
-	# 底部工具条：＋ 新建节点 / 连接 / 选择（可拖动）/ 参考图·标注 / AI
+	# 弹出工具栏（默认隐藏）：箭头 / 创建条目 / 想法 / 更多
 	_edit_toolbar = PanelContainer.new()
 	_edit_toolbar.add_theme_stylebox_override("panel", UIKit.style(Color("#16181B"), 10, UIKit.BORDER, 1, Vector4(10, 8, 10, 8)))
 	_edit_toolbar.anchor_left = 0.0
 	_edit_toolbar.anchor_right = 1.0
 	_edit_toolbar.anchor_top = 1.0
 	_edit_toolbar.anchor_bottom = 1.0
-	_edit_toolbar.offset_left = 10.0
-	_edit_toolbar.offset_right = -10.0
-	_edit_toolbar.offset_top = -64.0
-	_edit_toolbar.offset_bottom = -10.0
+	_edit_toolbar.offset_left = 14.0
+	_edit_toolbar.offset_right = -14.0
+	_edit_toolbar.offset_top = -108.0
+	_edit_toolbar.offset_bottom = -66.0
+	_edit_toolbar.visible = false
 	wrap.add_child(_edit_toolbar)
 	var tools := HFlowContainer.new()
 	tools.add_theme_constant_override("h_separation", 6)
 	tools.add_theme_constant_override("v_separation", 4)
 	_edit_toolbar.add_child(tools)
-	var defs := [["new", "＋ 新建节点"], ["link", "连接"], ["select", "选择（可拖动）"], ["more", "参考图 / 标注"], ["ai", "AI"]]
+	var defs := [["arrow", "↗ 箭头"], ["create", "＋ 创建条目"], ["idea", "✎ 想法"], ["more", "参考图"], ["ai", "AI"]]
 	for d in defs:
 		var k := str(d[0])
 		var b := UIKit.button(str(d[1]), "secondary", true)
 		b.custom_minimum_size = Vector2(0, 40)
-		if k == "new":
-			b.tooltip_text = "新建一个节点（自动选中，可在左上角改名）"
-			b.pressed.connect(_on_new_node_pressed)
-		elif k == "link":
-			b.tooltip_text = "连接模式：依次点两个节点（先起点，再终点）画箭头"
-			b.pressed.connect(_on_tool_pressed.bind("link"))
-		elif k == "select":
-			b.tooltip_text = "选择模式：按住节点拖动位置，点节点选中"
-			b.pressed.connect(_on_tool_pressed.bind("select"))
+		if k == "arrow":
+			# 箭头即一切：点选 / 连两点成线 / 按住拖动
+			b.pressed.connect(_on_tool_pressed.bind("arrow"))
+		elif k == "create":
+			b.pressed.connect(_on_tool_pressed.bind("create"))
+		elif k == "idea":
+			b.pressed.connect(_toggle_idea)
 		elif k == "more":
-			b.tooltip_text = "展开 / 收起：参考图、标注、补充描述与项目规格"
 			b.pressed.connect(_toggle_more)
 		else:
-			b.tooltip_text = "切到 AI 栏：对话拆步骤 / 查范围 / 改顺序"
 			b.pressed.connect(_on_tool_pressed.bind("ai"))
 		tools.add_child(b)
 		_tool_btns[k] = b
 	_more_toggle_btn = _tool_btns["more"]
 
-	# 无表单 · 编辑：三个大入口（插图上传 / AI 生成 / 空白画布）
-	_quick_panel = Control.new()
-	wrap.add_child(_quick_panel)
-	_quick_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var qbg := ColorRect.new()
-	qbg.color = Color(10.0 / 255.0, 11.0 / 255.0, 13.0 / 255.0, 0.94)
-	qbg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_quick_panel.add_child(qbg)
-	qbg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var qcenter := CenterContainer.new()
-	_quick_panel.add_child(qcenter)
-	qcenter.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var qv := VBoxContainer.new()
-	qv.add_theme_constant_override("separation", 10)
-	qv.alignment = BoxContainer.ALIGNMENT_CENTER
-	qcenter.add_child(qv)
-	var qt := UIKit.label("编辑", 12, UIKit.MUTED)
-	qt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	qv.add_child(qt)
-	var q_upload := UIKit.button("插图上传", "secondary", true)
-	q_upload.custom_minimum_size = Vector2(220, 46)
-	q_upload.tooltip_text = "选一张参考图 / 拍照，切回「有表单」后可让 AI 标注成节点"
-	q_upload.pressed.connect(_on_quick_upload_pressed)
-	qv.add_child(q_upload)
-	var q_ai := UIKit.button("AI 生成", "secondary", true)
-	q_ai.custom_minimum_size = Vector2(220, 46)
-	q_ai.tooltip_text = "切到 AI 栏，用一句话让 AI 拆成流程节点"
-	q_ai.pressed.connect(_on_quick_ai_pressed)
-	qv.add_child(q_ai)
-	var q_blank := UIKit.button("空白画布", "secondary", true)
-	q_blank.custom_minimum_size = Vector2(220, 46)
-	q_blank.tooltip_text = "只留一张空白画布（没有工具栏、没有表单）"
-	q_blank.pressed.connect(_on_quick_blank_pressed)
-	qv.add_child(q_blank)
-	var qsmall := UIKit.label("无表单：没有工具栏、没有节点表单，只有三个入口", 11, UIKit.FAINT)
-	qsmall.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	qv.add_child(qsmall)
-	_blank_hint = UIKit.label("空白画布 · 没有工具栏（切回「有表单」再编辑）", 11, UIKit.FAINT)
+	# 节点输入浮条：点空白建框 / 点已有框时弹出，输入标题回车即写入
+	_node_input_panel = UIKit.panel(Color("#16181B"), 10, UIKit.BORDER, 1, Vector4(10, 8, 10, 8))
+	_node_input_panel.anchor_left = 0.0
+	_node_input_panel.anchor_right = 1.0
+	_node_input_panel.anchor_top = 0.0
+	_node_input_panel.anchor_bottom = 0.0
+	_node_input_panel.offset_left = 14.0
+	_node_input_panel.offset_right = -14.0
+	_node_input_panel.offset_top = 12.0
+	_node_input_panel.offset_bottom = 66.0
+	_node_input_panel.visible = false
+	wrap.add_child(_node_input_panel)
+	var nir := HBoxContainer.new()
+	nir.add_theme_constant_override("separation", 6)
+	_node_input_panel.add_child(nir)
+	_node_input = UIKit.line_edit("输入条目文字，回车确定")
+	_node_input.max_length = 40
+	_node_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_node_input.text_submitted.connect(_on_node_input_submitted)
+	nir.add_child(_node_input)
+	_node_del_btn = UIKit.button("删除", "ghost", true)
+	_node_del_btn.pressed.connect(_on_delete_node_pressed)
+	nir.add_child(_node_del_btn)
+
+	# 想法记事本（弹出）：随手记，内容进补充描述供 AI 参考
+	_idea_panel = UIKit.panel(Color("#101216"), 12, UIKit.BORDER, 1, Vector4(12, 10, 12, 10))
+	_idea_panel.anchor_left = 0.0
+	_idea_panel.anchor_right = 1.0
+	_idea_panel.anchor_top = 0.0
+	_idea_panel.anchor_bottom = 1.0
+	_idea_panel.offset_left = 14.0
+	_idea_panel.offset_right = -14.0
+	_idea_panel.offset_top = 14.0
+	_idea_panel.offset_bottom = -66.0
+	_idea_panel.visible = false
+	wrap.add_child(_idea_panel)
+	var iv := VBoxContainer.new()
+	iv.add_theme_constant_override("separation", 8)
+	_idea_panel.add_child(iv)
+	var ihead := HBoxContainer.new()
+	ihead.add_child(UIKit.label("想法 · 记事本", 14, UIKit.TEXT))
+	var isp := Control.new()
+	isp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ihead.add_child(isp)
+	var iclose := UIKit.button("收起", "ghost", true)
+	iclose.pressed.connect(_toggle_idea)
+	ihead.add_child(iclose)
+	iv.add_child(ihead)
+	_idea_notepad = TextEdit.new()
+	_idea_notepad.placeholder_text = "想到什么就记下来，随写随存；AI 整理流程时会参考这里。"
+	_idea_notepad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_idea_notepad.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_idea_notepad.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	_idea_notepad.text_changed.connect(_on_idea_changed)
+	iv.add_child(_idea_notepad)
+
+	_blank_hint = UIKit.label("", 11, UIKit.FAINT)
 	_blank_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_blank_hint.anchor_left = 0.0
 	_blank_hint.anchor_right = 1.0
-	_blank_hint.anchor_top = 1.0
-	_blank_hint.anchor_bottom = 1.0
-	_blank_hint.offset_top = -34.0
-	_blank_hint.offset_bottom = -12.0
+	_blank_hint.anchor_top = 0.0
+	_blank_hint.anchor_bottom = 0.0
+	_blank_hint.offset_left = 14.0
+	_blank_hint.offset_right = -14.0
+	_blank_hint.offset_top = 12.0
+	_blank_hint.offset_bottom = 34.0
+	_blank_hint.visible = false
 	wrap.add_child(_blank_hint)
 
 	# 参考图 / 标注 / 补充描述 / 项目规格抽屉（有表单时从左下工具条「参考图 / 标注」打开）
@@ -917,20 +921,9 @@ func _on_form_seg_pressed(on: bool) -> void:
 
 
 func _set_with_form(on: bool) -> void:
-	if _with_form == on:
-		_refresh_all()
-		return
-	_with_form = on
-	if not on:
-		_blank = false
-		_edit_tool = "select"
-		_link_from = ""
-		_set_more_open(false)
-	else:
-		_blank = false
+	# v3：形态切换已移除，恒为有表单（空白画布即默认）
+	_with_form = true
 	_refresh_all()
-	_save_data()
-	notify.emit("有表单：正常开发界面（节点图 + 侧边按钮 / 工具条 / 输入框 / 统计）" if on else "无表单：空态（默认：无计划 / 打开一个 / 新建一个；编辑：插图上传 / AI 生成 / 空白画布）")
 
 
 func _on_rail_pressed(k: String) -> void:
@@ -939,19 +932,18 @@ func _on_rail_pressed(k: String) -> void:
 	elif k == "edit":
 		_set_dev_tab("edit")
 	else:
-		# 想法暂存区：不立刻加进范围，先记到补充描述里
-		notify.emit("「想法」暂存区：把新点子先写进补充描述（编辑 → 参考图 / 标注），不立刻加进范围")
+		# 想法：打开记事本
+		_set_dev_tab("edit")
+		_toggle_idea()
 
 
 func _on_quick_upload_pressed() -> void:
 	if texture == null:
 		_open_image_dialog()
-		notify.emit("插图上传：选一张参考图；选好后切回「有表单」让 AI 标注成节点")
 	else:
 		_set_with_form(true)
 		_set_dev_tab("edit")
 		_set_more_open(true)
-		notify.emit("插图上传：参考图已就绪，可点「AI 标注此图」识别成标注与节点")
 
 
 func _on_quick_ai_pressed() -> void:
@@ -960,7 +952,7 @@ func _on_quick_ai_pressed() -> void:
 
 func _on_quick_blank_pressed() -> void:
 	_blank = true
-	_edit_tool = "select"
+	_edit_tool = "arrow"
 	_link_from = ""
 	_sel_node = ""
 	nodes = []
@@ -968,7 +960,6 @@ func _on_quick_blank_pressed() -> void:
 	_nodes_auto = false
 	_refresh_all()
 	_save_data()
-	notify.emit("空白画布：现在只有一张画布（切回「有表单」再编辑）")
 
 
 func _on_tool_pressed(k: String) -> void:
@@ -980,10 +971,71 @@ func _on_tool_pressed(k: String) -> void:
 		return
 	_edit_tool = k
 	_link_from = ""
-	_sel_node = "" if k == "link" else _sel_node
 	_refresh_all()
-	if k == "link":
-		notify.emit("连接模式：依次点两个节点（先起点，再终点）")
+	# 选完工具即收起工具栏，画布保持干净
+	if _edit_toolbar != null and is_instance_valid(_edit_toolbar):
+		_edit_toolbar.visible = false
+
+
+func _toggle_edit_toolbar() -> void:
+	if _edit_toolbar == null or not is_instance_valid(_edit_toolbar):
+		return
+	# 打开工具栏前先关掉其它浮层
+	if _idea_panel != null and is_instance_valid(_idea_panel):
+		_idea_panel.visible = false
+	_set_more_open(false)
+	_edit_toolbar.visible = not _edit_toolbar.visible
+	_refresh_edit_chrome()
+
+
+func _toggle_idea() -> void:
+	if _idea_panel == null or not is_instance_valid(_idea_panel):
+		return
+	var to_open := not _idea_panel.visible
+	if to_open:
+		if _edit_toolbar != null and is_instance_valid(_edit_toolbar):
+			_edit_toolbar.visible = false
+		_set_more_open(false)
+		_building = true
+		_idea_notepad.text = desc_text
+		_building = false
+	_idea_panel.visible = to_open
+
+
+func _on_idea_changed() -> void:
+	if _building:
+		return
+	desc_text = _idea_notepad.text.strip_edges().substr(0, 2000)
+	if desc_edit != null and is_instance_valid(desc_edit) and desc_edit.text != desc_text:
+		_building = true
+		desc_edit.text = desc_text
+		_building = false
+	_save_data()
+
+
+func _show_node_input(id: String) -> void:
+	_node_input_id = id
+	var n: Dictionary = _find_node(id)
+	if _node_input_panel == null or not is_instance_valid(_node_input_panel):
+		return
+	_node_input_panel.visible = true
+	_building = true
+	_node_input.text = str(n.get("title", ""))
+	_building = false
+	_node_input.grab_focus()
+	_node_input.select_all()
+
+
+func _on_node_input_submitted(text: String) -> void:
+	if _node_input_id == "":
+		_node_input_panel.visible = false
+		return
+	if _rename_node(_node_input_id, text, str(_find_node(_node_input_id).get("sub", ""))):
+		_bump("edits")
+		_refresh_flows()
+		_save_data()
+	_node_input_id = ""
+	_node_input_panel.visible = false
 
 
 func _toggle_more() -> void:
@@ -1097,9 +1149,8 @@ func api_add_node(title: String = "", sub: String = "") -> String:
 
 func _on_new_node_pressed() -> void:
 	_add_node()
-	_edit_tool = "select"
+	_edit_tool = "arrow"
 	_refresh_all()
-	notify.emit("已新建节点：可拖动位置；在左上角改名 / 写验收标准；选「连接」再依次点两个节点画箭头")
 
 
 func _rename_node(id: String, title: String, sub: String) -> bool:
@@ -1140,6 +1191,9 @@ func _on_node_sub_changed(t: String) -> void:
 
 func _on_delete_node_pressed() -> void:
 	_delete_node(_sel_node)
+	_node_input_id = ""
+	if _node_input_panel != null and is_instance_valid(_node_input_panel):
+		_node_input_panel.visible = false
 
 
 func _delete_node(id: String) -> bool:
@@ -1164,7 +1218,6 @@ func _delete_node(id: String) -> bool:
 	_bump("edits")
 	_refresh_all()
 	_save_data()
-	notify.emit("已删除节点（相连的线一起删掉）")
 	return true
 
 
@@ -1191,34 +1244,44 @@ func api_add_edge(a: String, b: String) -> bool:
 
 
 func _on_flow_node_clicked(id: String) -> void:
-	if _dev_tab == "edit" and _with_form and _edit_tool == "link":
-		if _link_from == "":
-			_link_from = id
-			_refresh_flows()
-			notify.emit("已选起点，再点另一个节点完成连线")
-		elif _link_from == id:
-			_link_from = ""
-			_refresh_flows()
-		else:
-			var a := _link_from
-			_link_from = ""
-			var ok := _add_edge(a, id)
-			_sel_node = id
-			_refresh_all()
-			_save_data()
-			notify.emit("已连线" if ok else "这两个节点已经连过了")
-		return
+	# 箭头工具：lab_flow 内部处理选中 / 连线 / 拖动；这里只同步选中态
 	_sel_node = id
 	_link_from = ""
 	_refresh_all()
 
 
+func _on_flow_node_linked(a: String, b: String) -> void:
+	if _add_edge(a, b):
+		_sel_node = b
+		_nodes_auto = false
+		_bump("edits")
+		_refresh_flows()
+		_save_data()
+
+
+func _on_flow_node_created(id: String) -> void:
+	# 创建条目：点一下画布建框，紧接着弹出输入框打字
+	_nodes_auto = false
+	_bump("req_add")
+	_bump("edits")
+	_sel_node = id
+	_show_node_input(id)
+	_refresh_flows()
+	_save_data()
+
+
+func _on_flow_node_dblclick(id: String) -> void:
+	_sel_node = id
+	_show_node_input(id)
+	_refresh_flows()
+
+
 func _on_flow_blank_clicked() -> void:
-	if _dev_tab == "edit" and _with_form and _edit_tool == "link":
-		_link_from = ""
-	elif _sel_node != "" or _link_from != "":
+	if _sel_node != "" or _link_from != "":
 		_sel_node = ""
 		_link_from = ""
+	if _node_input_panel != null and is_instance_valid(_node_input_panel):
+		_node_input_panel.visible = false
 	_refresh_all()
 
 
@@ -1230,16 +1293,8 @@ func _on_flow_node_moved(id: String, _nx: float, _ny: float) -> void:
 
 
 func _refresh_node_editor() -> void:
-	if _node_editor == null or not is_instance_valid(_node_editor):
-		return
-	var n: Dictionary = _find_node(_sel_node) if _sel_node != "" else {}
-	var show: bool = _dev_tab == "edit" and _with_form and not n.is_empty()
-	_node_editor.visible = show
-	if show:
-		_building = true
-		_node_title_edit.text = str(n.get("title", ""))
-		_node_sub_edit.text = str(n.get("sub", ""))
-		_building = false
+	# v3：不再常驻编辑大框；仅在选中态保留数据结构，输入浮条按需弹出
+	pass
 
 
 # ---------------------------------------------------------------------------
@@ -1253,17 +1308,16 @@ func _action_open_plan() -> void:
 
 func _on_plan_file_selected(path: String) -> void:
 	if not FileAccess.file_exists(path):
-		notify.emit("找不到计划文件：" + path)
+		pass
 		return
 	var d = Util.read_json(path, {})
 	if typeof(d) != TYPE_DICTIONARY:
-		notify.emit("这个文件不是开发计划（lab.json）")
+		pass
 		return
 	var ok := api_import_plan(d)
 	if ok:
 		if _data_path() != "" and path != _data_path():
 			_save_data()
-		notify.emit("已打开计划：" + path.get_file())
 
 
 ## 从一份 lab.json 字典导入（「打开一个」与测试共用）；返回是否成功。
@@ -1297,13 +1351,12 @@ func api_import_plan(d: Dictionary) -> bool:
 func _action_new_plan() -> void:
 	_with_form = true
 	_blank = false
-	_edit_tool = "select"
+	_edit_tool = "arrow"
 	_link_from = ""
 	_reset_sample_nodes()
 	_dev_tab = "default"
 	_refresh_all()
 	_save_data()
-	notify.emit("已新建方案（切到有表单）：开始做 → ? → 通过只是示范，可改名 / 新建 / 删除")
 
 
 # ---------------------------------------------------------------------------
@@ -1312,9 +1365,9 @@ func _action_new_plan() -> void:
 
 func _refresh_flows() -> void:
 	if _flow_default != null and is_instance_valid(_flow_default):
-		_flow_default.set_state(nodes, edges, _sel_node, _link_from, "select", false)
+		_flow_default.set_state(nodes, edges, _sel_node, _link_from, "arrow", false)
 	if _flow_edit != null and is_instance_valid(_flow_edit):
-		_flow_edit.set_state(nodes, edges, _sel_node, _link_from, _edit_tool, _dev_tab == "edit" and _with_form)
+		_flow_edit.set_state(nodes, edges, _sel_node, _link_from, _edit_tool, _dev_tab == "edit")
 
 
 func _refresh_thumb() -> void:
@@ -1327,29 +1380,30 @@ func _refresh_thumb() -> void:
 
 
 func _refresh_edit_chrome() -> void:
-	var show_tb: bool = _dev_tab == "edit" and _with_form and not _blank
-	if _edit_toolbar != null and is_instance_valid(_edit_toolbar):
-		_edit_toolbar.visible = show_tb
-	if _quick_panel != null and is_instance_valid(_quick_panel):
-		_quick_panel.visible = _dev_tab == "edit" and not _with_form and not _blank
+	# v3：工具栏 / 记事本默认不显示，由悬浮「编辑」按钮与工具按钮弹出
+	if _dev_tab != "edit":
+		if _edit_toolbar != null and is_instance_valid(_edit_toolbar):
+			_edit_toolbar.visible = false
+		if _idea_panel != null and is_instance_valid(_idea_panel):
+			_idea_panel.visible = false
+	# 画布无节点时给一句极轻的空白提示
 	if _blank_hint != null and is_instance_valid(_blank_hint):
-		_blank_hint.visible = _dev_tab == "edit" and not _with_form and _blank
-	# 编辑栏的节点图画布：有表单 或 空白画布时显示
+		_blank_hint.visible = _dev_tab == "edit" and nodes.is_empty()
+		_blank_hint.text = "空白画布 · 点右下「编辑」弹出工具栏" if nodes.is_empty() else ""
+	# 编辑栏画布始终铺满、始终可编辑
 	if _flow_edit != null and is_instance_valid(_flow_edit):
-		_flow_edit.visible = _dev_tab == "edit" and (_with_form or _blank)
-		var mb: int = 82 if show_tb else 0
-		_flow_edit.offset_bottom = -float(mb)
-	for k in _tool_btns.keys():
-		var b: Button = _tool_btns[k]
-		if b == null or not is_instance_valid(b):
-			continue
-		if k == "select" or k == "link":
+		_flow_edit.visible = _dev_tab == "edit"
+		_flow_edit.offset_bottom = 0.0
+	if _edit_fab != null and is_instance_valid(_edit_fab):
+		_edit_fab.visible = _dev_tab == "edit"
+	# 工具高亮：箭头 / 创建条目
+	for k in ["arrow", "create"]:
+		var b: Button = _tool_btns.get(k)
+		if b != null and is_instance_valid(b):
 			if _edit_tool == k:
 				UIKit.set_tab_active(b)
 			else:
 				UIKit.set_tab_inactive(b)
-		if k == "new":
-			b.disabled = false
 
 
 func _refresh_stats() -> void:
@@ -1493,7 +1547,7 @@ func _run_chat_reply() -> String:
 	if app == null:
 		return ""
 	if app.config_store.primary_profile_id() == "":
-		notify.emit("还没有配置模型：请打开 设置 → 模型")
+		pass
 		status_lbl.text = "还没有配置模型（设置 → 模型）"
 		_rebuild_chat()
 		return ""
@@ -1505,7 +1559,6 @@ func _run_chat_reply() -> String:
 	_chat_busy = false
 	if not bool(res.get("ok", false)):
 		var err := str(res.get("error", "未知错误"))
-		notify.emit("AI 调用失败：" + Util.truncate(err, 60))
 		status_lbl.text = "AI 调用失败：" + Util.truncate(err, 48)
 		_rebuild_chat()
 		return ""
@@ -1670,12 +1723,19 @@ func _shortcut_input(event: InputEvent) -> void:
 				_set_more_open(false)
 				get_viewport().set_input_as_handled()
 				return
-			if _dev_tab == "edit" and _with_form and _edit_tool == "link":
-				_edit_tool = "select"
-				_link_from = ""
-				_refresh_all()
-				get_viewport().set_input_as_handled()
-				return
+			if _dev_tab == "edit":
+				if _idea_panel != null and is_instance_valid(_idea_panel) and _idea_panel.visible:
+					_idea_panel.visible = false
+					get_viewport().set_input_as_handled()
+					return
+				if _node_input_panel != null and is_instance_valid(_node_input_panel) and _node_input_panel.visible:
+					_node_input_panel.visible = false
+					get_viewport().set_input_as_handled()
+					return
+				if _edit_toolbar != null and is_instance_valid(_edit_toolbar) and _edit_toolbar.visible:
+					_edit_toolbar.visible = false
+					get_viewport().set_input_as_handled()
+					return
 			if is_fullscreen:
 				fullscreen_requested.emit(false)
 				get_viewport().set_input_as_handled()
@@ -1704,7 +1764,7 @@ func _load_stats_only() -> void:
 
 
 func notify_user(text: String) -> void:
-	notify.emit(text)
+	pass
 
 
 # ---------------------------------------------------------------------------
@@ -1906,7 +1966,7 @@ func _on_image_file_selected(path: String) -> void:
 func _load_from_path_edit() -> void:
 	var raw := path_edit.text.strip_edges()
 	if raw == "":
-		notify.emit("先填写图片路径，或点「选择图片 / 拍照」")
+		pass
 		return
 	_set_image(raw)
 
@@ -1915,7 +1975,6 @@ func _set_image(raw_path: String) -> void:
 	var abs_path := Util.expand_user_path(raw_path)
 	if not FileAccess.file_exists(abs_path):
 		img_hint.text = "找不到图片：" + raw_path
-		notify.emit("找不到图片：" + raw_path)
 		return
 	_load_image_abs(abs_path, true)
 
@@ -1929,7 +1988,6 @@ func _load_image_abs(abs_path: String, save: bool) -> void:
 	if err != OK or img.is_empty():
 		if img_hint != null:
 			img_hint.text = "无法读取为图片（支持 png / jpg / webp / bmp）：" + abs_path.get_file()
-		notify.emit("无法读取图片：" + abs_path.get_file())
 		return
 	texture = ImageTexture.create_from_image(img)
 	image_abs = abs_path
@@ -1941,7 +1999,6 @@ func _load_image_abs(abs_path: String, save: bool) -> void:
 	if save:
 		_save_data()
 		status_lbl.text = "已载入参考图 %d×%d" % [img.get_width(), img.get_height()]
-		notify.emit("参考图已载入：%d×%d" % [img.get_width(), img.get_height()])
 
 
 ## 把项目外的参考图复制到项目 .tablet_forge/refs/（隐藏目录不会被编辑器导入），返回副本的绝对路径。
@@ -1979,7 +2036,6 @@ func _clear_image() -> void:
 	_refresh_image_ui()
 	canvas.set_state(texture, annotations, _sel_ann, _add_mode)
 	_save_data()
-	notify.emit("已清除参考图")
 
 
 func _refresh_image_ui() -> void:
@@ -2009,7 +2065,6 @@ func _on_add_pin_toggled(on: bool) -> void:
 			UIKit.set_tab_inactive(add_pin_btn)
 		_add_mode = false
 		canvas.set_state(texture, annotations, _sel_ann, false)
-		notify.emit("先选择一张参考图，再加标注点")
 		return
 	_add_mode = on
 	if add_pin_btn != null and is_instance_valid(add_pin_btn):
@@ -2261,7 +2316,6 @@ func _delete_step(i: int) -> void:
 	_build_steps()
 	_refresh_flows()
 	_save_data()
-	notify.emit("已删除步骤 #%d" % (i + 1))
 
 
 func _update_progress() -> void:
@@ -2309,7 +2363,6 @@ func _save_spec() -> void:
 			app.config_store.config["design"][key] = (spec_edits[key] as LineEdit).text.strip_edges()
 	app.save_config()
 	status_lbl.text = "项目规格已保存"
-	notify.emit("项目规格已保存，AI 下一轮按它工作")
 
 
 func _on_guard_toggled(on: bool) -> void:
@@ -2320,7 +2373,6 @@ func _on_guard_toggled(on: bool) -> void:
 	app.config_store.config["board"]["guard_mode"] = on
 	app.save_config()
 	status_lbl.text = "范围守门：" + ("开" if on else "关")
-	notify.emit("范围守门已开启" if on else "范围守门已关闭")
 
 
 func _rules_list() -> Array:
@@ -2379,7 +2431,7 @@ func _on_ai_annotate_pressed() -> void:
 	if _busy:
 		return
 	if texture == null and desc_edit.text.strip_edges() == "":
-		notify.emit("先选择一张参考图，或在描述框写下你的想法")
+		pass
 		status_lbl.text = "先选择参考图或填写描述"
 		return
 	if not annotations.is_empty() or not steps.is_empty():
@@ -2394,7 +2446,7 @@ func _on_ai_flow_pressed() -> void:
 	if _busy:
 		return
 	if annotations.is_empty() and desc_edit.text.strip_edges() == "":
-		notify.emit("先加几个标注或写下描述，再让 AI 整理流程")
+		pass
 		return
 	if not steps.is_empty():
 		_pending_ai = "flow"
@@ -2501,7 +2553,7 @@ func _run_ai(kind: String) -> void:
 	if app == null or _busy:
 		return
 	if app.config_store.primary_profile_id() == "":
-		notify.emit("还没有配置模型：请打开 设置 → 模型")
+		pass
 		return
 	_set_busy(true, "AI 正在看参考图并标注…" if kind == "annotate" else "AI 正在整理开发流程…", kind)
 	_bump("feedback")
@@ -2510,7 +2562,6 @@ func _run_ai(kind: String) -> void:
 	_set_busy(false, "", kind)
 	if not bool(res.get("ok", false)):
 		var err := str(res.get("error", "未知错误"))
-		notify.emit("AI 调用失败：" + Util.truncate(err, 60))
 		status_lbl.text = "AI 调用失败：" + Util.truncate(err, 48)
 		return
 	var msg: Dictionary = res.get("message", {})
@@ -2518,12 +2569,10 @@ func _run_ai(kind: String) -> void:
 	var parsed = _parse_ai_json(content)
 	if typeof(parsed) != TYPE_DICTIONARY:
 		status_lbl.text = "AI 返回内容无法解析为 JSON"
-		notify.emit("AI 返回格式无法解析，请重试或换一个支持看图的模型")
 		return
 	_apply_ai_result(parsed, kind)
 	_refresh_all()
 	status_lbl.text = "AI 标注完成 · %d 个标注 / %d 步" % [annotations.size(), steps.size()]
-	notify.emit("AI 已标注 %d 处，整理 %d 个步骤" % [annotations.size(), steps.size()])
 
 
 ## 解析 AI 返回的 JSON（容忍 ```json 代码块与前后废话）。
@@ -2667,7 +2716,7 @@ func _export_md() -> void:
 	var out_path: String = app.project_root.path_join("dev_plan.md")
 	var f := FileAccess.open(out_path, FileAccess.WRITE)
 	if f == null:
-		notify.emit("无法写入：" + out_path)
+		pass
 		return
 	f.store_string("\n".join(lines))
 	f.close()
@@ -2677,7 +2726,6 @@ func _export_md() -> void:
 	_refresh_thumb()
 	_save_data()
 	status_lbl.text = "已导出 dev_plan.md"
-	notify.emit("已导出开发计划：dev_plan.md（项目根目录）")
 
 
 # ---------------------------------------------------------------------------

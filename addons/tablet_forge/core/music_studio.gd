@@ -4,7 +4,7 @@
 # 本文件为独立原创实现，不依赖任何第三方代码或音频素材。
 # =============================================================================
 extends RefCounted
-## Pixel Forge 音乐工作室：最多 8 轨 × 16/32/64/128 步（最长 8 小节）的离线芯片合成器、采样器与音序器。
+## Pixel Forge 音乐工作室：最多 8 轨 × 16–512 步（最长 32 小节，拖到底自动加长）的离线芯片合成器、采样器与音序器。
 ## 人机共用同一份工程：25 键两八度音域（鼓组 8 件）、每音符时值/力度、每轨乐器（含 WAV 采样器）/和弦类型/音量/声像/延迟/音色滤波/效果链（混响/失真/降位/合唱/压缩/高通）/静音/独奏、摇摆与主音量、主效果。
 ## 多 Pattern 音型库 + Playlist 段落编排（歌曲模式），可渲染整曲。离线渲染为 44.1kHz 16-bit 立体声 WAV（循环无缝、效果尾音回卷、smpl 循环块），
 ## 可导出 / 导入标准 MIDI（SMF format 1）。不依赖任何音频素材或第三方代码。
@@ -14,7 +14,7 @@ const Util = preload("res://addons/tablet_forge/core/util.gd")
 signal changed
 
 const STEPS := 16
-const MAX_STEPS := 128
+const MAX_STEPS := 512
 const MAX_TRACKS := 8
 const SAMPLE_RATE := 44100
 const MELODIC_INSTRUMENTS := ["pluck", "bass", "pad", "sine", "triangle", "square", "saw", "pulse25", "pulse12", "bell", "organ"]
@@ -427,14 +427,10 @@ func duration_sec(p: Dictionary = {}) -> float:
 	return float(int(use_p.get("steps", STEPS))) * 60.0 / bpm / 4.0
 
 
+## 步数按 16 步（1 小节）向上取整，16..512（最长 32 小节）；卷帘拖到底自动按 16 步加长。
 static func _norm_steps(raw_steps: int) -> int:
-	if raw_steps > 64:
-		return 128
-	if raw_steps > 32:
-		return 64
-	if raw_steps > 16:
-		return 32
-	return 16
+	var v: int = int(ceil(float(maxi(raw_steps, 16)) / 16.0)) * 16
+	return clampi(v, 16, MAX_STEPS)
 
 
 static func _norm_chord_type(value) -> String:

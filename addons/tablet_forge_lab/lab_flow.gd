@@ -4,15 +4,21 @@
 # 本文件为独立原创实现，不依赖任何第三方代码或音频素材。
 # =============================================================================
 extends Control
-## 开发 v2 · 节点流程图（自绘控件）：节点圆角块 + 贝塞尔连线箭头。
-## 默认栏只读展示（可点选）；编辑栏可选中拖动 / 依次点两节点连线 / 显示连接手柄与「示例」角标。
-## 节点坐标 x / y 用 0..100 的百分比（相对本控件左上角），这样换屏幕 / 换缩放都不跑偏。
+## 开发 v3 · 空白画布：只有点阵纸面，不预置任何示例节点。
+## 工具栏两个工具：
+##   arrow  —— 点节点选中；点第一个目标再点第二个目标连成箭头；按住目标拖动。
+##   create —— 点空白创建一个框；点框输入文字（由上层弹输入框）。
+## 节点坐标 x / y 用 0..100 的百分比，换屏幕 / 换缩放都不跑偏。
 
 const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
 
 signal node_clicked(id: String)
+signal node_linked(a: String, b: String)
 signal node_moved(id: String, nx: float, ny: float)
+signal node_dblclick(id: String)
+signal node_created(id: String)
 signal blank_clicked()
+signal blank_clicked_at(nx: float, ny: float)
 
 const NODE_H_NORMAL := 54.0
 const NODE_H_SUB := 68.0
@@ -24,16 +30,18 @@ const EDGE := Color("#59616E")
 var nodes: Array = []
 var edges: Array = []
 var sel_id: String = ""
-var link_from: String = ""
-var tool: String = "select"
+var tool: String = "arrow"
 var editable: bool = false
-var show_rail_pad: bool = true
 
 var _font: Font
-var _drag_id: String = ""
+var _link_from: String = ""
+var _pressed: bool = false
+var _pressed_id: String = ""
+var _pressed_pos: Vector2 = Vector2.ZERO
+var _drag_active: bool = false
 var _drag_grab: Vector2 = Vector2.ZERO
-var _drag_moved: bool = false
 var _hover_id: String = ""
+var _mouse_pos: Vector2 = Vector2.ZERO
 
 
 func _ready() -> void:
@@ -46,8 +54,12 @@ func set_state(p_nodes: Array, p_edges: Array, p_sel: String, p_link_from: Strin
 	nodes = p_nodes
 	edges = p_edges
 	sel_id = p_sel
-	link_from = p_link_from
-	tool = p_tool
+	_link_from = p_link_from
+	match p_tool:
+		"select", "link", "arrow":
+			tool = "arrow"
+		_:
+			tool = p_tool
 	editable = p_editable
 	queue_redraw()
 
@@ -58,6 +70,44 @@ func refresh() -> void:
 
 func on_ui_scale_changed() -> void:
 	queue_redraw()
+
+
+# ---------------------------------------------------------------------------
+# 对外接口
+# ---------------------------------------------------------------------------
+
+## 在指定百分比位置新建一个条目，返回其 id（兼容上层已有的 n1/n2 编号）
+func add_node(nx: float, ny: float, title: String = "新条目") -> String:
+	var mx: int = 0
+	for n in nodes:
+		if typeof(n) != TYPE_DICTIONARY:
+			continue
+		var sid: String = str(n.get("id", ""))
+		if sid.begins_with("n") and sid.substr(1).is_valid_int():
+			mx = maxi(mx, sid.substr(1).to_int())
+	var id := "n%d" % (mx + 1)
+	nodes.append({"id": id, "x": nx, "y": ny, "w": 190.0, "title": title, "sub": ""})
+	sel_id = id
+	queue_redraw()
+	return id
+
+
+func set_node_title(id: String, title: String) -> void:
+	var n: Dictionary = _node_by_id(id)
+	if not n.is_empty():
+		n["title"] = title
+		queue_redraw()
+
+
+func set_node_sub(id: String, sub: String) -> void:
+	var n: Dictionary = _node_by_id(id)
+	if not n.is_empty():
+		n["sub"] = sub
+		queue_redraw()
+
+
+func get_sel_id() -> String:
+	return sel_id
 
 
 # ---------------------------------------------------------------------------
@@ -119,7 +169,7 @@ func _draw() -> void:
 	var h: float = size.y
 	if w < 40.0 or h < 40.0:
 		return
-	# 画布底 + 点阵网格
+	# 空白纸面 + 点阵网格
 	draw_rect(Rect2(0, 0, w, h), Color("#0D0E11"), true)
 	var step: float = 22.0 * sc
 	var dot := Color(1, 1, 1, 0.055)
@@ -139,14 +189,17 @@ func _draw() -> void:
 		if a.is_empty() or b.is_empty():
 			continue
 		_draw_edge(_node_rect(a), _node_rect(b), EDGE)
+	# 连接预览线：从起点到鼠标
+	if editable and _link_from != "" and _mouse_pos != Vector2.ZERO:
+		var a: Dictionary = _node_by_id(_link_from)
+		if not a.is_empty():
+			var ar: Rect2 = _node_rect(a)
+			var c: Vector2 = Vector2(ar.position.x + ar.size.x, ar.position.y + ar.size.y * 0.5)
+			draw_dashed_line(c, _mouse_pos, Color(BLUE.r, BLUE.g, BLUE.b, 0.55), 1.5 * sc, 6.0 * sc, 4.0 * sc)
 	# 节点
 	for n in nodes:
 		if typeof(n) == TYPE_DICTIONARY:
 			_draw_node(n, f)
-	# 选中节点时：编辑态在顶部给一句简短提示（不堆长说明）
-	if editable and sel_id != "" and _node_by_id(sel_id).size() > 0:
-		var tip := "已选中 · 右上角可改名 / 删除" if tool == "select" else ("连接：再点终点" if tool == "link" else "点节点选中")
-		draw_string(f, Vector2(14.0 * sc, h - 12.0 * sc), tip, HORIZONTAL_ALIGNMENT_LEFT, int(w - 28.0 * sc), UIKit.fs(10), Color(1, 1, 1, 0.34))
 
 
 func _draw_edge(ra: Rect2, rb: Rect2, col: Color) -> void:
@@ -157,14 +210,12 @@ func _draw_edge(ra: Rect2, rb: Rect2, col: Color) -> void:
 	var sc: float = UIKit.ui_scale
 	var gap: float = 3.0 * sc
 	if rb.position.y > ra.position.y + ra.size.y - 6.0 * sc:
-		# 目标在下方：从下边中点 → 上边中点，竖向 S 曲线
 		p0 = Vector2(ra.position.x + ra.size.x * 0.5, ra.position.y + ra.size.y)
 		p1 = Vector2(rb.position.x + rb.size.x * 0.5, rb.position.y - gap)
 		var mid: float = (p0.y + p1.y) * 0.5
 		c0 = Vector2(p0.x, mid)
 		c1 = Vector2(p1.x, mid)
 	elif rb.position.x >= ra.position.x + ra.size.x - 6.0 * sc:
-		# 目标在右侧：右边中点 → 左边中点
 		p0 = Vector2(ra.position.x + ra.size.x, ra.position.y + ra.size.y * 0.5)
 		p1 = Vector2(rb.position.x - gap, rb.position.y + rb.size.y * 0.5)
 		var mx: float = (p0.x + p1.x) * 0.5
@@ -181,7 +232,6 @@ func _draw_edge(ra: Rect2, rb: Rect2, col: Color) -> void:
 		var t: float = float(i) / float(seg)
 		pts.append(p0.bezier_interpolate(c0, c1, p1, t))
 	draw_polyline(pts, col, 1.7 * UIKit.ui_scale, true)
-	# 箭头：沿末端切线方向的小三角
 	var dir: Vector2 = (p1 - pts[pts.size() - 2]).normalized()
 	if dir.length() < 0.01:
 		dir = Vector2.DOWN
@@ -198,7 +248,7 @@ func _draw_node(n: Dictionary, f: Font) -> void:
 	var id := str(n.get("id", ""))
 	var small: bool = bool(n.get("small", false))
 	var is_sel: bool = id == sel_id
-	var is_from: bool = id == link_from
+	var is_from: bool = id == _link_from
 	var bg: Color = Color("#16181B")
 	var bd: Color = Color("#25272C")
 	var bw: int = 1
@@ -211,7 +261,6 @@ func _draw_node(n: Dictionary, f: Font) -> void:
 	elif id == _hover_id:
 		bd = Color("#454A54")
 	if is_sel:
-		# 选中柔光（画两层低透明描边代替 box-shadow）
 		var glow := StyleBoxFlat.new()
 		glow.bg_color = Color(0, 0, 0, 0)
 		glow.border_color = Color(ACCENT.r, ACCENT.g, ACCENT.b, 0.16)
@@ -243,49 +292,35 @@ func _draw_node(n: Dictionary, f: Font) -> void:
 					shown = shown.substr(0, shown.length() - 1)
 				shown += "…"
 			draw_string(f, Vector2(r.position.x + pad_x, ty + 16.0 * sc), shown, HORIZONTAL_ALIGNMENT_LEFT, int(maxw), ssz, Color("#858A94"))
-	# 「示例」角标（仅示范占位节点；改名后自动消失）
-	if bool(n.get("sample", false)):
-		var tag := "示例"
-		var tsz2: int = UIKit.fs(9)
-		var tw: float = f.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, tsz2).x + 10.0 * sc
-		var th: float = 15.0 * sc
-		var tr := Rect2(r.position.x + r.size.x - tw * 0.55, r.position.y - th * 0.6, tw, th)
-		var tsb := StyleBoxFlat.new()
-		tsb.bg_color = Color("#1C1F23")
-		tsb.border_color = Color("#25272C")
-		tsb.set_border_width_all(1)
-		tsb.set_corner_radius_all(int(th * 0.5))
-		draw_style_box(tsb, tr)
-		draw_string(f, Vector2(tr.position.x, tr.position.y + th * 0.5 + tsz2 * 0.36), tag, HORIZONTAL_ALIGNMENT_CENTER, int(tw), tsz2, Color("#858A94"))
-	# 编辑态连接手柄（右侧小圆点）
-	if editable and not small:
-		var c: Vector2 = Vector2(r.position.x + r.size.x, r.position.y + r.size.y * 0.5)
-		draw_circle(c, 5.0 * sc, Color("#101114"))
-		draw_arc(c, 5.0 * sc, 0.0, TAU, 20, Color("#5D6673"), 1.5 * sc, true)
 
 
 # ---------------------------------------------------------------------------
-# 交互
+# 交互：箭头 = 选中 / 连接 / 拖动；创建 = 点空白建框 / 点框输入
 # ---------------------------------------------------------------------------
 
 func _gui_input(event: InputEvent) -> void:
+	if not editable:
+		return
 	if event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
-		if _drag_id != "" and editable and tool == "select":
-			var n: Dictionary = _node_by_id(_drag_id)
-			if n.is_empty():
-				_drag_id = ""
-				return
-			var pos: Vector2 = mm.position - _drag_grab
-			var s: Vector2 = size
-			if s.x > 10.0 and s.y > 10.0:
-				var nx: float = clampf(pos.x / s.x * 100.0, 0.0, 86.0)
-				var ny: float = clampf(pos.y / s.y * 100.0, 0.0, 80.0)
-				if absf(nx - float(n.get("x", 0.0))) > 0.01 or absf(ny - float(n.get("y", 0.0))) > 0.01:
-					n["x"] = nx
-					n["y"] = ny
-					_drag_moved = true
-					queue_redraw()
+		_mouse_pos = mm.position
+		if tool == "arrow" and _pressed and _pressed_id != "":
+			if not _drag_active and (mm.position - _pressed_pos).length() > 6.0 * UIKit.ui_scale:
+				_drag_active = true
+				var nd: Dictionary = _node_by_id(_pressed_id)
+				if not nd.is_empty():
+					_drag_grab = mm.position - _node_rect(nd).position
+			if _drag_active:
+				var nd: Dictionary = _node_by_id(_pressed_id)
+				if not nd.is_empty():
+					var s: Vector2 = size
+					if s.x > 10.0 and s.y > 10.0:
+						var p: Vector2 = mm.position - _drag_grab
+						var nx: float = clampf(p.x / s.x * 100.0, 0.0, 86.0)
+						var ny: float = clampf(p.y / s.y * 100.0, 0.0, 80.0)
+						nd["x"] = nx
+						nd["y"] = ny
+						queue_redraw()
 			accept_event()
 			return
 		var h: String = node_at(mm.position)
@@ -299,26 +334,43 @@ func _gui_input(event: InputEvent) -> void:
 			return
 		if mb.pressed:
 			var id: String = node_at(mb.position)
-			if id == "":
-				blank_clicked.emit()
+			if tool == "create":
+				if id == "":
+					var nx: float = clampf(mb.position.x / maxf(size.x, 1.0) * 100.0, 2.0, 84.0)
+					var ny: float = clampf(mb.position.y / maxf(size.y, 1.0) * 100.0, 2.0, 78.0)
+					var nid: String = add_node(nx, ny)
+					node_created.emit(nid)
+				else:
+					node_dblclick.emit(id)
 				accept_event()
 				return
-			node_clicked.emit(id)
-			if editable and tool == "select":
-				var n: Dictionary = _node_by_id(id)
-				if not n.is_empty():
-					_drag_id = id
-					_drag_moved = false
-					_drag_grab = mb.position - _node_rect(n).position
+			# arrow
+			_pressed = true
+			_pressed_id = id
+			_pressed_pos = mb.position
+			_drag_active = false
 			accept_event()
 		else:
-			if _drag_id != "":
-				var did: String = _drag_id
-				var moved: bool = _drag_moved
-				_drag_id = ""
-				_drag_moved = false
-				if moved:
-					var n2: Dictionary = _node_by_id(did)
-					if not n2.is_empty():
-						node_moved.emit(did, float(n2.get("x", 0.0)), float(n2.get("y", 0.0)))
-				accept_event()
+			if tool == "arrow" and _pressed:
+				var id: String = _pressed_id
+				if _drag_active and id != "":
+					var n: Dictionary = _node_by_id(id)
+					if not n.is_empty():
+						node_moved.emit(id, float(n.get("x", 0.0)), float(n.get("y", 0.0)))
+				elif id == "":
+					_link_from = ""
+					blank_clicked.emit()
+				else:
+					if _link_from == "" or _link_from == id:
+						_link_from = id
+						sel_id = id
+						node_clicked.emit(id)
+					else:
+						var a: String = _link_from
+						_link_from = ""
+						node_linked.emit(a, id)
+				queue_redraw()
+			_pressed = false
+			_pressed_id = ""
+			_drag_active = false
+			accept_event()

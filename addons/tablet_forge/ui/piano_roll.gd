@@ -4,13 +4,14 @@
 # 本文件为独立原创实现，不依赖任何第三方代码或音频素材。
 # =============================================================================
 extends Control
-## 钢琴卷帘（自绘控件，独立原创实现）—— v2「单声部卷帘」。
-## 只画「当前打开」这个调、当前轨道自己的音符：一条声部、一个音色；
-## 左侧是真正的半音钢琴键盘（白键满宽 / 黑键短一截，C 音标名，高音在上）；
-## 不再把所有轨道叠进同一张卷帘，也不显示幽灵音符；鼓不进卷帘（在页面最下面鼓分区里点）。
-## 连续绘制：按住拖动，笔经过的空格连续点亮并合并成一条长音符（长度 = 本次笔画长度，至少「步长」步）；
-## 合并只发生在本次笔画内——画到已有音符边上就停，不吞并已有音符；步长在卷帘上方 ± 微调；
-## 点已有音符选中后用步长 ± 改它的时值（拖右缘也行），拖音符本体移调/移位，右键删除；
+## 钢琴卷帘（自绘控件，独立原创实现）—— v3。
+## - 左侧半音钢琴键盘固定不动（白键亮 / 黑键暗且短，C 音标名，高音在上）；
+## - 卷帘只画「当前打开」这个调、当前轨道自己的音符；横向滚动在控件内部处理，
+##   滚动时键盘列不动，只滚动右侧网格（滚动条由外层 music_view 的横向滚动条驱动）；
+## - 鼓组也是一种乐器：选到鼓组轨道时，同样的网格按 8 件鼓（底鼓 / 军鼓 / 闭镲 / 开镲 …）排成 8 行，
+##   点 / 横向划动点亮或熄灭鼓点；
+## - 连续绘制：按住拖动，本次笔画经过的空格合并成一条长音符（长度 = max(步长, 拖过格数)），
+##   画到已有音符边上就停，不吞已有音符；步长在卷帘上方 ± 微调；点音符选中后用 ± 改它的时值。
 
 signal cell_clicked(row_idx: int, step: int)
 signal note_clicked(step: int, pitch: String)
@@ -20,11 +21,15 @@ signal note_drag_committed(step: int, new_step: int, new_len: int, pitch: String
 signal velocity_committed(step: int, vel: int)
 ## 每项 {"step": 起始步, "pitch": 音名, "len": 步数}：一条合并好的长音符
 signal paint_committed(cells: Array)
+## 鼓组轨：每项 {"drum": 鼓件键, "step": 步, "on": 开/关}
+signal drum_edits(edits: Array)
+## 横向视图位置变了（子类/外层同步滚动条与波形）
+signal view_changed(px: float)
 
 const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
 const MusicStudio = preload("res://addons/tablet_forge/core/music_studio.gd")
 
-const LABEL_W := 52.0
+const LABEL_W := 58.0
 const RULER_H := 22.0
 const VEL_H := 56.0
 const CELL_MIN_W := 26.0
@@ -32,30 +37,30 @@ const ROW_H_MIN := 16.0
 const ROW_H_MAX := 32.0
 const RANGE_LOW_DEFAULT := 60   # C4
 const RANGE_HIGH_DEFAULT := 72  # C5
+const DRUM_LANES := [["kick", "底鼓"], ["snare", "军鼓"], ["hat", "闭镲"], ["openhat", "开镲"], ["clap", "拍手"], ["tom", "通鼓"], ["rim", "边击"], ["cowbell", "牛铃"]]
 
 var pattern: Dictionary = {}
 var track_index: int = 0
 var tracks: Array = []
 var track_colors: Array = []
 var steps: int = 16
-## 纵轴 = 半音钢琴键盘，从低到高存放音名（如 C4, C#4, D4 ...）；视觉上高音在上。
+## 纵轴：旋律轨 = 半音音名（如 C4, C#4 …）；鼓组轨 = 鼓件键（kick / snare …）。
 var rows: Array = []
 var notes: Array = []
 var lens: Array = []
 var vels: Array = []
 var instrument: String = "pluck"
-## 当前轨道自定义占空比（0 = 音色预设）；用于音符块上的波形纹路。
 var duty_pct: float = 0.0
-## 步长：新音符的基础时值（1..16 步）；按住拖得更长按拖出来的长度。
 var paint_len: int = 2
 var track_color: Color = Color("#9BE8CF")
 var selected_step: int = -1
 var play_step: int = -1
 var show_velocity: bool = false
-## 鼓组轨道：卷帘不画鼓（鼓在页面最下面的鼓分区），这里只显示提示。
 var drum_mode: bool = false
 var range_low: int = RANGE_LOW_DEFAULT
 var range_high: int = RANGE_HIGH_DEFAULT
+## 网格横向滚动（像素）：只滚右侧网格，键盘列固定。
+var view_px: float = 0.0
 
 var _row_map: Dictionary = {}
 var _hover_row: int = -1
@@ -65,8 +70,6 @@ var _press_row: int = -1
 var _press_pitch: String = ""
 var _press_x: float = 0.0
 var _press_mode: String = ""
-var _press_offset: int = 0
-var _press_len: int = 1
 var _drag_active: bool = false
 var _drag_delta: int = 0
 var _vel_press: bool = false
@@ -78,6 +81,10 @@ var _paint_cells: Array = []
 var _paint_last_row: int = -1
 var _paint_last_col: int = -1
 var _force_range: bool = false
+var _drum_painting: bool = false
+var _drum_on: bool = true
+var _drum_touched: Array = []
+var _drum_last: Dictionary = {}
 
 
 func _ready() -> void:
@@ -85,6 +92,13 @@ func _ready() -> void:
 	focus_mode = Control.FOCUS_CLICK
 	clip_contents = true
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	resized.connect(_on_resized)
+
+
+func _on_resized() -> void:
+	view_px = clampf(view_px, 0.0, max_view_px())
+	view_changed.emit(view_px)
+	queue_redraw()
 
 
 func label_w() -> float:
@@ -114,7 +128,6 @@ func set_step_len(n: int) -> void:
 		queue_redraw()
 
 
-## 手动指定卷帘音域（MIDI 低/高）；不调用则按当前音符自动取 C4–C5 起步、够用就扩到完整八度。
 func set_roll_range(low_midi: int, high_midi: int) -> void:
 	_force_range = true
 	range_low = clampi(mini(low_midi, high_midi), 12, 108)
@@ -123,39 +136,39 @@ func set_roll_range(low_midi: int, high_midi: int) -> void:
 
 func on_ui_scale_changed() -> void:
 	_update_min_size()
+	view_px = clampf(view_px, 0.0, max_view_px())
 	queue_redraw()
 
 
 func _update_min_size() -> void:
 	var vis_rows: int = maxi(rows.size(), 13)
 	var min_h: float = ruler_h() + vis_rows * ROW_H_MIN * UIKit.ui_scale + (vel_h() if show_velocity else 0.0) + 4.0
-	var ms := Vector2(label_w() + steps * CELL_MIN_W * UIKit.ui_scale + 2.0, min_h)
-	if custom_minimum_size != ms:
-		custom_minimum_size = ms
+	if not is_equal_approx(custom_minimum_size.y, min_h):
+		custom_minimum_size.y = min_h
 
 
 static func _is_black(name: String) -> bool:
-	return name.find("#") >= 0 or name.find("b") >= 0 and name.length() >= 2 and name.substr(1, 1) == "b"
+	return name.find("#") >= 0 or name.substr(1, 1) == "b"
 
 
 ## 根据当前轨道音符算卷帘音域：C4–C5 起步，音符超出时按完整八度向外扩（C 到 C）。
 func _compute_range(track_notes: Array) -> Vector2i:
 	if _force_range:
 		return Vector2i(range_low, range_high)
-	var lo: int = RANGE_LOW_DEFAULT
-	var hi: int = RANGE_HIGH_DEFAULT
+	var lo_m: int = RANGE_LOW_DEFAULT
+	var hi_m: int = RANGE_HIGH_DEFAULT
 	for cell in track_notes:
 		for nm in MusicStudio._note_list(cell):
 			var m: int = MusicStudio.note_to_midi(str(nm))
 			if m < 0:
 				continue
-			if m < lo:
-				lo = int(floor(float(m) / 12.0)) * 12
-			if m > hi:
-				hi = int(floor(float(m) / 12.0)) * 12 + 12
-	lo = clampi(lo, 12, 96)
-	hi = clampi(hi, lo + 12, 108)
-	return Vector2i(lo, hi)
+			if m < lo_m:
+				lo_m = int(floor(float(m) / 12.0)) * 12
+			if m > hi_m:
+				hi_m = int(floor(float(m) / 12.0)) * 12 + 12
+	lo_m = clampi(lo_m, 12, 96)
+	hi_m = clampi(hi_m, lo_m + 12, 108)
+	return Vector2i(lo_m, hi_m)
 
 
 func set_model(p_pattern: Dictionary, p_track: int, p_selected: int = -1, color: Color = Color("#9BE8CF"), p_colors: Array = []) -> void:
@@ -164,7 +177,8 @@ func set_model(p_pattern: Dictionary, p_track: int, p_selected: int = -1, color:
 	track_color = color
 	track_colors = p_colors
 	selected_step = p_selected
-	steps = clampi(int(pattern.get("steps", 16)), 16, 128)
+	var max_steps: int = MusicStudio.MAX_STEPS
+	steps = clampi(int(pattern.get("steps", 16)), 16, max_steps)
 	tracks = pattern.get("tracks", [])
 	notes = []
 	lens = []
@@ -180,28 +194,42 @@ func set_model(p_pattern: Dictionary, p_track: int, p_selected: int = -1, color:
 		instrument = str(tr.get("instrument", "pluck"))
 		duty_pct = float(tr.get("duty", 0.0))
 		drum_mode = instrument == "drumkit"
-	var mel_notes: Array = [] if drum_mode else notes
-	# ---- 单声部：纵轴只放当前轨道的半音钢琴键盘（高音在上）----
 	rows = []
-	if not drum_mode:
-		var rng: Vector2i = _compute_range(mel_notes)
+	_row_map = {}
+	if drum_mode:
+		for dl in DRUM_LANES:
+			rows.append(str(dl[0]))
+		for i in range(rows.size()):
+			_row_map[str(rows[i])] = i
+	else:
+		var rng: Vector2i = _compute_range(notes)
 		range_low = rng.x
 		range_high = rng.y
 		for m in range(range_low, range_high + 1):
 			rows.append(MusicStudio.midi_to_note(m))
-	_row_map = {}
-	for i in range(rows.size()):
-		_row_map[str(rows[i])] = i
+		for i in range(rows.size()):
+			_row_map[str(rows[i])] = i
+	_reset_input()
+	view_px = clampf(view_px, 0.0, max_view_px())
+	_update_min_size()
+	queue_redraw()
+
+
+func _reset_input() -> void:
 	_vel_press = false
 	_vel_step = -1
 	_painting = false
+	_drum_painting = false
+	_drum_touched = []
+	_drum_last = {}
 	_press_step = -1
+	_press_row = -1
+	_press_mode = ""
 	_drag_active = false
+	_drag_delta = 0
 	_paint_cells.clear()
 	_paint_last_row = -1
 	_paint_last_col = -1
-	_update_min_size()
-	queue_redraw()
 
 
 func set_selected(step: int) -> void:
@@ -216,6 +244,52 @@ func set_play_step(step: int) -> void:
 	queue_redraw()
 
 
+func _view_w() -> float:
+	return maxf(size.x - label_w() - 2.0, 10.0)
+
+
+func _cell_w() -> float:
+	return maxf(CELL_MIN_W * UIKit.ui_scale, _view_w() / float(maxi(steps, 1)))
+
+
+func cell_w() -> float:
+	return _cell_w()
+
+
+## 整个卷帘网格宽度（像素）。
+func content_w() -> float:
+	return float(maxi(steps, 1)) * _cell_w()
+
+
+## 最多能横向滚动多少像素。
+func max_view_px() -> float:
+	return maxf(content_w() - _view_w(), 0.0)
+
+
+func set_view_px(px: float) -> void:
+	var nv: float = clampf(px, 0.0, max_view_px())
+	if is_equal_approx(nv, view_px):
+		return
+	view_px = nv
+	view_changed.emit(view_px)
+	queue_redraw()
+
+
+## 让某个步滚进可见区域（播放头跟随）。
+func scroll_to_step(step: int) -> void:
+	var cw: float = _cell_w()
+	var vw: float = _view_w()
+	var sx: float = float(step) * cw
+	if sx < view_px + 1.0 or sx + cw > view_px + vw - 4.0:
+		set_view_px(maxf(0.0, sx - vw * 0.28))
+
+
+## 当前可见的步区间（起始步, 跨度步数），用来把波形条对齐到卷帘时间轴。
+func visible_step_span() -> Vector2:
+	var cw: float = _cell_w()
+	return Vector2(view_px / cw, _view_w() / cw)
+
+
 func _row_h() -> float:
 	var sc: float = UIKit.ui_scale
 	var extra: float = vel_h() if show_velocity else 0.0
@@ -223,15 +297,10 @@ func _row_h() -> float:
 	return clampf(avail / float(maxi(rows.size(), 1)), ROW_H_MIN * sc, ROW_H_MAX * sc)
 
 
-func _cell_w() -> float:
-	return maxf(CELL_MIN_W * UIKit.ui_scale, (size.x - label_w() - 2.0) / float(maxi(steps, 1)))
-
-
 func _grid_bottom() -> float:
 	return ruler_h() + float(rows.size()) * _row_h()
 
 
-## 高音在上：数据行（升序）→ 视觉行（0 在最上）。
 func _data_to_vis(r: int) -> int:
 	return rows.size() - 1 - r
 
@@ -259,15 +328,16 @@ func _row_label(r: int) -> String:
 	return str(rows[r])
 
 
-func _row_color(ti: int) -> Color:
-	if ti >= 0 and ti < track_colors.size():
-		return track_colors[ti]
-	return track_color
+func _drum_label(key: String) -> String:
+	for dl in DRUM_LANES:
+		if str(dl[0]) == key:
+			return str(dl[1])
+	return key
 
 
 ## 当前轨道「实际有音符」的视觉行范围（用于把音符滚进视野）；没有音符时返回整张卷帘。
 func vis_range_for_track(ti: int) -> Vector2i:
-	if drum_mode or rows.is_empty() or ti != track_index:
+	if rows.is_empty() or ti != track_index or drum_mode:
 		return Vector2i(-1, -1)
 	var lo_m: int = 999
 	var hi_m: int = -1
@@ -284,7 +354,6 @@ func vis_range_for_track(ti: int) -> Vector2i:
 	return Vector2i(mini(top_vis, bot_vis), maxi(top_vis, bot_vis))
 
 
-## 某个音高在 col 这一格是否已被已有音符占着（算上它向前延伸的时值）。
 func _occupied(pitch: String, col: int) -> bool:
 	if col < 0 or col >= steps:
 		return false
@@ -310,8 +379,7 @@ func _vel_col_at(pos: Vector2) -> int:
 		return -1
 	if pos.y < _grid_bottom() or pos.y > size.y:
 		return -1
-	var cw: float = _cell_w()
-	var col: int = int((pos.x - label_w()) / cw)
+	var col: int = int((pos.x - label_w() + view_px) / _cell_w())
 	if col < 0 or col >= steps:
 		return -1
 	return col
@@ -330,18 +398,29 @@ func _vel_display(s: int) -> int:
 	return _note_vel_at(s)
 
 
-## 命中测试：只看当前轨道自己的音符。
-func _hit(pos: Vector2) -> Dictionary:
-	if drum_mode or rows.is_empty() or pos.x < label_w() or pos.y < ruler_h() or pos.y >= _grid_bottom():
-		return {"ok": false}
+## 网格坐标（像素）→ {row, col}；鼓组与旋律共用。
+func _cell_at_pos(pos: Vector2) -> Dictionary:
+	if rows.is_empty() or pos.x < label_w() or pos.x > size.x - 2.0 or pos.y < ruler_h() or pos.y >= _grid_bottom():
+		return {}
 	var cw: float = _cell_w()
 	var rh: float = _row_h()
-	var col: int = int((pos.x - label_w()) / cw)
+	var col: int = int((pos.x - label_w() + view_px) / cw)
 	var vr: int = int((pos.y - ruler_h()) / rh)
 	if col < 0 or col >= steps or vr < 0 or vr >= rows.size():
+		return {}
+	return {"ok": true, "row": _vis_to_data(vr), "col": col}
+
+
+## 旋律轨的命中测试：看是否落在已有音符（含它的长条）上。
+func _hit(pos: Vector2) -> Dictionary:
+	var c: Dictionary = _cell_at_pos(pos)
+	if c.is_empty():
 		return {"ok": false}
-	var row: int = _vis_to_data(vr)
+	var row: int = int(c["row"])
+	var col: int = int(c["col"])
 	var pitch := str(rows[row])
+	if drum_mode:
+		return {"ok": true, "row": row, "col": col, "pitch": pitch, "note_step": -1, "note_len": 1, "note_track": -1}
 	for s in range(mini(steps, notes.size()) - 1, -1, -1):
 		var cell: Array = MusicStudio._note_list(notes[s])
 		if not cell.has(pitch):
@@ -352,8 +431,6 @@ func _hit(pos: Vector2) -> Dictionary:
 	return {"ok": true, "row": row, "col": col, "pitch": pitch, "note_step": -1, "note_len": 1, "note_track": -1}
 
 
-## 连续绘制：把手指经过的空格加入本次笔画。
-## 已有音符所在的格子不碰（不合并、不越过）：画到已有音符边上就停。
 func _paint_add(row: int, col: int) -> bool:
 	if col < 0 or col >= steps or row < 0 or row >= rows.size():
 		return false
@@ -365,7 +442,6 @@ func _paint_add(row: int, col: int) -> bool:
 	return true
 
 
-## 手指移动时：同一行跨过多个格子自动补齐经过的每一步；遇到已有音符就停（不跨越）。换行则另起一条。
 func _paint_to(row: int, col: int) -> void:
 	if _paint_last_row == row and _paint_last_col >= 0 and absi(col - _paint_last_col) > 1:
 		var dir: int = 1 if col > _paint_last_col else -1
@@ -383,8 +459,58 @@ func _paint_to(row: int, col: int) -> void:
 		_paint_last_col = col
 
 
+# ---------------- 鼓组轨：8 行鼓件，点 / 划动开关 ----------------
+
+func _drum_has(key: String, col: int) -> bool:
+	if col < 0 or col >= mini(steps, notes.size()):
+		return false
+	return MusicStudio._note_list(notes[col]).has(key)
+
+
+func _drum_toggle_local(key: String, col: int, on: bool) -> bool:
+	if col < 0 or col >= steps:
+		return false
+	while notes.size() <= col:
+		notes.append([])
+	while lens.size() <= col:
+		lens.append(1)
+	while vels.size() <= col:
+		vels.append(100)
+	var cell: Array = notes[col] if notes[col] is Array else []
+	if on and not cell.has(key):
+		cell.append(key)
+	elif not on and cell.has(key):
+		cell.erase(key)
+	notes[col] = cell
+	if cell.is_empty():
+		lens[col] = 1
+		vels[col] = 100
+	else:
+		lens[col] = 1
+		vels[col] = _new_vel_or(100)
+	queue_redraw()
+	return true
+
+
+func _new_vel_or(v: int) -> int:
+	return clampi(v, 1, 127)
+
+
+func _drum_apply(key: String, col: int, on: bool) -> void:
+	if _drum_has(key, col) == on:
+		return
+	if not _drum_toggle_local(key, col, on):
+		return
+	for e in _drum_touched:
+		if str(e["drum"]) == key and int(e["step"]) == col:
+			e["on"] = on
+			return
+	_drum_touched.append({"drum": key, "step": col, "on": on})
+
+
 func _gui_input(event: InputEvent) -> void:
 	if drum_mode:
+		_gui_input_drum(event)
 		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
@@ -410,7 +536,6 @@ func _gui_input(event: InputEvent) -> void:
 				var nstep: int = int(h["note_step"])
 				var npitch: String = str(h.get("pitch", ""))
 				if nstep < 0:
-					# 空网格：开始长按连续绘制（只画本次笔画；已有音符边上就停）
 					_press_step = -1
 					_press_row = -1
 					_painting = true
@@ -425,16 +550,13 @@ func _gui_input(event: InputEvent) -> void:
 				_press_row = row
 				_press_pitch = npitch
 				_press_x = mb.position.x
-				_press_len = int(h["note_len"])
-				_press_offset = col - nstep
+				_press_mode = "move"
 				_drag_active = false
 				_drag_delta = 0
-				var block_right: float = label_w() + float(nstep + _press_len) * cw
+				var block_right: float = label_w() + float(nstep + _note_len_at(nstep)) * cw - view_px
 				var handle_w: float = minf(18.0 * UIKit.ui_scale, cw * 0.6)
-				if mb.position.x > block_right - handle_w:
+				if mb.position.x > block_right - handle_w and _note_len_at(nstep) > 1:
 					_press_mode = "resize"
-				else:
-					_press_mode = "move"
 				note_clicked.emit(nstep, npitch)
 				accept_event()
 			else:
@@ -488,20 +610,70 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 			return
 		var h3: Dictionary = _hit(mm.position)
-		var nr: int = int(h3["row"]) if bool(h3.get("ok", false)) else -1
-		var nc: int = int(h3["col"]) if bool(h3.get("ok", false)) else -1
-		if nr != _hover_row or nc != _hover_col:
-			_hover_row = nr
-			_hover_col = nc
-			queue_redraw()
-		var vc: int = _vel_col_at(mm.position)
-		if vc >= 0 and (vc != _hover_col or _hover_row >= 0):
+		if bool(h3.get("ok", false)):
+			var dr := int(h3["row"])
+			var dc := int(h3["col"])
+			if dc != _hover_col or dr != _hover_row:
+				_hover_row = dr
+				_hover_col = dc
+				queue_redraw()
+		if _hover_row != -1 and _vel_col_at(mm.position) >= 0:
 			_hover_row = -1
-			_hover_col = vc
+			_hover_col = -1
 			queue_redraw()
 
 
-## 把本次笔画画过的格子按行拆成连续段 → 每段 1 条新音符；长度 = max(步长, 段长)，往右只补空位。
+func _gui_input_drum(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if mb.pressed:
+			grab_focus()
+			var c: Dictionary = _cell_at_pos(mb.position)
+			if c.is_empty():
+				return
+			var row: int = int(c["row"])
+			var col: int = int(c["col"])
+			var key := str(rows[row])
+			_drum_painting = true
+			_drum_touched = []
+			_drum_on = not _drum_has(key, col)
+			_drum_last = {"row": row, "col": col}
+			_drum_apply(key, col, _drum_on)
+			accept_event()
+		elif _drum_painting:
+			_drum_painting = false
+			var edits: Array = _drum_touched.duplicate(true)
+			_drum_touched = []
+			_drum_last = {}
+			queue_redraw()
+			if not edits.is_empty():
+				drum_edits.emit(edits)
+			accept_event()
+	elif event is InputEventMouseMotion and _drum_painting:
+		var mm := event as InputEventMouseMotion
+		var c2: Dictionary = _cell_at_pos(mm.position)
+		if c2.is_empty():
+			return
+		var row2: int = int(c2["row"])
+		var col2: int = int(c2["col"])
+		if not _drum_last.is_empty() and int(_drum_last["row"]) == row2:
+			var last_col: int = int(_drum_last["col"])
+			if col2 != last_col:
+				var dir: int = 1 if col2 > last_col else -1
+				var cc: int = last_col + dir
+				while true:
+					_drum_apply(str(rows[row2]), cc, _drum_on)
+					if cc == col2:
+						break
+					cc += dir
+		else:
+			_drum_apply(str(rows[row2]), col2, _drum_on)
+		_drum_last = {"row": row2, "col": col2}
+		accept_event()
+
+
 func _build_paint_notes() -> Array:
 	var out: Array = []
 	if _paint_cells.is_empty():
@@ -526,10 +698,10 @@ func _build_paint_notes() -> Array:
 				e0 = int(cols[i])
 			var run_len: int = e0 - s0 + 1
 			var want: int = maxi(clampi(paint_len, 1, 16), run_len)
-			var end: int = e0
-			while end - s0 + 1 < want and end + 1 < steps and not _occupied(pitch, end + 1):
-				end += 1
-			out.append({"step": s0, "pitch": pitch, "len": end - s0 + 1})
+			var end2: int = e0
+			while end2 - s0 + 1 < want and end2 + 1 < steps and not _occupied(pitch, end2 + 1):
+				end2 += 1
+			out.append({"step": s0, "pitch": pitch, "len": end2 - s0 + 1})
 			i += 1
 	return out
 
@@ -539,7 +711,7 @@ func _finish_drag() -> void:
 		return
 	var pstep: int = _press_step
 	var mode: String = _press_mode
-	var orig_len: int = _press_len
+	var orig_len: int = _note_len_at(pstep)
 	var delta: int = _drag_delta
 	var moved: bool = _drag_active and delta != 0
 	_press_step = -1
@@ -581,13 +753,10 @@ func _draw_note_block(font: Font, gx: float, gy: float, cw: float, rh: float, dr
 	draw_rect(Rect2(nx, ny, nw, nh), under, true)
 	draw_rect(Rect2(nx + 1.0, ny + 1.0, nw - 2.0, maxf(nh * 0.55, 1.0)), face, true)
 	draw_rect(Rect2(nx, ny, minf(2.5 * UIKit.ui_scale, nw * 0.3), nh), base_col.lightened(0.42), true)
-	# 右缘时值手柄（能拖长 / 缩短）
 	if nw >= 14.0 * UIKit.ui_scale:
 		draw_rect(Rect2(nx + nw - 2.5, ny + 1.0, 2.5, nh - 2.0), base_col.lightened(0.18), true)
-	# 力度条
 	var vw: float = maxf((nw - 6.0) * (float(vel) / 127.0), 2.0)
 	draw_rect(Rect2(nx + 3.0, ny + nh - 2.5, vw, 1.5), Color(1, 1, 1, 0.3 if alpha < 1.0 else 0.38), true)
-	# 8bit / 芯片音色：音符块上铺一层该音色的波形纹路
 	var wkind: String = wave_kind(inst_kind)
 	if wkind != "" and nw >= 10.0 * UIKit.ui_scale and nh >= 7.0 * UIKit.ui_scale:
 		var wduty: float = duty_pct if inst_kind == instrument else 0.0
@@ -596,17 +765,16 @@ func _draw_note_block(font: Font, gx: float, gy: float, cw: float, rh: float, dr
 		draw_rect(Rect2(nx, ny, nw, nh), Color(1, 1, 1, 0.7), false, 1.0)
 	else:
 		draw_rect(Rect2(nx, ny, nw, nh), Color(1, 1, 1, 0.96) if is_sel else edge, false, 1.5 if is_sel else 1.0)
-	if with_text and nw >= 20.0 * UIKit.ui_scale and nh >= 9.0 * UIKit.ui_scale:
+	if with_text and nw >= 24.0 * UIKit.ui_scale and nh >= 9.0 * UIKit.ui_scale:
 		var txt_col: Color = Color("#07100C") if base_col.get_luminance() > 0.55 else Color("#F4F4F5")
 		if alpha < 1.0:
 			txt_col.a = 0.55
 		var label_txt: String = _row_label(r_idx)
-		if draw_len > 1 and nw >= 44.0 * UIKit.ui_scale:
+		if draw_len > 1 and nw >= 52.0 * UIKit.ui_scale:
 			label_txt += " · %d步" % draw_len
 		draw_string(font, Vector2(nx + 5.0, ny + nh * 0.68), label_txt, HORIZONTAL_ALIGNMENT_LEFT, int(nw - 9.0), UIKit.fs(9), txt_col)
 
 
-## 芯片音色对应的波形种类（非芯片音色返回空串）。
 func wave_kind(inst: String) -> String:
 	match inst:
 		"square", "pulse25", "pulse12", "triangle", "saw", "sine":
@@ -616,16 +784,11 @@ func wave_kind(inst: String) -> String:
 	return ""
 
 
-## 一个周期内波形幅度（-1..1），t 为周期进度（可大于 1，自动取小数部分）。
 func wave_sample(kind: String, t_in: float, duty_pct: float = 0.0) -> float:
 	var t: float = t_in - floor(t_in)
 	var duty: float = MusicStudio.duty_effective(kind, duty_pct)
 	match kind:
-		"square":
-			return 1.0 if t < duty else -1.0
-		"pulse25":
-			return 1.0 if t < duty else -1.0
-		"pulse12":
+		"square", "pulse25", "pulse12":
 			return 1.0 if t < duty else -1.0
 		"triangle":
 			if t < 0.25:
@@ -643,7 +806,6 @@ func wave_sample(kind: String, t_in: float, duty_pct: float = 0.0) -> float:
 	return 0.0
 
 
-## 把音色波形铺满音符块（绘制在块的亮面之上、文字之下）。
 func _draw_block_wave(kind: String, nx: float, ny: float, nw: float, nh: float, base_col: Color, wa: float, duty_pct: float = 0.0) -> void:
 	var x0: float = nx + 2.5
 	var x1: float = nx + nw - 3.0
@@ -667,140 +829,207 @@ func _draw_block_wave(kind: String, nx: float, ny: float, nw: float, nh: float, 
 	draw_polyline(pts, ink, 1.0)
 
 
+func _draw_keyboard(font: Font, gy: float, rh: float, nrows: int, active_row: int) -> void:
+	var sc: float = UIKit.ui_scale
+	var lw: float = label_w()
+	draw_rect(Rect2(0.0, gy, lw, float(nrows) * rh), Color("#0E1015"), true)
+	for vr in range(nrows):
+		var r: int = _vis_to_data(vr)
+		var ry: float = gy + float(vr) * rh
+		var nm: String = str(rows[r])
+		var active: bool = r == active_row
+		if drum_mode:
+			draw_rect(Rect2(2.0, ry + 0.5, lw - 4.0, rh - 1.0), Color("#2A2015") if active else Color("#1B1712"), true)
+			draw_rect(Rect2(lw - 3.0, ry + 0.5, 2.0, rh - 1.0), Color("#FFCF7A") if active else Color("#6E5A3C"), true)
+			draw_string(font, Vector2(8.0 * sc, ry + rh * 0.68), _drum_label(nm), HORIZONTAL_ALIGNMENT_LEFT, int(lw - 16.0 * sc), UIKit.fs(11), Color("#FFE3B8") if active else Color("#D9B98C"))
+			continue
+		var black: bool = _is_black(nm)
+		if black:
+			# 黑键：深色短键，只占键盘宽度约 62%，右侧露出白键底色
+			var kw: float = lw * 0.64
+			var kb: Color = track_color.lightened(0.16) if active else Color("#111319")
+			draw_rect(Rect2(0.0, ry + 1.0, kw, rh - 2.0), kb, true)
+			draw_rect(Rect2(kw, ry, lw - kw, rh), Color("#DDE1E9") if active else Color("#C9CED8"), true)
+			draw_rect(Rect2(0.0, ry + 0.5, lw - 0.5, rh - 1.0), Color(0, 0, 0, 0.4), false, 1.0)
+			if rh >= 13.0 * sc:
+				draw_string(font, Vector2(3.0 * sc, ry + rh * 0.66), nm, HORIZONTAL_ALIGNMENT_LEFT, int(kw - 6.0 * sc), UIKit.fs(8), Color("#C7D3E6") if not active else Color("#FFFFFF"))
+		else:
+			# 白键：亮色满宽键，底部有细分隔线；C 音标名
+			var wb: Color = track_color.lightened(0.45) if active else Color("#E4E7EE")
+			draw_rect(Rect2(0.0, ry + 0.5, lw - 0.5, rh - 1.0), wb, true)
+			draw_line(Vector2(0.0, ry + rh - 0.5), Vector2(lw - 1.0, ry + rh - 0.5), Color(0, 0, 0, 0.42), 1.0)
+			if rh >= 11.0 * sc and nm.begins_with("C"):
+				draw_string(font, Vector2(8.0 * sc, ry + rh * 0.68), nm, HORIZONTAL_ALIGNMENT_LEFT, int(lw - 12.0 * sc), UIKit.fs(10), Color("#16181E"))
+	draw_line(Vector2(lw, gy), Vector2(lw, gy + float(nrows) * rh), Color(1, 1, 1, 0.22), 1.0)
+	# 键盘左上角
+	draw_rect(Rect2(0.0, 0.0, lw, ruler_h()), Color("#0A0B0E"), true)
+	draw_line(Vector2(lw, 0.0), Vector2(lw, ruler_h()), Color(1, 1, 1, 0.18), 1.0)
+	draw_line(Vector2(0.0, ruler_h()), Vector2(lw, ruler_h()), Color(1, 1, 1, 0.14), 1.0)
+
+
 func _draw() -> void:
 	var w: float = size.x
 	var h: float = size.y
-	if w < 20.0 or h < 20.0:
+	if w < 40.0 or h < 20.0:
 		return
 	var sc: float = UIKit.ui_scale
 	var cw: float = _cell_w()
 	var rh: float = _row_h()
 	var lw: float = label_w()
 	var ruh: float = ruler_h()
-	var gx: float = lw
+	var gx: float = lw - view_px
 	var gy: float = ruh
 	var font := UIKit.draw_font(self)
+	var nrows: int = rows.size()
+	var grid_h: float = float(nrows) * rh
+	var vty: float = gy + grid_h
 	# 背景
 	draw_rect(Rect2(0, 0, w, h), Color("#0C0D10"), true)
 	draw_rect(Rect2(0, 0, w, ruh), Color("#0A0B0E"), true)
-	draw_line(Vector2(0, ruh), Vector2(w, ruh), Color(1, 1, 1, 0.12), 1.0)
-	if drum_mode:
-		draw_string(font, Vector2(14.0 * sc, ruh + 28.0 * sc), "鼓组不画在卷帘里：在页面最下面的「鼓」分区点鼓点", HORIZONTAL_ALIGNMENT_LEFT, int(w - 28.0 * sc), UIKit.fs(13), Color(1, 1, 1, 0.62))
-		draw_string(font, Vector2(14.0 * sc, ruh + 52.0 * sc), "需要旋律音色时：点上方「音色」换回旋律乐器；鼓分区对应当前 Pattern", HORIZONTAL_ALIGNMENT_LEFT, int(w - 28.0 * sc), UIKit.fs(11), Color(1, 1, 1, 0.4))
+	if nrows == 0:
 		return
-	if rows.is_empty():
-		return
-	var nrows: int = rows.size()
-	var grid_w: float = float(steps) * cw
-	var grid_h: float = float(nrows) * rh
-	var vty: float = gy + grid_h
-	# 键盘列底色
-	draw_rect(Rect2(0, gy, gx, grid_h), Color("#101217"), true)
-
-	# 键盘高亮行：正在画的音高 / 鼠标悬停 / 播放头音符所在行
-	var active_row: int = -1
-	if _painting and _paint_last_row >= 0:
-		active_row = _paint_last_row
-	elif play_step >= 0 and play_step < notes.size():
-		var acell: Array = MusicStudio._note_list(notes[play_step])
-		if not acell.is_empty():
-			active_row = int(_row_map.get(str(acell[0]), -1))
-	if _hover_row >= 0 and _press_step < 0 and not _painting:
-		active_row = _hover_row
-
-	# ---- 左侧：半音钢琴键盘（白键满宽、黑键短一截，C 音标名）----
-	for vr in range(nrows):
-		var r: int = _vis_to_data(vr)
-		var ry: float = gy + float(vr) * rh
-		var nm: String = str(rows[r])
-		var black: bool = _is_black(nm)
-		if black:
-			draw_rect(Rect2(gx, ry, grid_w, rh), Color(0, 0, 0, 0.28), true)
-			var kw: float = gx * 0.62
-			var kx: float = gx - kw - 1.0
-			var kb: Color = track_color.lightened(0.18) if r == active_row else Color("#15171E")
-			draw_rect(Rect2(kx, ry + 0.5, kw, rh - 1.0), kb, true)
-			draw_rect(Rect2(kx, ry + 0.5, kw, rh - 1.0), Color(1, 1, 1, 0.14 if r != active_row else 0.4), false, 1.0)
-			if rh >= 12.0 * sc:
-				draw_string(font, Vector2(kx + 1.0, ry + rh * 0.68), nm, HORIZONTAL_ALIGNMENT_RIGHT, int(kw - 5.0), UIKit.fs(8), Color("#AEB9CC") if r != active_row else Color("#F4F8FF"))
-		else:
+	# 网格底色（只画可见范围）
+	var vis_start: float = view_px
+	var vis_end: float = view_px + (w - lw)
+	# 黑白行底色
+	if not drum_mode:
+		for vr in range(nrows):
+			var r: int = _vis_to_data(vr)
+			var ry: float = gy + float(vr) * rh
+			if _is_black(str(rows[r])):
+				draw_rect(Rect2(lw, ry, w - lw, rh), Color(0, 0, 0, 0.30), true)
+			elif vr % 2 == 1:
+				draw_rect(Rect2(lw, ry, w - lw, rh), Color(1, 1, 1, 0.022), true)
+	else:
+		for vr in range(nrows):
 			if vr % 2 == 1:
-				draw_rect(Rect2(gx, ry, grid_w, rh), Color(1, 1, 1, 0.022), true)
-			var wb: Color = track_color.lightened(0.42) if r == active_row else Color("#E2E6EE")
-			draw_rect(Rect2(0.0, ry + 0.5, gx - 1.0, rh - 1.0), wb, true)
-			draw_line(Vector2(0.0, ry + rh - 0.5), Vector2(gx - 1.0, ry + rh - 0.5), Color(0, 0, 0, 0.34), 1.0)
-			if rh >= 11.0 * sc and nm.begins_with("C"):
-				draw_string(font, Vector2(8.0 * sc, ry + rh * 0.68), nm, HORIZONTAL_ALIGNMENT_LEFT, int(gx - 12.0 * sc), UIKit.fs(10), Color("#171A21"))
-		draw_line(Vector2(gx, ry + rh), Vector2(gx + grid_w, ry + rh), Color(1, 1, 1, 0.045), 1.0)
-	draw_line(Vector2(gx, gy), Vector2(gx, gy + grid_h), Color(1, 1, 1, 0.16), 1.0)
+				draw_rect(Rect2(lw, gy + float(vr) * rh, w - lw, rh), Color(1, 1, 1, 0.025), true)
+	# 当前行高亮（悬停 / 正在画）
+	var active_row: int = -1
+	if drum_mode:
+		if not _drum_last.is_empty():
+			active_row = int(_drum_last["row"])
+	elif _painting and _paint_last_row >= 0:
+		active_row = _paint_last_row
+	elif _hover_row >= 0 and _press_step < 0 and not _painting:
+		active_row = _hover_row
+	if active_row >= 0 and active_row < nrows:
+		draw_rect(Rect2(lw, gy + float(_data_to_vis(active_row)) * rh, w - lw, rh), Color(track_color.r, track_color.g, track_color.b, 0.08), true)
 
-	# ---- 标尺与竖向网格：每 16 步一条小节线，每 4 步一拍 ----
-	for s in range(steps):
+	# ---- 竖线 / 小节 / 拍（只画可见列）----
+	var col0: int = clampi(int(floor(vis_start / cw)), 0, steps)
+	var col1: int = clampi(int(ceil(vis_end / cw)), 0, steps)
+	for s in range(col0, col1 + 1):
 		var x0: float = gx + float(s) * cw
+		if s >= steps and s != 0:
+			continue
+		var is_bar: bool = s % 16 == 0
 		var is_beat: bool = s % 4 == 0
-		var is_barline: bool = s % 16 == 0
-		if is_barline:
-			draw_string(font, Vector2(x0 + 3.0 * sc, ruh - 6.0 * sc), "小节 %d" % (int(s / 16) + 1), HORIZONTAL_ALIGNMENT_LEFT, cw * 3.0, UIKit.fs(10), Color("#E6EDF3"))
-		elif is_beat:
-			draw_string(font, Vector2(x0, ruh - 6.0 * sc), str(s), HORIZONTAL_ALIGNMENT_CENTER, cw, UIKit.fs(10), Color(1, 1, 1, 0.72))
-		elif steps <= 32:
-			draw_string(font, Vector2(x0, ruh - 6.0 * sc), str(s), HORIZONTAL_ALIGNMENT_CENTER, cw, UIKit.fs(9), Color(1, 1, 1, 0.3))
 		if s > 0:
-			var lc: Color = Color(1, 1, 1, 0.2) if is_barline else (Color(1, 1, 1, 0.1) if is_beat else Color(1, 1, 1, 0.04))
-			draw_line(Vector2(x0, gy), Vector2(x0, gy + grid_h), lc, 1.5 if is_barline else 1.0)
+			var lc: Color = Color(1, 1, 1, 0.22) if is_bar else (Color(1, 1, 1, 0.09) if is_beat else Color(1, 1, 1, 0.035))
+			draw_line(Vector2(x0, gy), Vector2(x0, gy + grid_h), lc, 1.5 if is_bar else 1.0)
+		# 鼓组：每步小方格底
+		if drum_mode and s < steps:
+			for vr in range(nrows):
+				var cell_r := Rect2(x0 + 1.5, gy + float(vr) * rh + 2.0, maxf(cw - 3.0, 2.0), maxf(rh - 4.0, 2.0))
+				draw_rect(cell_r, Color(1, 1, 1, 0.06 if is_beat else 0.035), true)
+
+	# ---- 音符 ----
+	if drum_mode:
+		for s in range(maxi(col0 - 1, 0), mini(col1 + 1, mini(steps, notes.size()))):
+			var cell: Array = MusicStudio._note_list(notes[s])
+			if cell.is_empty():
+				continue
+			for key in cell:
+				var r_idx: int = int(_row_map.get(str(key), -1))
+				if r_idx < 0:
+					continue
+				var nx: float = gx + float(s) * cw + 2.0
+				var ny: float = gy + float(_data_to_vis(r_idx)) * rh + 3.0
+				var nw: float = maxf(cw - 4.0, 2.0)
+				var nh: float = maxf(rh - 6.0, 2.0)
+				var on: bool = true
+				draw_rect(Rect2(nx, ny, nw, nh), Color("#FFCF7A").darkened(0.08), true)
+				draw_rect(Rect2(nx, ny, nw, nh), Color(1, 1, 1, 0.45), false, 1.0)
+				if band_ok(active_row, r_idx) and false:
+					pass
+	else:
+		for s in range(maxi(col0 - 1, 0), mini(col1 + 1, mini(steps, notes.size()))):
+			var cell2: Array = MusicStudio._note_list(notes[s])
+			if cell2.is_empty():
+				continue
+			var len_s: int = _note_len_at(s)
+			var vel: int = _note_vel_at(s)
+			for note_pitch in cell2:
+				var r_idx2: int = int(_row_map.get(str(note_pitch), -1))
+				if r_idx2 < 0:
+					continue
+				var draw_start: int = s
+				var draw_len: int = len_s
+				if s == _press_step and _drag_active:
+					if _press_mode == "resize":
+						draw_len = clampi(len_s + _drag_delta, 1, MusicStudio.MAX_NOTE_LEN)
+						draw_len = mini(draw_len, steps - draw_start)
+					else:
+						draw_start = clampi(s + _drag_delta, 0, steps - 1)
+				var is_sel2: bool = s == selected_step or (s == _press_step and _drag_active)
+				_draw_note_block(font, gx, gy, cw, rh, draw_start, draw_len, r_idx2, track_color, vel, is_sel2, 1.0, true, instrument)
+		# 本次笔画预览
+		var pv: Array = _build_paint_notes()
+		for pc in pv:
+			var pr_idx: int = int(_row_map.get(str(pc["pitch"]), -1))
+			if pr_idx < 0:
+				continue
+			_draw_note_block(font, gx, gy, cw, rh, int(pc["step"]), int(pc["len"]), pr_idx, track_color.lightened(0.12), 110, false, 0.72, true, instrument, true)
 	# 播放头
 	if play_step >= 0 and play_step < steps:
 		var px0: float = gx + float(play_step) * cw
-		draw_rect(Rect2(px0, gy, cw, grid_h), Color(1, 1, 1, 0.09), true)
-		draw_rect(Rect2(px0, gy - 3.0, cw, 3.0), track_color, true)
+		if px0 + cw > lw and px0 < w:
+			draw_rect(Rect2(px0, gy, cw, grid_h), Color(1, 1, 1, 0.10), true)
 	# 悬停格
-	if _press_step < 0 and not _painting and _hover_row >= 0 and _hover_col >= 0 and _hover_col < steps:
-		draw_rect(Rect2(gx + float(_hover_col) * cw, gy + float(_data_to_vis(_hover_row)) * rh, cw, rh), Color(1, 1, 1, 0.07), true)
-
-	# ---- 当前轨道自己的音符（单声部：不再叠别的轨道幽灵音符）----
-	for s in range(mini(steps, notes.size())):
-		var cell: Array = MusicStudio._note_list(notes[s])
-		if cell.is_empty():
+	if _press_step < 0 and not _painting and not _drum_painting and _hover_row >= 0 and _hover_col >= 0 and _hover_col < steps:
+		var hx0: float = gx + float(_hover_col) * cw
+		if hx0 + cw > lw and hx0 < w:
+			draw_rect(Rect2(hx0, gy + float(_data_to_vis(_hover_row)) * rh, cw, rh), Color(1, 1, 1, 0.07), true)
+	# ---- 标尺（随网格滚动）----
+	for s in range(col0, col1 + 1):
+		if s < 0 or s >= steps:
 			continue
-		var len_s: int = _note_len_at(s)
-		var vel: int = _note_vel_at(s)
-		for note_pitch in cell:
-			var r_idx: int = int(_row_map.get(str(note_pitch), -1))
-			if r_idx < 0:
-				continue
-			var draw_start: int = s
-			var draw_len: int = len_s
-			if s == _press_step and _drag_active:
-				if _press_mode == "resize":
-					draw_len = clampi(_press_len + _drag_delta, 1, MusicStudio.MAX_NOTE_LEN)
-					draw_len = mini(draw_len, steps - draw_start)
-				else:
-					draw_start = clampi(s + _drag_delta, 0, steps - 1)
-			var is_sel2: bool = s == selected_step or (s == _press_step and _drag_active)
-			_draw_note_block(font, gx, gy, cw, rh, draw_start, draw_len, r_idx, track_color, vel, is_sel2, 1.0, true, instrument)
-	# 连续绘制中的预览：按「本次笔画」合并后的长音符显示（和已有音符分开）
-	var pv: Array = _build_paint_notes()
-	for pc in pv:
-		var pr_idx: int = int(_row_map.get(str(pc["pitch"]), -1))
-		if pr_idx < 0:
-			continue
-		_draw_note_block(font, gx, gy, cw, rh, int(pc["step"]), int(pc["len"]), pr_idx, track_color.lightened(0.12), 110, false, 0.72, true, instrument, true)
-	# 外框
-	draw_rect(Rect2(gx, gy, grid_w, grid_h), Color(1, 1, 1, 0.12), false, 1.0)
+		var x1: float = gx + float(s) * cw
+		var is_bar2: bool = s % 16 == 0
+		var is_beat2: bool = s % 4 == 0
+		if is_bar2:
+			draw_string(font, Vector2(x1 + 3.0 * sc, ruh - 6.0 * sc), "小节 %d" % (int(s / 16) + 1), HORIZONTAL_ALIGNMENT_LEFT, cw * 4.0, UIKit.fs(10), Color("#E6EDF3"))
+		elif is_beat2:
+			draw_string(font, Vector2(x1, ruh - 6.0 * sc), str(s), HORIZONTAL_ALIGNMENT_CENTER, cw, UIKit.fs(9), Color(1, 1, 1, 0.62))
+		elif cw >= 24.0 * sc:
+			draw_string(font, Vector2(x1, ruh - 6.0 * sc), str(s), HORIZONTAL_ALIGNMENT_CENTER, cw, UIKit.fs(8), Color(1, 1, 1, 0.25))
+		if is_bar2 and s > 0:
+			draw_line(Vector2(x1, gy), Vector2(x1, gy + grid_h), Color(1, 1, 1, 0.22), 1.5)
+	if play_step >= 0 and play_step < steps:
+		var ppx: float = gx + float(play_step) * cw
+		draw_rect(Rect2(ppx, ruh - 3.0, cw, 3.0), track_color, true)
+	draw_line(Vector2(lw, ruh), Vector2(w, ruh), Color(1, 1, 1, 0.14), 1.0)
+	# ---- 左侧钢琴键盘 / 鼓件列（固定，最后画，盖住滚到左边的网格）----
+	_draw_keyboard(font, gy, rh, nrows, active_row)
+	# 网格外框（右、下）
+	draw_line(Vector2(lw, gy + grid_h), Vector2(w, gy + grid_h), Color(1, 1, 1, 0.14), 1.0)
 
-	# ---------------- 底部力度通道（默认收起，可展开） ----------------
+	# ---------------- 底部力度通道 ----------------
 	if not show_velocity:
 		return
 	var lane_top: float = vty + 5.0 * sc
 	var lane_bot: float = maxf(h - 4.0, lane_top + 8.0)
 	var lane_h: float = maxf(lane_bot - lane_top, 1.0)
 	draw_rect(Rect2(0, vty, w, maxf(h - vty, 0.0)), Color("#090A0E"), true)
-	draw_rect(Rect2(0, vty, gx, maxf(h - vty, 0.0)), Color("#101217"), true)
+	draw_rect(Rect2(0, vty, lw, maxf(h - vty, 0.0)), Color("#101217"), true)
 	draw_line(Vector2(0, vty), Vector2(w, vty), Color(1, 1, 1, 0.16), 1.0)
-	draw_string(font, Vector2(8.0, vty + 21.0 * sc), "力度", HORIZONTAL_ALIGNMENT_LEFT, int(gx - 10.0), UIKit.fs(11), Color(1, 1, 1, 0.55))
+	draw_string(font, Vector2(8.0, vty + 21.0 * sc), "力度", HORIZONTAL_ALIGNMENT_LEFT, int(lw - 10.0), UIKit.fs(11), Color(1, 1, 1, 0.55))
 	if play_step >= 0 and play_step < steps:
-		draw_rect(Rect2(gx + float(play_step) * cw, vty + 1.0, cw, maxf(h - vty - 1.0, 0.0)), Color(1, 1, 1, 0.055), true)
-	for s in range(mini(steps, notes.size())):
+		var vpx: float = gx + float(play_step) * cw
+		if vpx + cw > lw and vpx < w:
+			draw_rect(Rect2(vpx, vty + 1.0, cw, maxf(h - vty - 1.0, 0.0)), Color(1, 1, 1, 0.055), true)
+	for s in range(maxi(col0, 0), mini(col1 + 1, mini(steps, notes.size()))):
 		if MusicStudio._note_list(notes[s]).is_empty():
 			continue
 		var bx0: float = gx + float(s) * cw
@@ -817,4 +1046,8 @@ func _draw() -> void:
 			draw_rect(Rect2(bx, by, bw, bh), Color(1, 1, 1, 0.9), false, 1.0)
 		if _vel_press and s == _vel_step:
 			draw_string(font, Vector2(bx0 - 8.0, maxf(by - 4.0, lane_top + 9.0)), str(vv), HORIZONTAL_ALIGNMENT_CENTER, cw + 16.0, UIKit.fs(10), Color("#F2F6FC"))
-	draw_rect(Rect2(gx, vty, grid_w, maxf(h - vty, 0.0)), Color(1, 1, 1, 0.12), false, 1.0)
+	draw_rect(Rect2(lw, vty, w - lw, maxf(h - vty, 0.0)), Color(1, 1, 1, 0.12), false, 1.0)
+
+
+func band_ok(a: int, b: int) -> bool:
+	return a >= 0 and a == b
