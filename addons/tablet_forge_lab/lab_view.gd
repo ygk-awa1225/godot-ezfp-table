@@ -500,6 +500,7 @@ func _build_tab_edit(body: VBoxContainer) -> void:
 	_idea_notepad.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_idea_notepad.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	_idea_notepad.text_changed.connect(_on_idea_changed)
+	UIKit.hook_virtual_keyboard(_idea_notepad)
 	iv.add_child(_idea_notepad)
 
 	_blank_hint = UIKit.label("", 11, UIKit.FAINT)
@@ -670,6 +671,7 @@ func _build_tab_edit(body: VBoxContainer) -> void:
 	desc_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	desc_edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	desc_edit.text_changed.connect(_on_desc_changed)
+	UIKit.hook_virtual_keyboard(desc_edit)
 	dv.add_child(desc_edit)
 	mcontent.add_child(desc_panel)
 
@@ -720,6 +722,7 @@ func _build_tab_ai(body: VBoxContainer) -> void:
 	_chat_input.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	_chat_input.add_theme_font_size_override("font_size", 13)
 	_chat_input.gui_input.connect(_on_chat_input_gui)
+	UIKit.hook_virtual_keyboard(_chat_input)
 	crow.add_child(_chat_input)
 	_chat_send = UIKit.button("A", "primary", true)
 	_chat_send.custom_minimum_size = Vector2(46, 46)

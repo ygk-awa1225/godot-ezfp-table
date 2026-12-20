@@ -45,6 +45,39 @@ static func set_ui_scale(s: float) -> void:
 	ui_scale = clampf(s, 0.6, 2.4)
 
 
+## 触屏设备（华为 / 鸿蒙 / 安卓平板）上，部分定制系统不会在输入框获得焦点时自动弹出软键盘。
+## 这里在 focus_entered 时显式调用 DisplayServer.virtual_keyboard_show 兜底；桌面端无虚拟键盘能力时自动跳过。
+## 位置取输入框在屏幕上的底部中点，便于输入法贴近光标。
+static func show_virtual_keyboard(control: Control) -> void:
+	if control == null or not is_instance_valid(control):
+		return
+	# has_feature 在桌面端为 false（自动跳过）；在 Android / 鸿蒙 / 触屏设备为 true。
+	# 不用 is_touchscreen_available()/OS.get_name() 判定，避免鸿蒙等定制系统上报值不同而被误跳过。
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		return
+	var g: Rect2 = control.get_global_rect()
+	var text: String = ""
+	if control is LineEdit:
+		text = (control as LineEdit).text
+	elif control is TextEdit:
+		text = (control as TextEdit).get_line(0)
+	DisplayServer.virtual_keyboard_show(text, g)
+
+
+## 给输入框挂上虚拟键盘兜底：获得焦点时弹出软键盘。
+static func hook_virtual_keyboard(control: Control) -> void:
+	if control == null or not is_instance_valid(control):
+		return
+	# 用控件自身的 call_deferred 让布局先完成，再取全局坐标弹键盘。
+	if not control.focus_entered.is_connected(_on_field_focused):
+		control.focus_entered.connect(_on_field_focused.bind(control))
+
+
+static func _on_field_focused(control: Control) -> void:
+	# focus_entered 触发时控件已在树中并完成布局，直接弹出即可。
+	show_virtual_keyboard(control)
+
+
 static func sc(v: float) -> float:
 	return v * ui_scale
 
@@ -394,6 +427,7 @@ static func line_edit(placeholder: String = "", secret: bool = false) -> LineEdi
 	e.add_theme_stylebox_override("normal", style(CARD, 9, BORDER, 1, Vector4(12, 8, 12, 8)))
 	e.add_theme_stylebox_override("focus", style(CARD, 9, Color("#4C5A55"), 1, Vector4(12, 8, 12, 8)))
 	e.add_theme_stylebox_override("read_only", style(CARD, 9, BORDER_SOFT, 1, Vector4(12, 8, 12, 8)))
+	hook_virtual_keyboard(e)
 	return e
 
 
@@ -409,6 +443,7 @@ static func text_edit(placeholder: String = "") -> TextEdit:
 	e.add_theme_stylebox_override("normal", style(CARD, 10, BORDER, 1, Vector4(12, 10, 12, 10)))
 	e.add_theme_stylebox_override("focus", style(CARD, 10, Color("#4C5A55"), 1, Vector4(12, 10, 12, 10)))
 	e.add_theme_stylebox_override("read_only", style(Color("#0C0D0F"), 10, BORDER_SOFT, 1, Vector4(12, 10, 12, 10)))
+	hook_virtual_keyboard(e)
 	return e
 
 

@@ -37,6 +37,7 @@ var model_btn: Button
 var cost_btn: Button
 var mcp_btn: Button
 var guard_btn: Button
+var size_btn: Button
 var mode_btn: Button
 var close_btn: Button
 var tab_btns: Dictionary = {}
@@ -138,6 +139,10 @@ func _build_header() -> void:
 	guard_btn.tooltip_text = "保持屏幕常亮，防止熄屏停跑；点击打开后台设置"
 	guard_btn.pressed.connect(func(): _open_settings("background"))
 	chips.add_child(guard_btn)
+	size_btn = UIKit.button("界面大小 130%", "chip")
+	size_btn.tooltip_text = "字号、按钮与间距一起缩放（平板/手机触屏可调）；点击打开界面大小设置"
+	size_btn.pressed.connect(func(): _open_settings("background"))
+	chips.add_child(size_btn)
 	root_v.add_child(chips)
 
 
@@ -361,6 +366,9 @@ func _refresh_chrome() -> void:
 	guard_btn.text = "亮屏守护 " + ("开" if keep else "关")
 	for cname in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		guard_btn.add_theme_color_override(cname, UIKit.ACCENT if keep else UIKit.MUTED)
+	if size_btn != null:
+		size_btn.text = "界面大小 %d%%" % int(round(app.ui_scale() * 100.0))
+		size_btn.tooltip_text = "当前生效 %d%%；字号、按钮与间距一起缩放（平板/手机触屏可调）。\n点击打开「后台与界面」里的界面大小设置。" % int(round(app.ui_scale() * 100.0))
 	if tab_btns.has("memory"):
 		tab_btns["memory"].text = "记忆 %d" % app.memory.count()
 

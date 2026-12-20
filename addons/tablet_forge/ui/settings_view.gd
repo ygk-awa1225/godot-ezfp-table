@@ -15,12 +15,12 @@ signal config_changed
 
 const SECTIONS := [
 	["models", "模型与计费"],
+	["background", "界面/大小"],
 	["security", "权限与高危"],
 	["plugins", "AI 功能开关"],
 	["vcmds", "虚拟命令"],
 	["mcp", "MCP"],
 	["import", "资源导入"],
-	["background", "后台与界面"],
 	["about", "关于"]
 ]
 
@@ -95,13 +95,20 @@ func build(p_app) -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 10)
-	var nav := UIKit.flow(6, 6)
+	# 标签栏：单行横向可滚动，避免标签增多时在平板上换行把后面的标签（如界面/大小）挤到看不见。
+	var nav_scroll := ScrollContainer.new()
+	nav_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	nav_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	nav_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nav_scroll.custom_minimum_size.y = 44
+	var nav := UIKit.hbox(6)
 	for item in SECTIONS:
 		var b := UIKit.button(str(item[1]), "tab")
 		b.pressed.connect(_set_section.bind(str(item[0])))
 		nav.add_child(b)
 		section_btns[item[0]] = b
-	add_child(nav)
+	nav_scroll.add_child(nav)
+	add_child(nav_scroll)
 	scroll = ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
