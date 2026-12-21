@@ -21,24 +21,9 @@
 
 四个插件共享同一份配置 / 沙箱 / 会话 / 工程文件，AI 预览可直接写回项目。
 
-## 截图
+## 图标资源
 
-> 截图以在线链接展示，交付 zip 不含截图，下载体积更小。
-
-<div align="center">
-<img src="https://raw.githubusercontent.com/ygk-awa1225/godot-ezfp-table/main/screenshots/00-chat-welcome.png" width="45%" alt="AI 助手">
-<img src="https://raw.githubusercontent.com/ygk-awa1225/godot-ezfp-table/main/screenshots/14-board-pixel.png" width="45%" alt="像素画板">
-<img src="https://raw.githubusercontent.com/ygk-awa1225/godot-ezfp-table/main/screenshots/16-music-main.png" width="45%" alt="配乐编排">
-<img src="https://raw.githubusercontent.com/ygk-awa1225/godot-ezfp-table/main/screenshots/19-settings-vcmds.png" width="45%" alt="虚拟命令设置">
-</div>
-
-内置白色图标图集（8×8 / 64 枚线条图标，透明底）：
-
-<div align="center">
-<img src="https://raw.githubusercontent.com/ygk-awa1225/godot-ezfp-table/main/screenshots/atlas-icons-white-preview.png" width="70%" alt="白色图标图集">
-</div>
-
-更多截图（开发页 / 权限 / MCP / 全屏等）见 [`screenshots/`](https://github.com/ygk-awa1225/godot-ezfp-table/tree/main/screenshots)。
+内置白色线条图标图集（8×8 / 64 枚，透明底，约 2KB），位于 `addons/tablet_forge/icons/`，含 `atlas_icons_white.png`、`atlas_icons.json`（名称/分类/格坐标）与 `icon_atlas.gd` 读取器，UI 可按名称或分类取 `AtlasTexture` 切片。
 
 ## 安装
 
@@ -57,11 +42,10 @@ addons/
 ├── tablet_forge_lab/    # 开发页（空白画布 + 弹出工具栏 + 想法记事本）
 ├── tablet_forge_art/    # 像素画板
 ├── tablet_forge_music/  # 配乐（编排 / 卷帘 / 波形 / 音色）
-screenshots/             # 界面截图（仅在 GitHub 仓库，不进交付 zip）
 design/                  # 设计稿网页
 ```
 
-> 交付 zip 不含 screenshots（体积最小）；上方截图通过 GitHub 在线链接展示。
+> 交付 zip 与仓库均不含截图，保持最小体积；README 不放图片。
 
 ## 协议
 
