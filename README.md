@@ -1,6 +1,7 @@
 # 像素工坊 Pixel Forge
 
 [![Godot 4.7.x](https://img.shields.io/badge/Godot-4.7.x-478cbf?logo=godotengine)](https://godotengine.org/)
+[![AI 生成](https://img.shields.io/badge/AI-生成-blueviolet?logo=sparkles)](https://github.com/ygk-awa1225/godot-ezfp-table)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-平板%20%2F%20桌面-orange)](#安装)
 
@@ -22,14 +23,22 @@
 
 ## 截图
 
+> 截图以在线链接展示，交付 zip 不含截图，下载体积更小。
+
 <div align="center">
-<img src="screenshots/00-chat-welcome.png" width="45%" alt="AI 助手">
-<img src="screenshots/14-board-pixel.png" width="45%" alt="像素画板">
-<img src="screenshots/16-music-main.png" width="45%" alt="配乐编排">
-<img src="screenshots/19-settings-vcmds.png" width="45%" alt="虚拟命令设置">
+<img src="https://raw.githubusercontent.com/ygk-awa1225/godot-ezfp-table/main/screenshots/00-chat-welcome.png" width="45%" alt="AI 助手">
+<img src="https://raw.githubusercontent.com/ygk-awa1225/godot-ezfp-table/main/screenshots/14-board-pixel.png" width="45%" alt="像素画板">
+<img src="https://raw.githubusercontent.com/ygk-awa1225/godot-ezfp-table/main/screenshots/16-music-main.png" width="45%" alt="配乐编排">
+<img src="https://raw.githubusercontent.com/ygk-awa1225/godot-ezfp-table/main/screenshots/19-settings-vcmds.png" width="45%" alt="虚拟命令设置">
 </div>
 
-更多截图（开发页 / 权限 / MCP / 全屏等）见 [`screenshots/`](screenshots/)。
+内置白色图标图集（8×8 / 64 枚线条图标，透明底）：
+
+<div align="center">
+<img src="https://raw.githubusercontent.com/ygk-awa1225/godot-ezfp-table/main/screenshots/atlas-icons-white-preview.png" width="70%" alt="白色图标图集">
+</div>
+
+更多截图（开发页 / 权限 / MCP / 全屏等）见 [`screenshots/`](https://github.com/ygk-awa1225/godot-ezfp-table/tree/main/screenshots)。
 
 ## 安装
 
@@ -48,9 +57,11 @@ addons/
 ├── tablet_forge_lab/    # 开发页（空白画布 + 弹出工具栏 + 想法记事本）
 ├── tablet_forge_art/    # 像素画板
 ├── tablet_forge_music/  # 配乐（编排 / 卷帘 / 波形 / 音色）
-screenshots/             # 界面截图
+screenshots/             # 界面截图（仅在 GitHub 仓库，不进交付 zip）
 design/                  # 设计稿网页
 ```
+
+> 交付 zip 不含 screenshots（体积最小）；上方截图通过 GitHub 在线链接展示。
 
 ## 协议
 
