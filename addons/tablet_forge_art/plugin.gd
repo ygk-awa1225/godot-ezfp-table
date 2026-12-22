@@ -8,9 +8,9 @@ extends EditorPlugin
 ## 顶栏「画板」主屏幕：完整像素画工作台 + 整图编辑器，支持全屏（盖住编辑器两侧面板）。
 ## 不含图标，只在顶栏显示文字；不复制任何第三方代码，全部为本项目独立实现。
 
-const AppScript = preload("res://addons/tablet_forge/core/app.gd")
-const BoardView = preload("res://addons/tablet_forge/ui/board_view.gd")
-const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
+const AppScript = preload("res://addons/tablet_forge_core/core/app.gd")
+const BoardView = preload("res://addons/tablet_forge_art/ui/board_view.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 
 var app
 var root: PanelContainer

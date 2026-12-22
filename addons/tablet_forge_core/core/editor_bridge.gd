@@ -7,7 +7,7 @@ extends Node
 ## 编辑器与核心层之间的薄桥：承载异步请求节点，并把文件系统/场景/设置刷新回调接到 App。
 ## 由主插件与顶栏工具插件共用（挂在 EditorInterface.get_base_control() 下，名称为 TabletForgeHost）。
 
-const Util = preload("res://addons/tablet_forge/core/util.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 
 
 static func obtain(base: Control) -> Node:

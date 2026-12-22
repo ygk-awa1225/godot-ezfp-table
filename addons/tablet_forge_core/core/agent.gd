@@ -6,8 +6,8 @@
 extends RefCounted
 ## 主对话循环：主模型 ↔ 工具 ↔ 权限网关 ↔ 省钱代理 ↔ 快速画板，全部围绕同一个项目上下文。
 
-const Util = preload("res://addons/tablet_forge/core/util.gd")
-const ConfigStore = preload("res://addons/tablet_forge/core/config.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
+const ConfigStore = preload("res://addons/tablet_forge_core/core/config.gd")
 
 signal state_changed(running: bool)
 signal message_added(message: Dictionary)
@@ -158,7 +158,7 @@ func _build_system_prompt() -> String:
 	p += "## 环境\n- Godot 版本：%s\n- 项目：%s（项目根为 res://）\n- 平台：%s\n- 已开启能力：%s\n- 权限策略：%s\n\n" % [str(Engine.get_version_info().get("string", "")), str(ProjectSettings.get_setting("application/config/name", "未命名项目")), OS.get_name(), "、".join(_enabled_plugin_names()), _policy_text()]
 	p += "## 硬性规则\n"
 	p += "1. 只能通过工具读写项目文件和外部资源。项目外路径必须由用户逐次审批或授权；被拒绝后立即停止该路径操作并改方案，绝不重复请求或绕过。\n"
-	p += "2. 以下位置受保护，不要尝试读写：.tablet_forge/、.godot/，以及插件自身目录 addons/tablet_forge 的写入；project.godot 只能通过 project_setting_set 修改。\n"
+	p += "2. 以下位置受保护，不要尝试读写：.tablet_forge/、.godot/，以及插件自身目录 addons/tablet_forge* 的写入；project.godot 只能通过 project_setting_set 修改。\n"
 	p += "3. 修改场景只能用 read_scene 先读，再用 edit_scene/create_scene；不要直接写 .tscn。改项目设置用 project_setting_set。\n"
 	p += "4. 写文件前先读；保持改动小而聚焦。每轮开始会自动生成项目快照，用户可在「沙箱」页回滚。\n"
 	p += "5. 不要声称执行过未执行的操作或测试；工具报错或被拒绝时如实说明。\n"

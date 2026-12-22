@@ -7,7 +7,7 @@ extends Control
 ## 开发 · 参考图画布：等比显示参考图（草图/截图/笔记照片），并在图上画带编号的标注点。
 ## 支持点选已有标注点、在「加标注点」模式下点图添加标注；AI 返回的归一化坐标 (0..1) 也画在这里。
 
-const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 
 signal marker_selected(idx: int)
 signal canvas_clicked(nx: float, ny: float)

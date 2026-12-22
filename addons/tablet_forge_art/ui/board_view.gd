@@ -11,10 +11,10 @@ extends VBoxContainer
 ## 整图编辑：打开任意图片作底图，用画笔/橡皮/形状继续改，保存合成结果。
 ## AI 只通过工具在对话区给出可编辑预览；人类在这里完整创作，两者共用同一份项目文件。
 
-const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
-const Util = preload("res://addons/tablet_forge/core/util.gd")
-const PixelCanvas = preload("res://addons/tablet_forge/ui/pixel_canvas.gd")
-const Whiteboard = preload("res://addons/tablet_forge/ui/whiteboard.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
+const PixelCanvas = preload("res://addons/tablet_forge_art/ui/pixel_canvas.gd")
+const Whiteboard = preload("res://addons/tablet_forge_art/ui/whiteboard.gd")
 
 signal notify(text: String)
 signal fullscreen_requested(on: bool)

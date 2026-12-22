@@ -8,9 +8,9 @@ extends EditorPlugin
 ## 顶栏「配乐」主屏幕：平板布局的配乐工作台，支持全屏（盖住编辑器两侧面板）。
 ## 与 AI 面板共用同一个 App 和同一份配乐工程。
 
-const AppScript = preload("res://addons/tablet_forge/core/app.gd")
-const MusicView = preload("res://addons/tablet_forge/ui/music_view.gd")
-const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
+const AppScript = preload("res://addons/tablet_forge_core/core/app.gd")
+const MusicView = preload("res://addons/tablet_forge_music/ui/music_view.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 
 var app
 var root: PanelContainer

@@ -6,7 +6,7 @@
 extends RefCounted
 ## OpenAI 兼容的模型调用与计费。主模型与本地省钱代理共用这套接口。
 
-const Util = preload("res://addons/tablet_forge/core/util.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 
 var config_store
 var host: Node

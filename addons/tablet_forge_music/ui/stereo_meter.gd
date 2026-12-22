@@ -6,7 +6,7 @@
 extends Control
 ## 立体声电平表（自绘）：显示播放时的左 / 右声道峰值，带衰减回落。
 
-const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 const BG := Color("#0A0B0F")
 const BORDER := Color(1, 1, 1, 0.14)
 const LOW := Color("#6FD6A8")

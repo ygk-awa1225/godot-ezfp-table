@@ -8,9 +8,9 @@ extends Control
 ## AI 可通过 initial_image 给出当前画面，用户直接在画面上改；提交后返回文字与合成截图。
 ## 完整创作在顶栏「画板」主屏幕，不在这里。
 
-const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
-const Util = preload("res://addons/tablet_forge/core/util.gd")
-const PixelCanvas = preload("res://addons/tablet_forge/ui/pixel_canvas.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
+const PixelCanvas = preload("res://addons/tablet_forge_art/ui/pixel_canvas.gd")
 
 signal closed
 

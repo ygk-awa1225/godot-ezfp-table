@@ -6,8 +6,8 @@
 extends VBoxContainer
 ## 沙箱页：手动/自动快照、一键恢复（先自动备份当前状态）、权限审计记录。
 
-const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
-const Util = preload("res://addons/tablet_forge/core/util.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 
 signal notify(text: String)
 

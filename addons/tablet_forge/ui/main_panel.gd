@@ -8,8 +8,8 @@ extends Control
 ## 项目规格 / 参考图标注 / 开发流程 / 七宗罪守则 在顶栏「开发」独立主屏幕（tablet_forge_lab）。
 ## 完整像素画板与配乐是 Godot 顶栏的独立主屏幕（由配套插件提供）。
 
-const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
-const Util = preload("res://addons/tablet_forge/core/util.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 const ChatView = preload("res://addons/tablet_forge/ui/chat_view.gd")
 const DesignView = preload("res://addons/tablet_forge/ui/design_view.gd")
 const MemoryView = preload("res://addons/tablet_forge/ui/memory_view.gd")

@@ -10,7 +10,7 @@ extends RefCounted
 ## - AI 通过 vcmd_list 查看、vcmd_run 调用；调用前由权限网关按命令声明的权限逐项审批。
 ## - 数据单独存 `user://.../vcmds.json`（不随项目提交，AI 无法直接读写项目外/内部数据）。
 
-const Util = preload("res://addons/tablet_forge/core/util.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 
 signal changed
 

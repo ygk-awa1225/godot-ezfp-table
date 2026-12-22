@@ -10,7 +10,7 @@ extends Control
 ##   create —— 点空白创建一个框；点框输入文字（由上层弹输入框）。
 ## 节点坐标 x / y 用 0..100 的百分比，换屏幕 / 换缩放都不跑偏。
 
-const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 
 signal node_clicked(id: String)
 signal node_linked(a: String, b: String)

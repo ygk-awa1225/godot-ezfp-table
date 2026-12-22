@@ -26,8 +26,8 @@ signal drum_edits(edits: Array)
 ## 横向视图位置变了（子类/外层同步滚动条与波形）
 signal view_changed(px: float)
 
-const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
-const MusicStudio = preload("res://addons/tablet_forge/core/music_studio.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
+const MusicStudio = preload("res://addons/tablet_forge_core/core/music_studio.gd")
 
 const LABEL_W := 58.0
 const RULER_H := 22.0

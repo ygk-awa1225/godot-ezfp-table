@@ -7,7 +7,7 @@ extends RefCounted
 ## 内置工具注册表：文件 / 场景 / 项目设置 / 下载 / 图像 / 音乐 / 记忆 / 快速画板 / 省钱代理 / MCP。
 ## 所有工具共用 App 的一份上下文与权限网关；helper（省钱代理）只允许三个只读项目内工具。
 
-const Util = preload("res://addons/tablet_forge/core/util.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 
 const IGNORED_DIRS := [".godot", ".tablet_forge", ".git", ".svn", ".hg"]
 const MUTATING := ["write_file", "delete_path", "move_path", "make_dir", "fetch_url", "edit_scene", "create_scene", "project_setting_set", "run_command", "image_edit", "music_export_wav", "music_export_midi", "music_import_midi"]

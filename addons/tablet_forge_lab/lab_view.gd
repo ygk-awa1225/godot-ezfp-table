@@ -12,8 +12,8 @@ extends VBoxContainer
 ##   参考图 / 标注 / 项目规格收在「更多」抽屉；AI 对话、统计保留为独立栏。
 ## 数据仍保存在项目 .tablet_forge/lab.json（annotations / steps / rules_done / nodes / edges / stats / ai_msgs / desc）。
 
-const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
-const Util = preload("res://addons/tablet_forge/core/util.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 const LabCanvas = preload("res://addons/tablet_forge_lab/lab_canvas.gd")
 const LabFlow = preload("res://addons/tablet_forge_lab/lab_flow.gd")
 

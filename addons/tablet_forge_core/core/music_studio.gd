@@ -9,7 +9,7 @@ extends RefCounted
 ## 多 Pattern 音型库 + Playlist 段落编排（歌曲模式），可渲染整曲。离线渲染为 44.1kHz 16-bit 立体声 WAV（循环无缝、效果尾音回卷、smpl 循环块），
 ## 可导出 / 导入标准 MIDI（SMF format 1）。不依赖任何音频素材或第三方代码。
 
-const Util = preload("res://addons/tablet_forge/core/util.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 
 signal changed
 

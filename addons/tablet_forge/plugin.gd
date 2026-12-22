@@ -9,9 +9,9 @@ extends EditorPlugin
 ## 完整画板 / 配乐由顶栏主屏幕插件提供（addons/tablet_forge_art、addons/tablet_forge_music），共用同一个 App。
 ## 本插件自身不占主屏幕标签。
 
-const AppScript = preload("res://addons/tablet_forge/core/app.gd")
+const AppScript = preload("res://addons/tablet_forge_core/core/app.gd")
 const MainPanel = preload("res://addons/tablet_forge/ui/main_panel.gd")
-const Util = preload("res://addons/tablet_forge/core/util.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 
 const DOCK_TITLE := "AI 助手"
 const MENU_DOCK := "打开 AI 助手（右侧停靠）"

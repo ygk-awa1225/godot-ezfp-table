@@ -10,14 +10,14 @@ extends VBoxContainer
 ## 点击加音符、拖动移位、拖右缘改时值、右键删除、播放头跟随、力度/时值/移调、小节复制粘贴清空、鼓点填充；
 ## 撤销/重做、空格播放、Ctrl+Z/Y、试听单音、导出 44.1k 立体声 WAV 与标准 MIDI。与 AI 共用同一份 pattern。
 
-const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
-const Util = preload("res://addons/tablet_forge/core/util.gd")
-const MusicStudio = preload("res://addons/tablet_forge/core/music_studio.gd")
-const PianoRoll = preload("res://addons/tablet_forge/ui/piano_roll.gd")
-const StereoMeter = preload("res://addons/tablet_forge/ui/stereo_meter.gd")
-const WaveformView = preload("res://addons/tablet_forge/ui/waveform_view.gd")
-const WavePreview = preload("res://addons/tablet_forge/ui/wave_preview.gd")
-const ArrangeView = preload("res://addons/tablet_forge/ui/arrange_view.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
+const MusicStudio = preload("res://addons/tablet_forge_core/core/music_studio.gd")
+const PianoRoll = preload("res://addons/tablet_forge_music/ui/piano_roll.gd")
+const StereoMeter = preload("res://addons/tablet_forge_music/ui/stereo_meter.gd")
+const WaveformView = preload("res://addons/tablet_forge_music/ui/waveform_view.gd")
+const WavePreview = preload("res://addons/tablet_forge_music/ui/wave_preview.gd")
+const ArrangeView = preload("res://addons/tablet_forge_music/ui/arrange_view.gd")
 
 signal notify(text: String)
 signal fullscreen_requested(on: bool)

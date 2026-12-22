@@ -8,8 +8,8 @@ extends Control
 ## 方波 / 脉冲波按当前占空比（波比）实时改变；鼓组画噪声包络。
 ## 用于「音色」栏目里选择音色 / 调占空比时的直观反馈。
 
-const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
-const MusicStudio = preload("res://addons/tablet_forge/core/music_studio.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
+const MusicStudio = preload("res://addons/tablet_forge_core/core/music_studio.gd")
 
 var inst: String = "square"
 var duty_pct: float = 0.0

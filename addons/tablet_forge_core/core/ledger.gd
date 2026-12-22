@@ -6,7 +6,7 @@
 extends RefCounted
 ## 费用账本：累计主模型与省钱代理的 token 用量和花费，落盘到项目数据目录。
 
-const Util = preload("res://addons/tablet_forge/core/util.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 
 signal changed
 

@@ -6,11 +6,11 @@
 extends VBoxContainer
 ## 对话页：消息流、会话切换、权限审批条、AI 调用的精简成果预览卡。
 
-const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
-const Util = preload("res://addons/tablet_forge/core/util.gd")
-const PianoRoll = preload("res://addons/tablet_forge/ui/piano_roll.gd")
-const MusicStudio = preload("res://addons/tablet_forge/core/music_studio.gd")
-const PixelCanvas = preload("res://addons/tablet_forge/ui/pixel_canvas.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
+const PianoRoll = preload("res://addons/tablet_forge_music/ui/piano_roll.gd")
+const MusicStudio = preload("res://addons/tablet_forge_core/core/music_studio.gd")
+const PixelCanvas = preload("res://addons/tablet_forge_art/ui/pixel_canvas.gd")
 
 signal notify(text: String)
 signal open_full_tool(kind: String, payload: Dictionary)

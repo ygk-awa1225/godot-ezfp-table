@@ -6,9 +6,9 @@
 extends VBoxContainer
 ## 设置页：模型与计费、权限与高危、AI 功能开关、MCP、资源导入、后台与界面。
 
-const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
-const Util = preload("res://addons/tablet_forge/core/util.gd")
-const ConfigStore = preload("res://addons/tablet_forge/core/config.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
+const ConfigStore = preload("res://addons/tablet_forge_core/core/config.gd")
 
 signal notify(text: String)
 signal config_changed
@@ -457,7 +457,7 @@ func _build_security() -> void:
 	var save_btn := UIKit.button("保存权限设置", "primary")
 	save_btn.pressed.connect(_save_security)
 	content.add_child(save_btn)
-	content.add_child(UIKit.label("受保护位置（AI 工具永远不能直接读写）：res://.tablet_forge、res://.godot、user://tablet_ai_forge；res://addons/tablet_forge 禁止写入；project.godot 只能通过 project_setting_set 修改。终端命令是唯一能绕过这些限制的例外，因此默认关闭且每次必问。", 11, UIKit.FAINT, true))
+	content.add_child(UIKit.label("受保护位置（AI 工具永远不能直接读写）：res://.tablet_forge、res://.godot、user://tablet_ai_forge；res://addons/tablet_forge* 禁止写入；project.godot 只能通过 project_setting_set 修改。终端命令是唯一能绕过这些限制的例外，因此默认关闭且每次必问。", 11, UIKit.FAINT, true))
 
 
 func _save_security() -> void:
@@ -958,7 +958,7 @@ func _build_about() -> void:
 
 	content.add_child(UIKit.hline())
 	content.add_child(UIKit.label("顶栏工具", 13, UIKit.TEXT))
-	content.add_child(UIKit.label("「开发」「画板」「配乐」是同一套件里的三个独立主屏幕插件（addons/tablet_forge_lab、addons/tablet_forge_art、addons/tablet_forge_music），与 AI 助手共用配置、沙箱与工程文件。「开发」页负责参考图标注、AI 标注、开发流程与七宗罪范围守门。如顶栏没有这三个选项，请在 项目 → 项目设置 → 插件 中启用「像素开发」「像素画板」「像素配乐」。", 12, UIKit.MUTED, true))
+	content.add_child(UIKit.label("整套插件已拆成五个独立插件：共享内核 addons/tablet_forge_core（core/ 运行时 + ui_kit + 图标）与四个功能插件：AI 助手 tablet_forge、开发 tablet_forge_lab、画板 tablet_forge_art、配乐 tablet_forge_music，全部共用同一个 App、配置与沙箱。「开发」页负责参考图标注、AI 标注、开发流程与七宗罪范围守门。请先在 项目 → 项目设置 → 插件 中启用「像素工坊核心」，再启用「像素工坊 Pixel Forge」「像素开发」「像素画板」「像素配乐」。", 12, UIKit.MUTED, true))
 
 	content.add_child(UIKit.hline())
 	content.add_child(UIKit.label("数据位置", 13, UIKit.TEXT))

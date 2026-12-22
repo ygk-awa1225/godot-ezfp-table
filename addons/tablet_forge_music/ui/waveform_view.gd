@@ -11,7 +11,7 @@ extends Control
 ## - 未调用 set_window 时退化为画完整 0..total_steps。
 ## - 8bit 模式用琥珀色显示，标准模式用薄荷色；播放时已播放段提亮并走播放头。
 
-const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 
 var peaks: PackedFloat32Array = PackedFloat32Array()
 var peaks_l: PackedFloat32Array = PackedFloat32Array()

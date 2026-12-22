@@ -7,7 +7,7 @@ extends RefCounted
 ## 权限网关：路径边界、高危操作分级、项目外路径授权与审计。
 ## 默认全部拒绝或询问；不存在“静默放行项目外访问”的配置项。
 
-const Util = preload("res://addons/tablet_forge/core/util.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 
 signal approval_changed
 signal audit_changed
@@ -36,7 +36,7 @@ var config_store
 var project_root: String = ""
 var project_cfg_dir: String = ""
 var project_godot_dir: String = ""
-var addon_dir: String = ""
+var addon_dirs: Array = []
 var app_data_dir: String = ""
 var secrets_path: String = ""
 var audit_path: String = ""
@@ -52,7 +52,8 @@ func _init(p_config_store, p_app_data_dir: String) -> void:
 	project_root = Util.norm_for_compare(config_store.project_root)
 	project_cfg_dir = project_root.path_join(".tablet_forge")
 	project_godot_dir = project_root.path_join(".godot")
-	addon_dir = project_root.path_join("addons").path_join("tablet_forge")
+	for _d in ["tablet_forge", "tablet_forge_core", "tablet_forge_lab", "tablet_forge_art", "tablet_forge_music"]:
+		addon_dirs.append(project_root.path_join("addons").path_join(_d))
 	app_data_dir = Util.canonical_path(p_app_data_dir)
 	secrets_path = Util.canonical_path(config_store.secrets_path)
 	audit_path = app_data_dir.path_join("audit.jsonl")
@@ -69,8 +70,10 @@ func _internal_deny_reason(abs_path: String, access: String) -> String:
 		return "res://.tablet_forge 是权限与插件配置目录，AI 不能直接读写"
 	if Util.is_inside(abs_path, project_godot_dir):
 		return "res://.godot 是 Godot 缓存目录，AI 不能直接读写"
-	if access == "write" and Util.is_inside(abs_path, addon_dir):
-		return "res://addons/tablet_forge 是插件自身代码，禁止 AI 修改（防止绕过权限）"
+	if access == "write":
+		for _ad in addon_dirs:
+			if Util.is_inside(abs_path, _ad):
+				return "res://addons/tablet_forge* 是插件自身代码，禁止 AI 修改（防止绕过权限）"
 	return ""
 
 

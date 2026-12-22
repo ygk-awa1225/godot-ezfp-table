@@ -6,7 +6,7 @@
 extends RefCounted
 ## 会话历史：每个项目独立保存，切换/新建会话不丢历史；进程重启后自动恢复上次会话。
 
-const Util = preload("res://addons/tablet_forge/core/util.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 
 signal changed
 

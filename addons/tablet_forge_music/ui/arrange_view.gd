@@ -17,8 +17,8 @@ signal pattern_open_requested(pat: int)
 signal notice(text: String)
 signal view_changed(px: float)
 
-const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
-const MusicStudio = preload("res://addons/tablet_forge/core/music_studio.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
+const MusicStudio = preload("res://addons/tablet_forge_core/core/music_studio.gd")
 
 const BAR_STEPS := 16
 const LABEL_W := 58.0

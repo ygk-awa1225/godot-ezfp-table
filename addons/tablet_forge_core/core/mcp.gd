@@ -7,7 +7,7 @@ extends RefCounted
 ## MCP 客户端（Streamable HTTP）：initialize → notifications/initialized → tools/list → tools/call。
 ## 兼容直接返回 JSON 或 SSE（text/event-stream）两种响应体。stdio 服务器请先用 HTTP 桥接。
 
-const Util = preload("res://addons/tablet_forge/core/util.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 
 signal changed
 

@@ -6,7 +6,7 @@
 extends RefCounted
 ## 固定记忆：手动固定或 AI 通过 remember 工具写入；forget 删除后立即从系统提示中消失。
 
-const Util = preload("res://addons/tablet_forge/core/util.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 
 signal changed
 

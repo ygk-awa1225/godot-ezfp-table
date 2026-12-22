@@ -8,7 +8,7 @@ extends VBoxContainer
 ## 项目规格 / 参考图标注 / 开发流程 / 七宗罪守则已搬到顶栏「开发」独立主屏幕，
 ## 这里不再堆满输入框，只留一条入口和一列真正会被注入系统提示的文字提醒。
 
-const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 
 signal notify(text: String)
 

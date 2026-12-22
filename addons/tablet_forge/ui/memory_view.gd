@@ -6,8 +6,8 @@
 extends VBoxContainer
 ## 记忆页：固定内容每轮进入系统提示；删除后立即从上下文与磁盘移除。
 
-const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
-const Util = preload("res://addons/tablet_forge/core/util.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 
 signal notify(text: String)
 

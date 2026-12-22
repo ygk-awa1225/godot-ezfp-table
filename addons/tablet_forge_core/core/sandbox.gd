@@ -7,7 +7,7 @@ extends RefCounted
 ## 沙箱快照与恢复。快照保存在 user:// 下，不污染项目目录，也不进版本控制。
 ## 恢复前会自动为当前状态再做一份“恢复前自动备份”。
 
-const Util = preload("res://addons/tablet_forge/core/util.gd")
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 
 signal changed
 

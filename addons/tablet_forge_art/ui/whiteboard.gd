@@ -7,7 +7,7 @@ extends Control
 ## 完整画板引擎：可作提醒手写板、简易图像编辑器（背景图 + 多工具 + 撤销）和快速画板。
 ## 笔画以 0..1 归一化坐标保存，窗口尺寸变化不丢位置；可离线导出合成图片。
 
-const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 
 signal strokes_changed
 signal stroke_ended

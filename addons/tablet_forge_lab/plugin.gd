@@ -8,9 +8,9 @@ extends EditorPlugin
 ## 顶栏「开发」主屏幕：开发页（参考图 / 拍照选图 → AI 标注 → 开发流程 → 七宗罪守则）。
 ## 支持全屏（盖住编辑器两侧面板），与 AI 助手 / 画板 / 配乐共用同一个 App。
 
-const AppScript = preload("res://addons/tablet_forge/core/app.gd")
+const AppScript = preload("res://addons/tablet_forge_core/core/app.gd")
 const LabView = preload("res://addons/tablet_forge_lab/lab_view.gd")
-const UIKit = preload("res://addons/tablet_forge/ui/ui_kit.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 
 var app
 var root: PanelContainer

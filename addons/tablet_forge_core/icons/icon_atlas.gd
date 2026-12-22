@@ -7,8 +7,8 @@ extends RefCounted
 ## 白色图标图集读取器：解析 atlas_icons.json，按名称/分类提供 AtlasTexture 切片。
 ## 图集为 8x8 网格、每格 16x16，共 64 枚白色线条图标（透明底）。
 
-const ATLAS_PATH := "res://addons/tablet_forge/icons/atlas_icons_white.png"
-const META_PATH := "res://addons/tablet_forge/icons/atlas_icons.json"
+const ATLAS_PATH := "res://addons/tablet_forge_core/icons/atlas_icons_white.png"
+const META_PATH := "res://addons/tablet_forge_core/icons/atlas_icons.json"
 
 var _texture: Texture2D
 var _sprites: Dictionary = {}      # name -> {cat, x, y, w, h}
