@@ -19,7 +19,7 @@ const SECTIONS := [
 	["models", "模型与计费"],
 	["prompt", "默认注入"],
 	["limits", "预算/上下文"],
-	["background", "界面/总控"],
+	["background", "界面/后台"],
 	["security", "权限与高危"],
 	["plugins", "AI 功能开关"],
 	["vcmds", "虚拟命令"],
@@ -943,16 +943,155 @@ func _on_local_file_selected(path: String) -> void:
 # 后台与界面
 # ===========================================================================
 
+func _ensure_fpmakers_cfg() -> Dictionary:
+	var cfg: Dictionary = app.config_store.config
+	if typeof(cfg.get("fpmakers", null)) != TYPE_DICTIONARY:
+		cfg["fpmakers"] = {}
+	return cfg["fpmakers"]
+
+
+var _font_dialog: FileDialog
+
+
+func _open_font_file_dialog(on_pick: Callable) -> void:
+	if _font_dialog != null and is_instance_valid(_font_dialog):
+		_font_dialog.queue_free()
+	_font_dialog = FileDialog.new()
+	_font_dialog.title = "选择字体文件（ttf / otf / ttc / woff）"
+	_font_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	_font_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	_font_dialog.use_native_dialog = false
+	_font_dialog.filters = PackedStringArray(["*.ttf, *.otf, *.ttc, *.woff, *.woff2 ; 字体文件"])
+	_font_dialog.file_selected.connect(on_pick)
+	add_child(_font_dialog)
+	var cur_file: String = str(app.config_store.config.get("ui", {}).get("font_file", ""))
+	var abs_f: String = UIKit.font_file_abs(cur_file)
+	if abs_f != "":
+		_font_dialog.current_dir = abs_f.get_base_dir()
+	_font_dialog.popup_centered_ratio(0.6)
+
+
 func _build_background() -> void:
-	_section_intro("界面与总控", "界面大小、字体包、屏幕常亮、后台保存、启动主页与模块开关已统一到 FPMakers 总控插件，所有独立模块共用同一份项目配置。")
-	var open_btn := UIKit.button("打开 FPMakers 总控（模块开关 / 统一设置）", "primary", true)
+	_section_intro("界面与后台", "界面大小、字体包、后台与启动项是全模块共用的统一设置，直接在这里配置；模块开关在顶栏「总控」页。")
+	var cfg_ui: Dictionary = app.config_store.config.get("ui", {}) if typeof(app.config_store.config.get("ui", {})) == TYPE_DICTIONARY else {}
+	var cfg_bg: Dictionary = app.config_store.config.get("background", {}) if typeof(app.config_store.config.get("background", {})) == TYPE_DICTIONARY else {}
+	var cfg_fpm: Dictionary = app.config_store.config.get("fpmakers", {}) if typeof(app.config_store.config.get("fpmakers", {})) == TYPE_DICTIONARY else {}
+
+	# 界面大小
+	var scale_row := UIKit.flow(10, 6)
+	scale_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sc_lbl := UIKit.label("界面大小", 13, UIKit.TEXT2)
+	sc_lbl.custom_minimum_size = Vector2(84, 0)
+	sc_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	scale_row.add_child(sc_lbl)
+	var scale_vals := [0.0, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.7, 2.0]
+	var scale_names := ["自动（触屏 130% / 桌面 100%）", "80%", "90%", "100%", "110%", "120%", "130%", "140%", "150%", "170%", "200%"]
+	var scale_opt := UIKit.option_button()
+	scale_opt.custom_minimum_size = Vector2(220, 40)
+	for i in range(scale_vals.size()):
+		scale_opt.add_item(scale_names[i])
+		scale_opt.set_item_metadata(i, scale_vals[i])
+	var cur_scale: float = float(cfg_ui.get("scale", 0.0))
+	for i in range(scale_vals.size()):
+		if absf(float(scale_vals[i]) - cur_scale) < 0.01:
+			scale_opt.select(i)
+			break
+	scale_opt.item_selected.connect(func(idx: int):
+		var v: float = float(scale_opt.get_item_metadata(idx))
+		app.set_ui_scale(v)
+		notify.emit("界面大小已保存，全部模块立即应用")
+	)
+	scale_row.add_child(scale_opt)
+	content.add_child(scale_row)
+
+	# 字体包
+	var font_row := UIKit.flow(10, 6)
+	font_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var f_lbl := UIKit.label("字体包", 13, UIKit.TEXT2)
+	f_lbl.custom_minimum_size = Vector2(84, 0)
+	f_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	font_row.add_child(f_lbl)
+	var font_opt := UIKit.option_button()
+	font_opt.custom_minimum_size = Vector2(220, 40)
+	for i in range(UIKit.FONT_PACKS.size()):
+		font_opt.add_item(str(UIKit.FONT_PACKS[i][1]))
+		font_opt.set_item_metadata(i, str(UIKit.FONT_PACKS[i][0]))
+	for i in range(UIKit.FONT_PACKS.size()):
+		if str(UIKit.FONT_PACKS[i][0]) == str(cfg_ui.get("font", "default")):
+			font_opt.select(i)
+			break
+	font_opt.item_selected.connect(func(idx: int):
+		var pack: String = str(font_opt.get_item_metadata(idx))
+		var file_path: String = str(cfg_ui.get("font_file", ""))
+		if pack == "custom" and not UIKit.font_file_exists(file_path):
+			notify.emit("自定义字体：请先点右侧「选择字体文件…」")
+			return
+		if bool(app.set_ui_font(pack, file_path)):
+			notify.emit("字体已切换：" + UIKit.font_pack_label(pack))
+		else:
+			notify.emit("字体切换失败：" + UIKit.last_font_error)
+	)
+	font_row.add_child(font_opt)
+	var font_pick_btn := UIKit.button("选择字体文件…", "secondary", true)
+	font_pick_btn.custom_minimum_size = Vector2(0, 40)
+	font_pick_btn.tooltip_text = "选择自定义字体文件（ttf / otf / ttc / woff），切换为「自定义字体」"
+	font_pick_btn.pressed.connect(func():
+		_open_font_file_dialog(func(path: String):
+			var p: String = path
+			var loc: String = ProjectSettings.localize_path(path)
+			if loc.begins_with("res://"):
+				p = loc
+			if bool(app.set_ui_font("custom", p)):
+				notify.emit("自定义字体已应用：" + p)
+				on_shown()
+			else:
+				notify.emit("字体切换失败：" + UIKit.last_font_error)
+		)
+	)
+	font_row.add_child(font_pick_btn)
+	content.add_child(font_row)
+
+	# 后台与启动（纵向整行排列，窄停靠栏里文字完整可见）
+	var checks := UIKit.vbox(0)
+	checks.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var keep_check := UIKit.check_box("保持屏幕常亮（不熄屏停跑）", bool(cfg_bg.get("keep_screen_on", true)))
+	keep_check.toggled.connect(func(on: bool):
+		app.config_store.config["background"]["keep_screen_on"] = on
+		app.save_config()
+		DisplayServer.screen_set_keep_on(on)
+		notify.emit("屏幕常亮已%s" % ("开启" if on else "关闭"))
+	)
+	checks.add_child(keep_check)
+	var autosave_check := UIKit.check_box("切后台自动保存会话/工程", bool(cfg_bg.get("autosave_on_focus_out", true)))
+	autosave_check.toggled.connect(func(on: bool):
+		app.config_store.config["background"]["autosave_on_focus_out"] = on
+		app.save_config()
+		notify.emit("切后台自动保存已%s" % ("开启" if on else "关闭"))
+	)
+	checks.add_child(autosave_check)
+	var start_lab_check := UIKit.check_box("打开编辑器默认进入「开发」页", bool(cfg_fpm.get("start_in_lab", true)))
+	start_lab_check.toggled.connect(func(on: bool):
+		_ensure_fpmakers_cfg()["start_in_lab"] = on
+		app.save_config()
+		notify.emit("默认主页设置已保存，下次打开编辑器生效")
+	)
+	checks.add_child(start_lab_check)
+	var auto_fs_check := UIKit.check_box("触屏设备首次进主屏自动全屏", bool(cfg_fpm.get("auto_fullscreen_touch", true)))
+	auto_fs_check.toggled.connect(func(on: bool):
+		_ensure_fpmakers_cfg()["auto_fullscreen_touch"] = on
+		app.save_config()
+		notify.emit("触屏自动全屏设置已保存")
+	)
+	checks.add_child(auto_fs_check)
+	content.add_child(checks)
+
+	var open_btn := UIKit.button("打开顶栏「总控」页（只有模块开关）", "secondary", true)
 	open_btn.custom_minimum_size = Vector2(0, 44)
 	open_btn.pressed.connect(func():
 		app.ui_request.emit("open_fpmakers", {})
-		notify.emit("FPMakers 总控已在左侧停靠栏打开")
+		notify.emit("已切换到顶栏「总控」页")
 	)
 	content.add_child(open_btn)
-	content.add_child(UIKit.label("AI 专属设置（模型与计费 / 默认注入 / 权限 / AI 功能开关 / MCP / 虚拟命令）仍在本页；跨模块统一的界面、字体、后台与启动项集中在 FPMakers 总控。", 11, UIKit.FAINT, true))
 
 	# AI 面板默认窗口模式（仅 AI 面板自身）
 	var mode_row := UIKit.flow(8, 6)
@@ -1031,7 +1170,7 @@ func _build_about() -> void:
 	content.add_child(card)
 
 	content.add_child(UIKit.label("插件架构", 13, UIKit.TEXT))
-	content.add_child(UIKit.label("整套拆成 8 个独立目录：FPMakers 总控 addons/fpmakers 负责模块登记、实时开关、统一设置与跨模块约定；共享内核库 addons/tablet_forge_core 提供运行时、配置、沙箱与 UIKit；六个功能模块各自独立：AI 助手 tablet_forge、开发 tablet_forge_lab、画板 tablet_forge_art、配乐 tablet_forge_music、3D 白盒 tablet_forge_3d、工具链 tablet_forge_tools。\n只需在 项目设置 → 插件 启用「FPMakers 总控」：首次启用会自动开启内核与全部已安装模块；之后在左侧 FPMakers 停靠面板或 项目 → 工具 菜单里即可实时开关任一模块、统一调整界面 / 字体 / 后台设置。", 12, UIKit.MUTED, true))
+	content.add_child(UIKit.label("整套拆成 8 个独立目录：FPMakers 总控 addons/fpmakers 负责模块登记、实时开关、统一设置与跨模块约定；共享内核库 addons/tablet_forge_core 提供运行时、配置、沙箱与 UIKit；六个功能模块各自独立：AI 助手 tablet_forge、开发 tablet_forge_lab、画板 tablet_forge_art、配乐 tablet_forge_music、3D 白盒 tablet_forge_3d、工具链 tablet_forge_tools。\n只需在 项目设置 → 插件 启用「FPMakers 总控」：首次启用会自动开启内核与全部已安装模块；之后在顶栏「总控」页即可集中调整界面 / 字体 / 后台设置，并实时开关任一模块。", 12, UIKit.MUTED, true))
 
 	var btns := UIKit.flow(8, 6)
 	var hub_btn := UIKit.button("打开 FPMakers 总控", "primary", true)

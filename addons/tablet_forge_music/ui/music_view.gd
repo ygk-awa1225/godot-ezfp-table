@@ -163,7 +163,7 @@ var inspector_rail: HBoxContainer
 var inspector_rail_btns: Dictionary = {}
 var inspector_headers: Dictionary = {}
 var inspector_bodies: Dictionary = {}
-var _insp_open: bool = false
+var _insp_open: bool = true
 var _insp_section: String = "inst"
 var inspector_close_btn: Button
 var _insp_collapsed_width: int = -1
@@ -177,7 +177,11 @@ var _seq_collapsed: bool = false
 # ---- 新机制控件：节拍器 / 包络 / 调式 / 循环 ----
 var pitch_slider: HSlider
 var pitch_lbl: Label
+var pitch_vbar: VScrollBar
 var _pitch_manual: bool = false
+var _pitch_low: int = 60
+var _pitch_span: int = 12
+var _syncing_pitch: bool = false
 
 var metro_btn: Button
 var metro_player: AudioStreamPlayer
@@ -292,17 +296,9 @@ func build(p_app) -> void:
 	top.add_child(mode_lbl)
 	play_btn = UIKit.button("播放", "primary")
 	play_btn.custom_minimum_size = Vector2(78, 36)
-	play_btn.tooltip_text = "播放 / 停止（空格）：整首 = 按编排播放；乐段 = 只循环当前乐段；开启循环区间后只循环 A–B"
+	play_btn.tooltip_text = "播放 / 停止（空格）：播放全部轨道；开启循环区间后只循环 A–B"
 	play_btn.pressed.connect(_toggle_play)
 	top.add_child(play_btn)
-	open_btn = MenuButton.new()
-	open_btn.text = "main ▾"
-	open_btn.custom_minimum_size = Vector2(110, 36)
-	open_btn.tooltip_text = "播放范围：整首 = 按 Main 编排播放并编辑当前乐段；乐段 n = 只循环并编辑该乐段（下方卷帘同时显示该乐段）"
-	open_btn_popup = open_btn.get_popup()
-	open_btn_popup.id_pressed.connect(_on_open_menu_selected)
-	open_btn.about_to_popup.connect(_rebuild_open_menu)
-	top.add_child(open_btn)
 	import_btn = UIKit.button("导入", "secondary", true)
 	import_btn.tooltip_text = "导入 MIDI 文件（替换当前工程，可撤销）"
 	import_btn.pressed.connect(func():
@@ -319,7 +315,7 @@ func build(p_app) -> void:
 	save_btn.pressed.connect(_on_save_pressed)
 	top.add_child(save_btn)
 	export_btn = UIKit.button("导出", "secondary", true)
-	export_btn.tooltip_text = "整首：按 Main 的 clip 编排导出整首；乐段：只导出当前乐段（WAV / MIDI 在右侧「导出」里选）"
+	export_btn.tooltip_text = "导出全部轨道（WAV / MIDI 在底部「导出」属性里选）"
 	export_btn.pressed.connect(_on_export)
 	top.add_child(export_btn)
 	fs_btn = UIKit.button("全屏", "secondary", true)
@@ -383,9 +379,9 @@ func build(p_app) -> void:
 	add_child(inspector_rail)
 
 	inspector = UIKit.panel(UIKit.CARD, 10, UIKit.BORDER, 1, Vector4(8, 6, 8, 6))
-	inspector.custom_minimum_size = Vector2(0, 260)
+	inspector.custom_minimum_size = Vector2(0, 240)
 	inspector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	inspector.visible = false
+	inspector.visible = true
 	add_child(inspector)
 	var ins_v := UIKit.vbox(4)
 	inspector.add_child(ins_v)
@@ -411,7 +407,7 @@ func build(p_app) -> void:
 	inspector_scroll.add_child(inspector_sections)
 
 	rack = UIKit.panel(UIKit.CARD, 10, UIKit.BORDER, 1, Vector4(6, 6, 6, 6))
-	rack.custom_minimum_size = Vector2(172, 0)
+	rack.custom_minimum_size = Vector2(156, 0)
 	rack.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(rack)
 	var rack_v := UIKit.vbox(5)
@@ -420,11 +416,6 @@ func build(p_app) -> void:
 	var rack_title := UIKit.label("轨道", 12, UIKit.MUTED)
 	rack_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rack_head.add_child(rack_title)
-	rack_fold_btn = UIKit.button("‹", "ghost", true)
-	rack_fold_btn.custom_minimum_size = Vector2(32, 36)
-	rack_fold_btn.tooltip_text = "折叠 / 展开左侧轨道栏（横向折叠，把空间让给时间轴与卷帘）"
-	rack_fold_btn.pressed.connect(_toggle_rack_fold)
-	rack_head.add_child(rack_fold_btn)
 	rack_v.add_child(rack_head)
 	rack_body = UIKit.vbox(5)
 	rack_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -446,7 +437,7 @@ func build(p_app) -> void:
 	add_track_btn.pressed.connect(_on_add_track)
 	rack_btns.add_child(add_track_btn)
 	var del_track_btn := UIKit.button("删轨", "ghost", true)
-	del_track_btn.tooltip_text = "删除当前轨道"
+	del_track_btn.tooltip_text = "删除当前轨道（Main 保留不可删）"
 	del_track_btn.pressed.connect(_on_remove_track)
 	rack_btns.add_child(del_track_btn)
 	rack_body.add_child(rack_btns)
@@ -462,60 +453,13 @@ func build(p_app) -> void:
 	waveform = WaveformView.new()
 	waveform.custom_minimum_size = Vector2(0, 42)
 	waveform.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	main_v.add_child(waveform)
 
-	# ---- 编排视图（main）：把「调」拖进 Main 行 ----
-	arrange_panel = UIKit.vbox(4)
-	main_v.add_child(arrange_panel)
-	arrange_body = UIKit.vbox(4)
-	arrange_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	arrange_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	arrange_panel.add_child(arrange_body)
-	var arr_tools := UIKit.flow(4, 4)
-	arr_tools.add_child(UIKit.label("轨道 · 按住拖入 Main", 12, UIKit.MUTED))
-	var arr_sp := Control.new()
-	arr_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	arr_tools.add_child(arr_sp)
-	clip_del_btn = UIKit.button("删 clip", "ghost", true)
-	clip_del_btn.tooltip_text = "从 Main 里删掉选中的 clip（至少保留 1 个 clip）"
-	clip_del_btn.pressed.connect(_on_clip_delete)
-	arr_tools.add_child(clip_del_btn)
-	arr_new_btn = UIKit.button("＋乐段", "secondary", true)
-	arr_new_btn.custom_minimum_size = Vector2(0, 32)
-	arr_new_btn.tooltip_text = "新建一个空白乐段（Pattern）"
-	arr_new_btn.pressed.connect(_on_pattern_add)
-	arr_tools.add_child(arr_new_btn)
-	arrange_body.add_child(arr_tools)
-	arrange_scroll = ScrollContainer.new()
-	arrange_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	arrange_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	arrange_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	arrange_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	arrange_view = ArrangeView.new()
-	arrange_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	arrange_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	arrange_view.clip_selected.connect(_on_arrange_clip_selected)
-	arrange_view.src_selected.connect(_on_arrange_src_selected)
-	arrange_view.clip_move_requested.connect(_on_clip_move_requested)
-	arrange_view.clip_add_requested.connect(_on_clip_add_requested)
-	arrange_view.pattern_open_requested.connect(_on_arrange_open_pattern)
-	arrange_view.view_changed.connect(_on_arr_view_changed)
-	arrange_scroll.add_child(arrange_view)
-	arrange_body.add_child(arrange_scroll)
-	arr_hbar = HScrollBar.new()
-	arr_hbar.custom_minimum_size = Vector2(0, 16)
-	arr_hbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	arr_hbar.min_value = 0
-	arr_hbar.step = 1
-	arr_hbar.value_changed.connect(_on_arr_hbar_changed)
-	arrange_body.add_child(arr_hbar)
-
-	# ---- 卷帘区（当前打开某个调）：步长调整就在卷帘上方 ----
+	# ---- 卷帘区：轨道统一为 Main + 旋律，波形紧贴卷帘上方，不再插编排面板 ----
 	roll_panel = UIKit.vbox(4)
 	roll_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	main_v.add_child(roll_panel)
 	var roll_tools := UIKit.hbox(6)
-	roll_title_lbl = UIKit.label("乐段 1", 13, UIKit.TEXT)
+	roll_title_lbl = UIKit.label("Main", 13, UIKit.TEXT)
 	roll_title_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	roll_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	roll_title_lbl.clip_text = true
@@ -539,6 +483,12 @@ func build(p_app) -> void:
 	step_len_inc.pressed.connect(_on_step_len_step.bind(1))
 	roll_tools.add_child(step_len_inc)
 	step_len_hint = null
+	roll_tools.add_child(UIKit.label("音域", 11, UIKit.MUTED))
+	pitch_lbl = UIKit.label("C4–C5", 11, UIKit.ACCENT)
+	pitch_lbl.custom_minimum_size = Vector2(94, 0)
+	pitch_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pitch_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	roll_tools.add_child(pitch_lbl)
 	vel_toggle_btn = UIKit.button("力度", "tab")
 	vel_toggle_btn.toggle_mode = true
 	vel_toggle_btn.button_pressed = false
@@ -551,35 +501,20 @@ func build(p_app) -> void:
 	del_note_top_btn.pressed.connect(_on_delete_selected)
 	roll_tools.add_child(del_note_top_btn)
 	roll_panel.add_child(roll_tools)
+	# 波形（频谱）紧贴卷帘下方，同宽同时间窗，不再与卷帘分离
+	roll_panel.add_child(waveform)
 
-	# 全 MIDI 0–127 音域窗口：拖动条在 0..103 间滑动，覆盖 C-1 到 G9 所有音高
-	var pitch_row := UIKit.hbox(6)
-	pitch_row.add_child(UIKit.label("音域", 11, UIKit.MUTED))
-	pitch_slider = HSlider.new()
-	pitch_slider.min_value = 0
-	pitch_slider.max_value = 103
-	pitch_slider.step = 1
-	pitch_slider.custom_minimum_size = Vector2(0, 28)
-	pitch_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pitch_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	pitch_slider.tooltip_text = "拖动切换卷帘可视的 25 个半音窗口（完整 MIDI 0–127）"
-	pitch_slider.value_changed.connect(_on_pitch_window_changed)
-	pitch_row.add_child(pitch_slider)
-	pitch_lbl = UIKit.label("C4–C5", 11, UIKit.ACCENT)
-	pitch_lbl.custom_minimum_size = Vector2(96, 0)
-	pitch_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pitch_row.add_child(pitch_lbl)
-	var pitch_auto_btn := UIKit.button("自动", "ghost", true)
-	pitch_auto_btn.tooltip_text = "按当前轨道音符自动定位音域窗口"
-	pitch_auto_btn.pressed.connect(func(): _pitch_manual = false; _sync_pitch_window())
-	pitch_row.add_child(pitch_auto_btn)
-	roll_panel.add_child(pitch_row)
+	# 卷帘主体：卷帘 + 最右侧纵向音域滑块（底部为横向时间滑块）
+	var roll_stage := UIKit.hbox(4)
+	roll_stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	roll_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	roll_panel.add_child(roll_stage)
 	grid_scroll = ScrollContainer.new()
 	grid_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	# 卷帘行多（25 键旋律 / 16 件鼓）时允许纵向滚动，避免把底部常驻面板顶出屏幕
-	grid_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	grid_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	grid_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	roll_stage.add_child(grid_scroll)
 	piano_roll = PianoRoll.new()
 	piano_roll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	piano_roll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -594,7 +529,16 @@ func build(p_app) -> void:
 	piano_roll.drum_edits.connect(_on_roll_drum_edits)
 	piano_roll.view_changed.connect(_on_roll_view_changed)
 	grid_scroll.add_child(piano_roll)
-	roll_panel.add_child(grid_scroll)
+	pitch_vbar = VScrollBar.new()
+	pitch_vbar.custom_minimum_size = Vector2(18, 0)
+	pitch_vbar.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pitch_vbar.min_value = 0
+	pitch_vbar.step = 1
+	pitch_vbar.page = 13
+	pitch_vbar.max_value = 128
+	pitch_vbar.tooltip_text = "上下拖动：纵向移动卷帘音域窗口（完整 MIDI 0–127）"
+	pitch_vbar.value_changed.connect(_on_pitch_vbar_changed)
+	roll_stage.add_child(pitch_vbar)
 	roll_hbar = HScrollBar.new()
 	roll_hbar.custom_minimum_size = Vector2(0, 16)
 	roll_hbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1371,11 +1315,8 @@ func _on_drawer_tab(key: String) -> void:
 func _on_inspector_rail(key: String) -> void:
 	if not inspector_bodies.has(key):
 		return
-	if _insp_open and _insp_section == key:
-		_insp_open = false
-	else:
-		_insp_open = true
-		_insp_section = key
+	_insp_section = key
+	_insp_open = true
 	_sync_drawer()
 
 
@@ -1395,28 +1336,19 @@ func _close_inspector() -> void:
 	_sync_drawer()
 
 
-func _make_inspector_section(key: String, title: String, icon_alias: String, body: Control) -> void:
+func _make_inspector_section(key: String, title: String, _icon_alias: String, body: Control) -> void:
 	if inspector_sections == null:
 		return
-	var box := UIKit.vbox(3)
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var head := UIKit.button(title, "tab", false, icon_alias)
-	head.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.clip_text = true
-	head.custom_minimum_size = Vector2(0, 34)
-	head.add_theme_font_size_override("font_size", 12)
-	head.tooltip_text = "展开 / 收起「%s」属性节" % title
-	head.pressed.connect(_on_inspector_section.bind(key))
-	box.add_child(head)
+	# 不再套「手风琴」折叠标题：底部页签选中的那一节直接展开显示完整内容。
 	var wrap := UIKit.panel(UIKit.PANEL, 8, UIKit.BORDER_SOFT, 1, Vector4(8, 6, 8, 6))
 	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	if body.get_parent() != null:
 		body.get_parent().remove_child(body)
 	wrap.add_child(body)
-	box.add_child(wrap)
-	inspector_sections.add_child(box)
-	inspector_headers[key] = {"btn": head, "title": title, "body": wrap, "box": box}
+	wrap.visible = false
+	inspector_sections.add_child(wrap)
+	inspector_headers[key] = {"btn": null, "title": title, "body": wrap, "box": wrap}
 	inspector_bodies[key] = wrap
 
 
@@ -1704,10 +1636,10 @@ func refresh_from_model() -> void:
 		return
 	_building = true
 	var p: Dictionary = app.music.pattern
-	# 打开对象与播放/导出模式保持一致：main = 整首编排(song)，打开某个调 = 只播/只导这个调(pattern)
-	var want_mode: String = "song" if _open_main else "pattern"
-	if str(p.get("play_mode", "pattern")) != want_mode:
-		app.music.set_play_mode(want_mode)
+	# 统一轨道工作台：Main 与其余旋律轨都在当前工程里，不再区分 Main 编排 / 乐段 两套打开对象
+	_open_main = false
+	if str(p.get("play_mode", "pattern")) != "pattern":
+		app.music.set_play_mode("pattern")
 		p = app.music.pattern
 	var tracks: Array = p.get("tracks", [])
 	_apply_mode_ui(p)
@@ -1764,15 +1696,19 @@ func refresh_from_model() -> void:
 		for n in tr.get("notes", []):
 			notes_total += MusicStudio._note_list(n).size()
 	if not playing:
-		var pats: Array = p.get("patterns", [])
-		var act: int = clampi(int(p.get("active_pattern", 0)), 0, maxi(0, pats.size() - 1))
-		var pname := str(pats[act].get("name", "Pattern 1")) if act < pats.size() else "Pattern 1"
-		status_lbl.text = "%s · %d 步" % [pname, st]
+		status_lbl.text = "%s · %d 步" % [_track_display_name(_current_track), st]
 	_building = false
 	_sync_scrollbars()
 	_sync_wave_window()
 	_scroll_track_view()
 	_schedule_preview.call_deferred()
+
+
+## 统一轨道命名：第一条轨道固定叫 Main（主音乐），其余依次叫「旋律 N」。
+func _track_display_name(idx: int) -> String:
+	if idx <= 0:
+		return "Main"
+	return "旋律 %d" % idx
 
 
 func _track_colors() -> Array:
@@ -1791,14 +1727,14 @@ func _rebuild_track_tabs() -> void:
 	var sig_parts := PackedStringArray()
 	for i in range(tracks.size()):
 		var tr: Dictionary = tracks[i]
-		sig_parts.append("%s|%s|%s" % [str(tr.get("id", "")), str(tr.get("name", "")), str(tr.get("instrument", ""))])
-		var b := UIKit.button("● " + str(tr.get("name", "轨道 %d" % (i + 1))), "tab")
+		sig_parts.append("%s|%s" % [str(tr.get("id", "")), str(tr.get("instrument", ""))])
+		var b := UIKit.button("● " + _track_display_name(i), "tab")
 		b.custom_minimum_size = Vector2(0, 56)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.clip_text = true
 		b.add_theme_font_size_override("font_size", 12)
-		b.tooltip_text = str(tr.get("name", "")) + " · " + str(tr.get("instrument", ""))
+		b.tooltip_text = _track_display_name(i) + " · " + str(tr.get("instrument", ""))
 		b.pressed.connect(_on_track_selected.bind(i))
 		track_tabs.add_child(b)
 		_tab_buttons.append(b)
@@ -1838,7 +1774,7 @@ func _sync_track_controls() -> void:
 	if inst_btn != null:
 		inst_btn.text = _inst_label(inst)
 	if inst_cur_lbl != null:
-		inst_cur_lbl.text = "%s · %s" % [str(tr.get("name", "轨道")), _inst_label(inst)]
+		inst_cur_lbl.text = "%s · %s" % [_track_display_name(_current_track), _inst_label(inst)]
 	for k in inst_buttons.keys():
 		var ib = inst_buttons[k]
 		if ib != null and is_instance_valid(ib):
@@ -1903,26 +1839,51 @@ func _sync_track_controls() -> void:
 	vel_spin.set_value_no_signal(_new_vel)
 
 
-func _on_pitch_window_changed(v: float) -> void:
-	if _building or piano_roll == null:
+func _sync_pitch_vbar() -> void:
+	if pitch_vbar == null or not is_instance_valid(pitch_vbar):
+		return
+	if piano_roll == null or not is_instance_valid(piano_roll) or piano_roll.drum_mode:
+		pitch_vbar.visible = false
+		return
+	pitch_vbar.visible = true
+	_syncing_pitch = true
+	pitch_vbar.page = _pitch_span + 1
+	pitch_vbar.max_value = 128.0
+	pitch_vbar.set_value_no_signal(clampf(float(_pitch_low), 0.0, float(127 - _pitch_span)))
+	_syncing_pitch = false
+
+
+func _on_pitch_vbar_changed(v: float) -> void:
+	if _building or _syncing_pitch or piano_roll == null or not is_instance_valid(piano_roll):
+		return
+	if piano_roll.drum_mode:
 		return
 	_pitch_manual = true
-	piano_roll.set_pitch_window(int(round(v)))
+	_pitch_span = clampi(_pitch_span, 8, 24)
+	_pitch_low = clampi(int(round(v)), 0, 127 - _pitch_span)
+	piano_roll.set_pitch_window(_pitch_low, _pitch_span)
 	_update_pitch_label()
+	_sync_pitch_vbar()
 
 
 func _sync_pitch_window() -> void:
-	if piano_roll == null or not is_instance_valid(piano_roll) or piano_roll.drum_mode:
-		if pitch_row_visible():
+	if piano_roll == null or not is_instance_valid(piano_roll):
+		return
+	if piano_roll.drum_mode:
+		if pitch_lbl != null and is_instance_valid(pitch_lbl):
 			pitch_lbl.text = "鼓组 16 件"
+		_sync_pitch_vbar()
 		return
 	if _pitch_manual:
-		var lo: int = clampi(int(round(float(pitch_slider.value))), 0, 103)
-		piano_roll.set_pitch_window(lo)
+		_pitch_span = clampi(_pitch_span, 8, 24)
+		_pitch_low = clampi(_pitch_low, 0, 127 - _pitch_span)
+		piano_roll.set_pitch_window(_pitch_low, _pitch_span)
 	else:
 		piano_roll.set_auto_range()
-		if pitch_slider != null:
-			pitch_slider.set_value_no_signal(clampf(float(piano_roll.range_low), 0.0, 103.0))
+		_pitch_low = clampi(piano_roll.range_low, 0, 120)
+		_pitch_span = clampi(piano_roll.range_high - piano_roll.range_low, 8, 24)
+		piano_roll.set_pitch_window(_pitch_low, _pitch_span)
+	_sync_pitch_vbar()
 	_update_pitch_label()
 	piano_roll.queue_redraw()
 
@@ -1985,18 +1946,14 @@ func _sync_arrange_controls() -> void:
 
 func _update_open_ui(p: Dictionary = {}) -> void:
 	var pp: Dictionary = p if not p.is_empty() else _pattern()
-	var pats: Array = pp.get("patterns", [])
-	var act: int = clampi(int(pp.get("active_pattern", 0)), 0, maxi(0, pats.size() - 1))
-	if open_btn != null and is_instance_valid(open_btn):
-		open_btn.text = ("整首 ▾" if _open_main else "乐段 %d ▾" % (act + 1))
-		open_btn.tooltip_text = ""
+	var tracks2: Array = pp.get("tracks", [])
+	_current_track = clampi(_current_track, 0, maxi(0, tracks2.size() - 1))
 	if roll_title_lbl != null and is_instance_valid(roll_title_lbl):
-		var tracks2: Array = pp.get("tracks", [])
-		var nt := ""
+		var inst2 := ""
 		if _current_track >= 0 and _current_track < tracks2.size():
-			nt = str(tracks2[_current_track].get("name", ""))
-		roll_title_lbl.text = _pat_display_name(act) + ((" · " + nt) if nt != "" else "")
-		roll_title_lbl.tooltip_text = roll_title_lbl.text
+			inst2 = _inst_label(str(tracks2[_current_track].get("instrument", "pluck")))
+		roll_title_lbl.text = _track_display_name(_current_track)
+		roll_title_lbl.tooltip_text = "%s · 卷帘%s" % [_track_display_name(_current_track), (" · " + inst2) if inst2 != "" else ""]
 
 
 func _rebuild_open_menu() -> void:
@@ -2064,8 +2021,6 @@ func _set_open(idx: int) -> void:
 func _refresh_view_mode() -> void:
 	# 统一工作台：轨栏 / 编排 / 波形 / 卷帘 / 右侧属性检查器 同时协作。
 	# 「整首 vs 乐段」只切换播放范围；编排与卷帘不再互相隐藏（折叠交给各自的折叠按钮）。
-	if arrange_panel != null and is_instance_valid(arrange_panel):
-		arrange_panel.visible = true
 	if roll_panel != null and is_instance_valid(roll_panel):
 		roll_panel.visible = true
 	if rack != null and is_instance_valid(rack):
@@ -2496,7 +2451,7 @@ func _push_history(before: Dictionary) -> void:
 
 
 func _is_song_mode() -> bool:
-	return str(_pattern().get("play_mode", "pattern")) == "song"
+	return false
 
 
 func _set_play_mode(mode: String) -> void:
@@ -2799,17 +2754,12 @@ func _do_scroll_track_view() -> void:
 	if not is_inside_tree():
 		return
 	await get_tree().process_frame
-	if grid_scroll == null or piano_roll == null or not is_instance_valid(piano_roll):
+	if piano_roll == null or not is_instance_valid(piano_roll):
 		return
-	var rh: float = piano_roll._row_h()
-	var max_scroll: float = maxf(0.0, piano_roll.size.y - grid_scroll.size.y)
-	var rng: Vector2i = piano_roll.vis_range_for_track(_current_track)
-	if rng.x >= 0 and max_scroll > 0.0:
-		# 把当前轨道「有音符」的音域滚到视野中间
-		var mid: float = float(rng.x + rng.y) * 0.5 * rh
-		grid_scroll.scroll_vertical = int(clampf(mid - grid_scroll.size.y * 0.45, 0.0, max_scroll))
+	if not _pitch_manual:
+		_sync_pitch_window()
 	else:
-		grid_scroll.scroll_vertical = 0
+		_sync_pitch_vbar()
 
 
 func _on_add_track() -> void:
@@ -2818,7 +2768,7 @@ func _on_add_track() -> void:
 	if _tracks().size() >= MusicStudio.MAX_TRACKS:
 		return
 	var before: Dictionary = app.music.pattern.duplicate(true)
-	var idx: int = app.music.add_track("轨道 %d" % (_tracks().size() + 1), "square")
+	var idx: int = app.music.add_track("旋律 %d" % maxi(1, _tracks().size()), "square")
 	if idx < 0:
 		return
 	_hist.append(before)
@@ -2832,6 +2782,10 @@ func _on_add_track() -> void:
 
 func _on_remove_track() -> void:
 	if _tracks().size() <= 1:
+		return
+	if _current_track <= 0:
+		if status_lbl != null and is_instance_valid(status_lbl):
+			status_lbl.text = "Main 轨道保留，不能删除；可切换到其它旋律轨再删除"
 		return
 	var before: Dictionary = app.music.pattern.duplicate(true)
 	if not app.music.remove_track(_current_track):
@@ -3892,7 +3846,7 @@ func _toggle_cell(row_idx: int, step: int) -> void:
 # ---------------------------------------------------------------------------
 
 func _sync_scrollbars() -> void:
-	if roll_hbar == null or arr_hbar == null:
+	if roll_hbar == null or not is_instance_valid(roll_hbar):
 		return
 	_syncing_hbar = true
 	if piano_roll != null and is_instance_valid(piano_roll):
@@ -3904,15 +3858,6 @@ func _sync_scrollbars() -> void:
 		roll_hbar.page = vw
 		roll_hbar.max_value = maxf(content, vw) + extra
 		roll_hbar.value = piano_roll.view_px
-	if arrange_view != null and is_instance_valid(arrange_view):
-		var bw: float = arrange_view.bar_w()
-		var content2: float = arrange_view.content_w()
-		var vw2: float = maxf(arrange_view.size.x - arrange_view.label_w() - 2.0, 10.0)
-		var extra2: float = bw * 2.0 if arrange_view.bars < 64 else 0.0
-		arr_hbar.min_value = 0.0
-		arr_hbar.page = vw2
-		arr_hbar.max_value = maxf(content2, vw2) + extra2
-		arr_hbar.value = arrange_view.view_px
 	_syncing_hbar = false
 
 
@@ -3983,10 +3928,7 @@ func _on_arr_hbar_changed(v: float) -> void:
 func _sync_wave_window() -> void:
 	if waveform == null or not is_instance_valid(waveform):
 		return
-	if _open_main and arrange_view != null and is_instance_valid(arrange_view):
-		var sp: Vector2 = arrange_view.visible_step_span()
-		waveform.set_window(sp.x, sp.y, arrange_view.label_w())
-	elif piano_roll != null and is_instance_valid(piano_roll):
+	if piano_roll != null and is_instance_valid(piano_roll):
 		var sp2: Vector2 = piano_roll.visible_step_span()
 		waveform.set_window(sp2.x, sp2.y, piano_roll.label_w())
 

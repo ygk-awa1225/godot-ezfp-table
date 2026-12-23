@@ -6,7 +6,7 @@
 extends RefCounted
 ## 像素工坊统一版本信息：所有插件模块、界面显示与协议握手共用同一个版本号。
 
-const VERSION := "0.0.2.202612232124"
+const VERSION := "0.0.2.202612232213"
 const NAME := "Pixel Forge"
 const DISPLAY_NAME := "像素工坊"
 

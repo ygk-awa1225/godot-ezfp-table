@@ -339,6 +339,9 @@ func _on_ui_request(action: String, payload: Dictionary) -> void:
 	elif action == "ai_settings":
 		_open_settings(str(payload.get("section", "models")))
 		app.focus_panel_requested.emit("settings")
+	elif action == "settings":
+		_open_settings(str(payload.get("section", "models")))
+		app.focus_panel_requested.emit("settings")
 	elif action == "art_to_ai":
 		app.focus_panel_requested.emit("chat")
 		set_tab("chat")

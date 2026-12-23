@@ -5,30 +5,45 @@
 # =============================================================================
 @tool
 extends EditorPlugin
-## FPMakers 总控：像素工坊的粘合层。
-## 六个功能模块各自是独立 EditorPlugin（tablet_forge / _lab / _art / _music / _3d / _tools），
-## 本插件负责：模块登记、实时开关（写回 project.godot）、统一设置（界面 / 字体 / 后台 / 启动）
-## 与主屏幕跳转。首次启用会自动开启共享内核与所有已安装模块，之后只需启用本插件。
+## FPMakers 总控：像素工坊的粘合层，本身是顶栏「总控」主屏幕（不再是左侧停靠面板）。
+## 六个功能模块各自是独立 EditorPlugin（tablet_forge / _lab / _art / _music / _3d / _tools）；
+## 本插件负责：模块登记、实时开关（写回 project.godot）与主屏幕跳转；
+## 界面 / 字体 / 后台 / 启动等统一设置位于「设置」页，总控页只留开关。首次启用会自动开启共享内核与所有已安装模块，之后只需启用本插件。
 
 const Hub = preload("res://addons/fpmakers/hub.gd")
 const HubPanel = preload("res://addons/fpmakers/hub_panel.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 const AppScript = preload("res://addons/tablet_forge_core/core/app.gd")
 
-const DOCK_TITLE := "FPMakers"
-const MENU_OPEN := "FPMakers 总控（模块开关 / 统一设置）"
+const SCREEN_NAME := "总控"
+const SCREEN_TITLE := "PixelForgeFpmakersScreen"
+const MENU_OPEN := "FPMakers 总控（模块开关）"
 const SETUP_MARK := "fpmakers/setup_done"
-const DOCK_SLOT := DOCK_SLOT_LEFT_UL
 
 var app
-var panel
-var _in_dock: bool = false
+var panel: PanelContainer
+var root: PanelContainer
+var _margin: MarginContainer
 var _ds_ready: bool = false
+
+
+func _has_main_screen() -> bool:
+	return true
+
+
+func _get_plugin_name() -> String:
+	return SCREEN_NAME
+
+
+func _get_plugin_icon():
+	return null
 
 
 func _enter_tree() -> void:
 	AppScript.retain(self)
 	app = AppScript.shared()
 	add_tool_menu_item(MENU_OPEN, _open_hub)
+	_build_view()
 	call_deferred("_deferred_setup")
 
 
@@ -37,7 +52,6 @@ func _deferred_setup() -> void:
 		return
 	_ds_ready = true
 	_bootstrap_plugins()
-	_build_dock()
 	if app != null and not app.ui_request.is_connected(_on_ui_request):
 		app.ui_request.connect(_on_ui_request)
 
@@ -60,27 +74,45 @@ func _bootstrap_plugins() -> void:
 		ProjectSettings.save()
 
 
-func _build_dock() -> void:
-	if panel != null and is_instance_valid(panel):
+func _build_view() -> void:
+	if root != null and is_instance_valid(root):
 		return
+	root = PanelContainer.new()
+	root.name = SCREEN_TITLE
+	root.add_theme_stylebox_override("panel", UIKit.style(UIKit.BG, 0, Color(0, 0, 0, 0), 0, Vector4(0, 0, 0, 0)))
+	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root.visible = false
+	_margin = MarginContainer.new()
+	_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_margin.add_theme_constant_override("margin_left", 12)
+	_margin.add_theme_constant_override("margin_right", 12)
+	_margin.add_theme_constant_override("margin_top", 8)
+	_margin.add_theme_constant_override("margin_bottom", 8)
+	root.add_child(_margin)
 	panel = HubPanel.new()
-	panel.name = DOCK_TITLE
+	panel.name = "FPMakersHub"
 	panel.build(app)
-	add_control_to_dock(DOCK_SLOT, panel)
-	_in_dock = true
+	_margin.add_child(panel)
+	EditorInterface.get_editor_main_screen().add_child(root)
+
+
+func _make_visible(visible: bool) -> void:
+	if root != null and is_instance_valid(root):
+		root.visible = visible
+	if visible and panel != null and is_instance_valid(panel):
+		panel.refresh()
 
 
 func _open_hub() -> void:
-	_build_dock()
-	if panel == null or not is_instance_valid(panel):
+	if root == null or not is_instance_valid(root):
 		return
-	if _in_dock:
-		# 先摘再挂，让停靠页签重新显示并置于可见位置
-		remove_control_from_docks(panel)
-		add_control_to_dock(DOCK_SLOT, panel)
-		_in_dock = true
-	panel.visible = true
-	panel.refresh()
+	if Engine.is_editor_hint() and EditorInterface.has_method("set_main_screen_editor"):
+		EditorInterface.set_main_screen_editor(SCREEN_NAME)
+	root.visible = true
+	if panel != null and is_instance_valid(panel):
+		panel.refresh()
 
 
 func _on_ui_request(action: String, _payload: Dictionary) -> void:
@@ -93,12 +125,14 @@ func _exit_tree() -> void:
 	if app != null and app.ui_request.is_connected(_on_ui_request):
 		app.ui_request.disconnect(_on_ui_request)
 	if panel != null and is_instance_valid(panel):
-		if _in_dock:
-			remove_control_from_docks(panel)
-			_in_dock = false
 		if panel.get_parent() != null:
 			panel.get_parent().remove_child(panel)
 		panel.free()
 	panel = null
+	if root != null and is_instance_valid(root):
+		if root.get_parent() != null:
+			root.get_parent().remove_child(root)
+		root.free()
+	root = null
 	app = null
 	AppScript.release(self)
