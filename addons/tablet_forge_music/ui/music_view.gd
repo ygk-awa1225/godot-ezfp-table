@@ -9,7 +9,7 @@ extends VBoxContainer
 ## 16–2048 自由步（长度可无限延长）、BPM、摇摆、主音量；完整 MIDI 0–127 音域卷帘 + 鼓组 16 件；
 ## 点击/拖动加音符、长按删除、播放头跟随、力度/时值/移调、自由鼓点填充；
 ## Main 主旋律与「乐段 N 旋律」统一轨道行，按住拖入；属性抽屉自下向上展开，不挡右侧视野。
-## 撤销/重做、空格播放、Ctrl+Z/Y、试听单音、导出 44.1k 立体声 WAV 与标准 MIDI。与 AI 共用同一份 pattern。
+## 撤销/重做、空格播放、Ctrl+Z/Y、试听单音、导出 44.1k 立体声 WAV 与标准 MIDI。工程数据在 res://.tablet_forge/。
 
 const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 const Util = preload("res://addons/tablet_forge_core/core/util.gd")

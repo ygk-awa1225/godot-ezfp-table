@@ -5,7 +5,7 @@
 # =============================================================================
 @tool
 extends EditorPlugin
-## 顶栏「3D」主屏幕：3D 白盒编辑器，支持全屏（盖住编辑器两侧面板），与 AI 助手 / 开发 / 画板 / 配乐共用同一个 App。
+## 顶栏「3D」主屏幕：3D 白盒编辑器，支持全屏（盖住编辑器两侧面板），与开发 / 画板 / 配乐 / 工具链共用同一个 App。
 
 const AppScript = preload("res://addons/tablet_forge_core/core/app.gd")
 const BlockoutView = preload("res://addons/tablet_forge_3d/ui/blockout_view.gd")
@@ -80,8 +80,6 @@ func _maybe_auto_fullscreen() -> void:
 	if _auto_fs_done or _user_exited_fs or _fs_on:
 		return
 	_auto_fs_done = true
-	if app != null and not bool(app.fpm_setting("auto_fullscreen_touch", true)):
-		return
 	if OS.get_name() == "Android" or DisplayServer.is_touchscreen_available():
 		call_deferred("_set_fullscreen", true)
 

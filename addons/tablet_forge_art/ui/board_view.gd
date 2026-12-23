@@ -9,7 +9,7 @@ extends VBoxContainer
 ## 多工具（铅笔/橡皮/油漆桶/直线/矩形/椭圆/渐变/取色/矩形选区/移动/抓手）、复制粘贴与变换、
 ## 双轴镜像、撤销/重做、整数倍最近邻导出与精灵表。全部为本项目独立实现。
 ## 整图编辑：打开任意图片作底图，用画笔/橡皮/形状继续改，保存合成结果。
-## AI 只通过工具在对话区给出可编辑预览；人类在这里完整创作，两者共用同一份项目文件。
+## 画布与右侧常驻栏目（工具 / 颜色 / 图层 / 动画 / 文件）全部展开；导出结果直接写进工程目录。
 
 const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 const Util = preload("res://addons/tablet_forge_core/core/util.gd")
@@ -23,8 +23,8 @@ const SIZE_PRESETS := [16, 32, 64, 128, 256]
 const EXPORT_SCALES := [1, 4, 8]
 const RASTER_TOOLS := [["pen", "铅笔", "B"], ["eraser", "橡皮", "E"], ["fill", "填充", "G"], ["line", "直线", "L"], ["rect", "矩形", "R"], ["ellipse", "椭圆", "O"], ["gradient", "渐变", "T"], ["picker", "取色", "I"], ["select", "选区", "S"], ["move", "移动", "V"], ["hand", "抓手", "H"]]
 const LEGACY_TOOLS := ["pen", "eraser", "fill", "line", "rect", "ellipse", "picker", "hand"]
-## 顶栏点击弹出的抽屉页签：编辑区最大化，图层/动画/文件均不常驻占视野。
-const PX_DRAWER_TABS := [["tool", "工具"], ["color", "颜色"], ["layer", "图层"], ["anim", "动画"], ["file", "文件"]]
+## 右侧常驻栏目（全部展开，不折叠、不弹窗）。
+const PX_SECTIONS := [["tool", "工具"], ["color", "颜色"], ["layer", "图层"], ["anim", "动画"], ["file", "文件"]]
 
 var app
 var submode: String = "pixel"
@@ -39,10 +39,8 @@ var px_brush_slider: HSlider
 var px_brush_lbl: Label
 var px_size_slider: HSlider
 var px_size_lbl: Label
-var px_drawer_popup: PopupPanel
-var px_drawer_btns: Dictionary = {}
 var px_drawer_bodies: Dictionary = {}
-var px_drawer_current: String = "tool"
+var px_sidebar: PanelContainer
 var px_use_secondary: bool = false
 var _size_before_drag: int = 64
 var px_fill_check: CheckBox
@@ -89,10 +87,6 @@ var _updating_layer_ui: bool = false
 var _frames_ui_dirty: bool = false
 var _frame_buttons: Array = []
 var _active_tool: String = "pen"
-var send_btn: Button
-var send_popup: PopupPanel
-var send_panel: PanelContainer
-var send_note: TextEdit
 var fs_btn: Button
 var is_fullscreen: bool = false
 
@@ -125,7 +119,6 @@ func build(p_app) -> void:
 	add_child(image_root)
 	_build_pixel_editor()
 	_build_image_editor()
-	_build_bottom_bar()
 	_restore_state()
 	set_submode("pixel")
 	UIKit.auto_scale(self)
@@ -189,16 +182,11 @@ func _build_top() -> void:
 	px_status.clip_text = true
 	px_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(px_status)
-	for item in PX_DRAWER_TABS:
-		var b := UIKit.button(str(item[1]), "tab", true)
-		b.custom_minimum_size = Vector2(54, 40)
-		b.pressed.connect(_open_px_drawer.bind(str(item[0])))
-		row.add_child(b)
-		px_drawer_btns[str(item[0])] = b
-	var send_b := UIKit.button("发送 ↑", "primary", true)
-	send_b.custom_minimum_size = Vector2(72, 40)
-	send_b.pressed.connect(_open_send_popup)
-	row.add_child(send_b)
+	var save_b := UIKit.button("保存到项目", "primary", true)
+	save_b.custom_minimum_size = Vector2(96, 40)
+	save_b.tooltip_text = "立即把当前画布导出到项目目录：像素画导出 PNG，图像编辑导出当前图片"
+	save_b.pressed.connect(_save_current_to_project)
+	row.add_child(save_b)
 	fs_btn = UIKit.button("全屏", "secondary", true)
 	fs_btn.custom_minimum_size = Vector2(70, 40)
 	fs_btn.pressed.connect(func(): fullscreen_requested.emit(not is_fullscreen))
@@ -246,20 +234,25 @@ func _color_dot(col: Color, selected: bool, cb: Callable, size_px: int = 38) -> 
 const HELP_LINES := [
 	"工具  B 铅笔 · E 橡皮 · G 填充 · L 直线 · R 矩形 · O 椭圆 · T 渐变",
 	"      I 取色 · S 选区 · V 移动 · H 抓手",
-	"触控  顶栏点「工具 / 颜色 / 图层 / 动画 / 文件」弹出抽屉，关闭后编辑区最大化",
-	"      单指绘制 · 长按画布取色 · 双指捏合缩放与平移 · 颜色抽屉切换主 / 副色",
-	"      笔刷粗细与画布尺寸均为拖动条；图层与动画按需打开，不常驻占视野",
+	"触控  右侧栏目常驻展开：工具 / 颜色 / 图层 / 动画 / 文件，全部可见",
+	"      单指绘制 · 长按画布取色 · 双指捏合缩放与平移 · 颜色栏目切换主 / 副色",
+	"      笔刷粗细与画布尺寸均为拖动条；图层与动画直接列在右侧栏目里",
 	"桌面  右键 / Alt+左键取色 · 滚轮缩放 · 中键 / 抓手 / 空格平移 · 0 适应画布",
 	"      快捷键 Ctrl+Z 撤销 · Ctrl+Shift+Z 重做 · Ctrl+C / X / V 复制 / 剪切 / 粘贴",
 ]
 
 
 func _build_pixel_editor() -> void:
-	# 编辑区最大化：整个像素模式只放画布，所有工具/图层/动画/文件由顶栏点击弹出。
+	# 画布 + 右侧常驻栏目：工具 / 颜色 / 图层 / 动画 / 文件全部展开可见，不折叠不弹窗。
+	var row := UIKit.hbox(8)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pixel_root.add_child(row)
+
 	var center := UIKit.vbox(0)
 	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	pixel_root.add_child(center)
+	row.add_child(center)
 
 	px_canvas = PixelCanvas.new(64, 64)
 	px_canvas.bg_color = Color("#0B0C10")
@@ -293,6 +286,7 @@ func _build_pixel_editor() -> void:
 	add_child(px_confirm)
 
 	_build_px_drawers()
+	row.add_child(px_sidebar)
 	_build_help_popup()
 	_rebuild_px_palette()
 	_select_tool("pen")
@@ -312,72 +306,35 @@ func _drawer_slider(min_v: float, max_v: float, step_v: float, init_v: float, lb
 
 
 func _build_px_drawers() -> void:
-	px_drawer_popup = PopupPanel.new()
-	px_drawer_popup.name = "ArtDrawerPopup"
-	var pn := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER, 1, Vector4(14, 12, 14, 12))
-	var root := UIKit.vbox(8)
-	pn.add_child(root)
-
-	var tabs_row := UIKit.hbox(5)
-	for item in PX_DRAWER_TABS:
-		var b := UIKit.button(str(item[1]), "tab", true)
-		b.custom_minimum_size = Vector2(0, 42)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.pressed.connect(_switch_px_drawer.bind(str(item[0])))
-		tabs_row.add_child(b)
-		px_drawer_btns[str(item[0])] = b
-	root.add_child(tabs_row)
-	root.add_child(UIKit.hline())
-
-	var sc := ScrollContainer.new()
-	sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	root.add_child(sc)
-	for item in PX_DRAWER_TABS:
-		var body := UIKit.vbox(10)
+	# 右侧常驻侧栏：五个栏目按顺序全部展开，不再使用弹出抽屉或页签切换。
+	px_sidebar = PanelContainer.new()
+	px_sidebar.name = "ArtSidebar"
+	px_sidebar.add_theme_stylebox_override("panel", UIKit.style(UIKit.CARD, 12, UIKit.BORDER, 1, Vector4(12, 10, 12, 10)))
+	px_sidebar.custom_minimum_size = Vector2(316, 0)
+	px_sidebar.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	px_sidebar.add_child(scroll)
+	var root := UIKit.vbox(12)
+	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(root)
+	for item in PX_SECTIONS:
+		var key := str(item[0])
+		if key != "tool":
+			root.add_child(UIKit.hline())
+		var body := UIKit.vbox(8)
 		body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sc.add_child(body)
-		px_drawer_bodies[str(item[0])] = body
+		root.add_child(body)
+		px_drawer_bodies[key] = body
 
 	_build_drawer_tool(px_drawer_bodies["tool"])
 	_build_drawer_color(px_drawer_bodies["color"])
 	_build_drawer_layer(px_drawer_bodies["layer"])
 	_build_drawer_anim(px_drawer_bodies["anim"])
 	_build_drawer_file(px_drawer_bodies["file"])
-	px_drawer_popup.add_child(pn)
-	add_child(px_drawer_popup)
-	_switch_px_drawer("tool")
-
-
-func _open_px_drawer(tab: String) -> void:
-	if px_drawer_popup == null:
-		return
-	if px_drawer_popup.visible and px_drawer_current == tab:
-		px_drawer_popup.hide()
-		return
-	_switch_px_drawer(tab)
-	var gp := get_global_position()
-	var vp := get_viewport().get_visible_rect().size
-	var w: float = clampf(size.x - 16.0, 320.0, maxf(320.0, vp.x - 16.0))
-	var x: float = clampf(gp.x + 8.0, 8.0, maxf(8.0, vp.x - w - 8.0))
-	var y: float = minf(gp.y + 50.0, maxf(50.0, vp.y - 180.0))
-	var max_h: float = maxf(200.0, vp.y - y - 12.0)
-	var body: Control = px_drawer_bodies[tab]
-	var h: float = clampf(maxf(360.0, body.get_combined_minimum_size().y + 96.0), 200.0, max_h)
-	px_drawer_popup.popup(Rect2i(int(x), int(y), int(w), int(h)))
-
-
-func _switch_px_drawer(tab: String) -> void:
-	px_drawer_current = tab
-	for k in px_drawer_btns.keys():
-		if str(k) == tab:
-			UIKit.set_tab_active(px_drawer_btns[k])
-		else:
-			UIKit.set_tab_inactive(px_drawer_btns[k])
-	for k in px_drawer_bodies.keys():
-		px_drawer_bodies[k].visible = str(k) == tab
 
 
 func _drawer_header(body: VBoxContainer, title: String) -> void:
@@ -1674,64 +1631,18 @@ func _restore_state() -> void:
 
 
 # ===========================================================================
-# 底部工具栏：箭头发送给 AI
+# 保存到项目：顶栏按钮立即导出当前画布
 # ===========================================================================
 
-func _build_bottom_bar() -> void:
-	# 不再设置常驻底栏：发送入口在顶栏，点击弹出窗口，编辑区完整留给画布。
-	send_popup = PopupPanel.new()
-	send_popup.name = "SendToAIPopup"
-	send_panel = UIKit.panel(UIKit.CARD, 12, UIKit.BORDER, 1, Vector4(14, 12, 14, 12))
-	var pv := UIKit.vbox(8)
-	var title := UIKit.label("发送给 AI", 14, UIKit.TEXT)
-	pv.add_child(title)
-	send_note = UIKit.text_edit("补充说明（可选），例如：帮我把配色改成夜晚风格")
-	send_note.custom_minimum_size = Vector2(300, 66)
-	pv.add_child(send_note)
-	var row := UIKit.hbox(8)
-	var sp2 := Control.new()
-	sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(sp2)
-	var cancel_b := UIKit.button("取消", "ghost", true)
-	cancel_b.pressed.connect(func(): send_popup.hide())
-	row.add_child(cancel_b)
-	var go_b := UIKit.button("发送 ↑", "primary", true)
-	go_b.pressed.connect(_do_send_to_ai)
-	row.add_child(go_b)
-	pv.add_child(row)
-	send_panel.add_child(pv)
-	send_popup.add_child(send_panel)
-	add_child(send_popup)
-
-
-func _open_send_popup() -> void:
-	if send_popup == null:
-		return
-	if send_note != null:
-		send_note.text = ""
-	var w: int = 340
-	var h: int = 186
-	send_popup.popup_centered(Vector2i(w, h))
-
-
-func _do_send_to_ai() -> void:
-	if not app.ui_handler.is_valid():
-		notify.emit("AI 面板未启用，无法发送")
-		if send_popup != null:
-			send_popup.hide()
-		return
-	var res: Dictionary = _export_current_for_ai()
-	if not bool(res.get("ok", false)):
+func _save_current_to_project() -> void:
+	var res: Dictionary = _export_current_to_project()
+	if bool(res.get("ok", false)):
+		notify.emit("已保存到项目：" + str(res.get("path", "")))
+	else:
 		notify.emit(str(res.get("error", "无法导出当前画布")))
-		return
-	var note := send_note.text.strip_edges() if send_note != null else ""
-	if send_popup != null:
-		send_popup.hide()
-	app.focus_panel_requested.emit("chat")
-	app.ui_request.emit("art_to_ai", {"path": str(res.get("path", "")), "note": note, "kind": str(res.get("kind", "pixel"))})
 
 
-func _export_current_for_ai() -> Dictionary:
+func _export_current_to_project() -> Dictionary:
 	if submode == "pixel":
 		_stop_frame_play()
 		var raw := px_path_edit.text.strip_edges()
@@ -1751,6 +1662,7 @@ func _export_current_for_ai() -> Dictionary:
 		if err != OK:
 			return {"ok": false, "error": "导出像素画失败（%d）" % err}
 		px_path_edit.text = raw
+		px_status.text = "已保存到项目：%s" % raw
 		_save_pixel_state()
 		app.notify_files_changed()
 		return {"ok": true, "path": Util.abs_to_res(abs_path, app.project_root), "kind": "pixel"}
@@ -1782,7 +1694,7 @@ func _export_current_for_ai() -> Dictionary:
 	if err2 != OK:
 		return {"ok": false, "error": "导出图片失败（%d）" % err2}
 	path_edit.text = raw2
-	image_status.text = "已导出并发送：%s · %d×%d" % [raw2, out.get_width(), out.get_height()]
+	image_status.text = "已保存到项目：%s · %d×%d" % [raw2, out.get_width(), out.get_height()]
 	_save_image_state()
 	app.notify_files_changed()
 	return {"ok": true, "path": Util.abs_to_res(abs2, app.project_root), "kind": "image"}

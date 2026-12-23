@@ -75,7 +75,7 @@ func build(p_app) -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 8)
 
-	add_child(UIKit.label("像素场景渲染（pixelcore 风格）：用「层 → 表面（形状/形态/材质/图案）+ 主光/填充光/点光源/雾/泛光」声明画面，本机逐像素算光并吸附到色板，支持循环帧动画与无头自检；AI 可用 pixel_scene_get / pixel_scene_edit / pixel_scene_render / pixel_scene_check 协作。", 12, UIKit.MUTED, true))
+	add_child(UIKit.label("像素场景渲染（pixelcore 风格）：用「层 → 表面（形状/形态/材质/图案）+ 主光/填充光/点光源/雾/泛光」声明画面，本机逐像素算光并吸附到色板，支持循环帧动画与无头自检，可导出 PNG 与精灵表。", 12, UIKit.MUTED, true))
 
 	# ---- 顶部工具条 ----
 	var bar := UIKit.flow(6, 5)

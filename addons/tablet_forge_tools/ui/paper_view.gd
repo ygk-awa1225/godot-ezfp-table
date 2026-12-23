@@ -70,7 +70,7 @@ func build(p_app) -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 8)
 
-	add_child(UIKit.label("纸艺场景渲染（papercraft 风格）：印刷卡纸剪片从地面折痕立起，带纸边厚度、受光浅边、同色系柔和投影、俯视暗角与纸纹颗粒；支持摆动循环与立起动画。AI 可用 paper_scene_get / paper_scene_edit / paper_scene_check / paper_scene_render 协作。", 12, UIKit.MUTED, true))
+	add_child(UIKit.label("纸艺场景渲染（papercraft 风格）：印刷卡纸剪片从地面折痕立起，带纸边厚度、受光浅边、同色系柔和投影、俯视暗角与纸纹颗粒；支持摆动循环与立起动画，可导出 PNG 与精灵表。", 12, UIKit.MUTED, true))
 
 	# ---- 顶部工具条 ----
 	var bar := UIKit.flow(6, 5)
@@ -231,7 +231,7 @@ func build(p_app) -> void:
 	var phead := UIKit.flow(6, 4)
 	phead.add_child(UIKit.label("纸片（由远到近）", 13, UIKit.TEXT))
 	add_btn = UIKit.button("添加卡纸", "ghost", true)
-	add_btn.tooltip_text = "在画面中央加一张通用卡纸（之后可用 JSON 或让 AI 细化）"
+	add_btn.tooltip_text = "在画面中央加一张通用卡纸（之后可在 JSON 或属性里细化）"
 	add_btn.pressed.connect(_on_add_card)
 	phead.add_child(add_btn)
 	pcv.add_child(phead)

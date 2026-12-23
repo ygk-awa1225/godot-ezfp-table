@@ -6,7 +6,7 @@
 extends VBoxContainer
 ## 顶栏「3D」主屏幕：3D 白盒编辑器。
 ## 左侧对象列表 + 参数面板；右侧可旋转/缩放/点选/拖动的 3D 预览；可导出 .tscn。
-## 数据与 AI 工具共用 App 的 blockout3d 管理器（res://.tablet_forge/blockout3d.json）。
+## 数据由 App 的 blockout3d 管理器读写（res://.tablet_forge/blockout3d.json）。
 
 signal fullscreen_requested(on: bool)
 
@@ -411,7 +411,7 @@ func _on_data_changed() -> void:
 		_rebuild_scene()
 		_refresh_count()
 		return
-	# 外部（AI 工具、设置）改动：整体刷新当前界面
+	# 外部改动：整体刷新当前界面
 	_reload_all()
 
 

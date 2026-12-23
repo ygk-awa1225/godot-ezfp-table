@@ -197,7 +197,7 @@ func export_code(sfx_items: Array, level_items: Array) -> Dictionary:
 			return {"ok": false, "error": "无法创建 scripts 目录"}
 	var ns_code := '''extends RefCounted
 class_name PFNamespace
-## 由像素工坊自动生成（顶栏「工具 → 命名空间」或 AI namespace_set）。重新生成会覆盖本文件。
+## 由像素工坊自动生成（顶栏「工具 → 命名空间」）。重新生成会覆盖本文件。
 ## 用法：PFNamespace.resolve("sfx.hit") 取路径 / 值；PFNamespace.ids("sfx") 列出某命名空间全部 id。
 
 const ENTRIES := %s
@@ -223,7 +223,7 @@ static func ids(ns: String = "") -> Array:
 	return out
 ''' % JSON.stringify(entries, "\t")
 	var audio_code := '''extends Node
-## 由像素工坊自动生成（顶栏「工具 → 命名空间」或 AI namespace_set）。重新生成会覆盖本文件。
+## 由像素工坊自动生成（顶栏「工具 → 命名空间」）。重新生成会覆盖本文件。
 ## 用法：PFAudio.play(self, "sfx.hit") / PFAudio.play(self, "sfx.hit", 0.8, 1.1)（音量倍率、音高倍率）。
 ## 需要作为自动加载 AutoLoad 或直接调用静态方法（无需实例化）。
 

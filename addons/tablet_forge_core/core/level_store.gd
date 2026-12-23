@@ -6,7 +6,7 @@
 extends RefCounted
 ## 快速关卡编辑器数据（res://.tablet_forge/levels.json）。
 ## 网格瓦片（内置 8 种像素原型色块）+ 实体标记（出生点 / 敌人 / 金币 / 道具 / 门 / NPC / 存档点 / 触发器）。
-## 顶栏「工具 → 关卡」与 AI 工具共用；支持导出 .tscn 快速原型场景。
+## 顶栏「工具 → 关卡」使用；支持导出 .tscn 快速原型场景。
 
 signal changed
 

@@ -4,35 +4,25 @@
 # 本文件为独立原创实现，不依赖任何第三方代码或音频素材。
 # =============================================================================
 extends RefCounted
-## 插件运行时总装：一份项目上下文，把权限、沙箱、记忆、会话、模型、MCP、内置工具与配乐/图像能力接在一起。
+## 像素工坊共享运行时：每个打开的工程一份上下文，统一管理配置、项目内数据目录
+## 与配乐 / 3D 白盒 / 音效库 / 关卡 / 命名空间 / 像素场景 / 纸艺场景引擎。
+## 所有工具数据都写在工程目录 res://.tablet_forge/ 下，随项目一起提交与迁移。
 
 const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 const ConfigStore = preload("res://addons/tablet_forge_core/core/config.gd")
-const Security = preload("res://addons/tablet_forge_core/core/security.gd")
-const Sandbox = preload("res://addons/tablet_forge_core/core/sandbox.gd")
-const Ledger = preload("res://addons/tablet_forge_core/core/ledger.gd")
-const MemoryStore = preload("res://addons/tablet_forge_core/core/memory.gd")
-const SessionStore = preload("res://addons/tablet_forge_core/core/session_store.gd")
-const McpClient = preload("res://addons/tablet_forge_core/core/mcp.gd")
-const Providers = preload("res://addons/tablet_forge_core/core/providers.gd")
 const MusicStudio = preload("res://addons/tablet_forge_core/core/music_studio.gd")
-const VirtualCmd = preload("res://addons/tablet_forge_core/core/vcmd.gd")
 const Blockout3D = preload("res://addons/tablet_forge_core/core/blockout3d.gd")
 const PixelScene = preload("res://addons/tablet_forge_core/core/pixel_scene.gd")
 const PaperScene = preload("res://addons/tablet_forge_core/core/paper_scene.gd")
-const SkillsLibrary = preload("res://addons/tablet_forge_core/core/skills_library.gd")
 const SfxLibrary = preload("res://addons/tablet_forge_core/core/sfx_library.gd")
 const LevelStore = preload("res://addons/tablet_forge_core/core/level_store.gd")
 const NamespaceRegistry = preload("res://addons/tablet_forge_core/core/namespace_registry.gd")
-const ToolRegistry = preload("res://addons/tablet_forge_core/core/tools.gd")
-const AgentLoop = preload("res://addons/tablet_forge_core/core/agent.gd")
 const EditorBridge = preload("res://addons/tablet_forge_core/core/editor_bridge.gd")
 const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 
 signal ui_request(action: String, payload: Dictionary)
 signal files_changed
 signal open_tool(kind: String, payload: Dictionary)
-signal focus_panel_requested(tab: String)
 signal ui_scale_changed
 signal ui_font_changed
 
@@ -41,26 +31,13 @@ var project_root: String = ""
 var data_dir: String = ""
 var boards_dir: String = ""
 var config_store
-var security
-var sandbox
-var ledger
-var memory
-var session_store
-var mcp
-var providers
 var music
-var vcmd
 var blockout3d
 var sfx
 var levels
 var namespaces
 var pixel_scene
 var paper_scene
-var skills
-var tools
-var agent
-var dev_page_view = null ## 顶栏「开发」主屏幕实例，供 AI 每轮读取整个开发页数据
-var ui_handler: Callable = Callable()
 
 var _scan_cb: Callable = Callable()
 var _reload_scene_cb: Callable = Callable()
@@ -71,7 +48,7 @@ static var _users: Array = []
 
 
 static func shared():
-	# 主插件与顶栏「画板 / 配乐」插件共用同一个 App（同一份配置、沙箱、配乐与 AI 会话）。
+	# 顶栏各工具插件共用同一个 App（同一份配置、数据目录与引擎）。
 	if _shared != null and _shared.host != null and is_instance_valid(_shared.host) and _shared.host.is_inside_tree():
 		return _shared
 	var base: Control = EditorInterface.get_base_control()
@@ -102,16 +79,6 @@ static func release(plugin: Object) -> void:
 
 
 func dispose() -> void:
-	# 断开 RefCounted 之间的循环引用（App <-> Agent / Tools）并释放节点与回调。
-	if agent != null:
-		agent.cancel()
-		agent.save_now()
-		agent.app = null
-		agent = null
-	if tools != null:
-		tools.app = null
-		tools = null
-	ui_handler = Callable()
 	_scan_cb = Callable()
 	_reload_scene_cb = Callable()
 	_settings_changed_cb = Callable()
@@ -121,29 +88,20 @@ func dispose() -> void:
 		host.free()
 	host = null
 	config_store = null
-	security = null
-	sandbox = null
-	ledger = null
-	memory = null
-	session_store = null
-	mcp = null
-	providers = null
 	music = null
-	vcmd = null
 	blockout3d = null
 	sfx = null
 	levels = null
 	namespaces = null
 	pixel_scene = null
 	paper_scene = null
-	skills = null
 
 
 func _init(p_host: Node) -> void:
 	host = p_host
 	project_root = Util.norm_for_compare(ProjectSettings.globalize_path("res://"))
-	var pid := project_root.sha256_text().substr(0, 12)
-	data_dir = Util.canonical_path(ProjectSettings.globalize_path("user://tablet_ai_forge/projects").path_join(pid))
+	# 插件数据全部写进工程目录 res://.tablet_forge/（随项目提交、换机不丢）。
+	data_dir = project_root.path_join(".tablet_forge")
 	boards_dir = data_dir.path_join("boards")
 	if not DirAccess.dir_exists_absolute(data_dir):
 		DirAccess.make_dir_recursive_absolute(data_dir)
@@ -152,25 +110,13 @@ func _init(p_host: Node) -> void:
 	config_store = ConfigStore.new(project_root)
 	UIKit.set_ui_scale(ui_scale())
 	UIKit.set_font_pack(ui_font_pack(), ui_font_file())
-	ledger = Ledger.new(data_dir)
-	sandbox = Sandbox.new(config_store, data_dir)
-	security = Security.new(config_store, data_dir)
-	memory = MemoryStore.new(config_store, data_dir)
-	session_store = SessionStore.new(data_dir)
-	mcp = McpClient.new(config_store, host)
-	providers = Providers.new(config_store, host, ledger)
 	music = MusicStudio.new(data_dir)
-	vcmd = VirtualCmd.new(data_dir)
 	sfx = SfxLibrary.new(project_root)
 	levels = LevelStore.new(project_root)
 	namespaces = NamespaceRegistry.new(project_root)
 	blockout3d = Blockout3D.new(project_root)
 	pixel_scene = PixelScene.new(project_root)
 	paper_scene = PaperScene.new(project_root)
-	skills = SkillsLibrary.new(project_root)
-	tools = ToolRegistry.new(self)
-	agent = AgentLoop.new(self)
-	agent.load_or_create()
 
 
 func set_editor_callbacks(on_scan: Callable, on_reload_scene: Callable, on_settings_changed: Callable) -> void:
@@ -197,12 +143,6 @@ func notify_project_settings_changed() -> void:
 
 func save_config() -> bool:
 	return config_store.save()
-
-
-## FPMakers 统一设置读取（跨模块启动 / 全屏等行为由总控面板写入 config 的 fpmakers 段）。
-func fpm_setting(key: String, fallback = null):
-	var seg: Dictionary = config_store.config.get("fpmakers", {})
-	return seg.get(key, fallback)
 
 
 ## 界面缩放：配置值 0 = 自动（Android / 触屏 130%，桌面 100%）；范围 70%–200%。
@@ -238,7 +178,6 @@ func ui_font_file() -> String:
 func set_ui_font(pack: String, file_path: String = "") -> bool:
 	var ok: bool = UIKit.set_font_pack(pack, file_path)
 	if not ok:
-		# UIKit.set_font_pack 失败时不改动已生效字体，这里也不写配置（last_font_error 留给调用方提示）
 		return false
 	var ui: Dictionary = config_store.config.get("ui", {})
 	ui["font"] = pack if pack != "" else "default"
@@ -247,10 +186,6 @@ func set_ui_font(pack: String, file_path: String = "") -> bool:
 	save_config()
 	ui_font_changed.emit()
 	return true
-
-
-func set_ui_preview(kind: String, payload: Dictionary) -> void:
-	ui_request.emit("ai_artifact", {"kind": kind, "data": payload})
 
 
 func data_path(rel: String) -> String:

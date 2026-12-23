@@ -6,7 +6,7 @@
 extends RefCounted
 ## 3D 白盒设计数据（res://.tablet_forge/blockout3d.json）。
 ## 用最少的方块 / 球体 / 圆柱 / 胶囊 / 平面 / 棱柱搭出 3D 关卡或场景布局，
-## 顶栏「3D」编辑器与 AI 工具共用同一份数据；可一键导出为 .tscn 继续在 Godot 里细化。
+## 顶栏「3D」编辑器使用；可一键导出为 .tscn 继续在 Godot 里细化。
 
 signal changed
 
@@ -144,7 +144,7 @@ func set_camera(d: Dictionary) -> void:
 	save_data()
 
 
-## 让「场景描述」读起来简洁：给 AI / 界面复用的一句话概览。
+## 让「场景描述」读起来简洁：给界面复用的一句话概览。
 func describe() -> String:
 	if objects.is_empty():
 		return "（白盒为空）"

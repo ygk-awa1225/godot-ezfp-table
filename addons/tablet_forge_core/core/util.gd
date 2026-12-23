@@ -6,7 +6,6 @@
 extends RefCounted
 ## 通用路径、JSON 与格式化工具。所有路径判断都基于规范化后的绝对路径。
 
-const APP_DIR := "user://tablet_ai_forge"
 
 
 static func now_iso() -> String:
@@ -69,8 +68,6 @@ static func slug(s: String, fallback: String = "x") -> String:
 	return out
 
 
-static func mcp_tool_name(server_id: String, tool_name: String) -> String:
-	return "mcp__" + slug(server_id, "srv") + "__" + slug(tool_name, "tool")
 
 
 static func _resolve_links(abs_path: String, depth: int) -> String:

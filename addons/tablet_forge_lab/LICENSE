@@ -2,18 +2,17 @@ MIT License
 
 Copyright (c) 2026 Pixel Forge Contributors
 
-本许可适用于「像素工坊 Pixel Forge」整套插件，包括以下 8 个目录：
-  - addons/fpmakers            （FPMakers 总控：模块登记 / 实时开关 / 统一设置）
-  - addons/tablet_forge_core   （共享内核：运行时 / 权限 / 沙箱 / 模型 / 工具）
-  - addons/tablet_forge        （AI 助手停靠面板）
-  - addons/tablet_forge_lab    （开发主屏幕：项目内容 / 画布）
-  - addons/tablet_forge_art    （像素画板主屏幕）
-  - addons/tablet_forge_music  （配乐触控轨道编辑器主屏幕）
-  - addons/tablet_forge_3d     （3D 白盒主屏幕）
-  - addons/tablet_forge_tools  （工具主屏幕：音效库 / 快速关卡 / 命名空间）
+本许可适用于「像素工坊 Pixel Forge」整套插件，包括以下 6 个目录：
+  - addons/tablet_forge_core   （共享内核库：App 运行时 / 配置 / UIKit / 配乐 / 3D 白盒 / 音效 / 关卡 / 命名空间 / 像素与纸艺场景引擎）
+  - addons/tablet_forge_lab    （顶栏「开发」编辑器插件：项目内容 / 项目规格 / 参考图标注 / 统计）
+  - addons/tablet_forge_art    （顶栏「画板」编辑器插件：像素画 / 图像编辑）
+  - addons/tablet_forge_music  （顶栏「配乐」编辑器插件：触控轨道与钢琴卷帘编辑器）
+  - addons/tablet_forge_3d     （顶栏「3D」编辑器插件：3D 白盒搭建）
+  - addons/tablet_forge_tools  （顶栏「工具」编辑器插件：音效库 / 快速关卡 / 命名空间 / 像素与纸艺场景）
 
 全部源码为独立原创实现，不含任何第三方代码或外部音频素材。
 所有 .gd 源文件顶部均带有 SPDX-License-Identifier: MIT 声明。
+插件数据全部写入工程目录 res://.tablet_forge/，随工程提交与迁移；不包含 AI 对话 / 模型 / MCP / 权限审批 / 沙箱等组件。
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

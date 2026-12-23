@@ -319,7 +319,7 @@ static func slice_sheet(src_res: String, cols: int, rows: int, out_dir: String, 
 	return {"ok": true, "src": src_res, "out_dir": out_clean, "cols": cols, "rows": rows, "cell_w": cw, "cell_h": ch, "count": saved.size(), "files": saved, "overlap_x": w - cw * cols, "overlap_y": h - ch * rows}
 
 
-## 把质检结果格式化成给 AI / 用户看的短报告
+## 把质检结果格式化成给用户看的短报告
 static func inspect_text(r: Dictionary) -> String:
 	if not bool(r.get("ok", false)):
 		return "质检失败：" + str(r.get("error", ""))

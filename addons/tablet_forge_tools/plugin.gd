@@ -80,8 +80,6 @@ func _maybe_auto_fullscreen() -> void:
 	if _auto_fs_done or _user_exited_fs or _fs_on:
 		return
 	_auto_fs_done = true
-	if app != null and not bool(app.fpm_setting("auto_fullscreen_touch", true)):
-		return
 	if OS.get_name() == "Android" or DisplayServer.is_touchscreen_available():
 		call_deferred("_set_fullscreen", true)
 

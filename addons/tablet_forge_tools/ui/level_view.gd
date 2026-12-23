@@ -218,7 +218,7 @@ func _set_status(text: String) -> void:
 func _on_data_changed() -> void:
 	if not _build_ok:
 		return
-	# 绘制 / AI 改动：只刷新画布与信息行，不重建关卡下拉与输入框
+	# 绘制 / 外部改动：只刷新画布与信息行，不重建关卡下拉与输入框
 	_update_info()
 	if canvas != null and is_instance_valid(canvas):
 		canvas.queue_redraw()

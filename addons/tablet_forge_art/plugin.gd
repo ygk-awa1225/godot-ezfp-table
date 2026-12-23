@@ -35,7 +35,7 @@ func _get_plugin_name() -> String:
 
 
 func _get_plugin_icon():
-	# 不在主屏幕放图标，避免占空间；关于信息在 AI 面板「设置 → 关于」。
+	# 不在主屏幕放图标，避免占空间。
 	return null
 
 
@@ -84,8 +84,6 @@ func _maybe_auto_fullscreen() -> void:
 	if _auto_fs_done or _user_exited_fs or _fs_on:
 		return
 	_auto_fs_done = true
-	if app != null and not bool(app.fpm_setting("auto_fullscreen_touch", true)):
-		return
 	if OS.get_name() == "Android" or DisplayServer.is_touchscreen_available():
 		call_deferred("_set_fullscreen", true)
 

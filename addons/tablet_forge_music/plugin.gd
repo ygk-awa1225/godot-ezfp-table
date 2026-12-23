@@ -6,7 +6,7 @@
 @tool
 extends EditorPlugin
 ## 顶栏「配乐」主屏幕：平板布局的配乐工作台，支持全屏（盖住编辑器两侧面板）。
-## 与 AI 面板共用同一个 App 和同一份配乐工程。
+## 与其它工具插件共用同一个 App 和同一份配乐工程（数据在 res://.tablet_forge/）。
 
 const AppScript = preload("res://addons/tablet_forge_core/core/app.gd")
 const MusicView = preload("res://addons/tablet_forge_music/ui/music_view.gd")
@@ -80,12 +80,10 @@ func _make_visible(visible: bool) -> void:
 
 
 func _maybe_auto_fullscreen() -> void:
-	# 手机 / 平板上第一次打开顶栏工具时默认全屏（可在 FPMakers 总控统一设置里关闭）。
+	# 手机 / 平板上第一次打开顶栏工具时默认全屏。
 	if _auto_fs_done or _user_exited_fs or _fs_on:
 		return
 	_auto_fs_done = true
-	if app != null and not bool(app.fpm_setting("auto_fullscreen_touch", true)):
-		return
 	if OS.get_name() == "Android" or DisplayServer.is_touchscreen_available():
 		call_deferred("_set_fullscreen", true)
 

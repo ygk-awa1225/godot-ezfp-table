@@ -4,7 +4,7 @@
 
 版本号的唯一事实源是仓库根目录的 VERSION 文件。
 正式版：语义化版本 X.Y.Z；测试版：X.Y.Z.<YYYYMMDDHHMM>（时间戳后缀，界面显示统一加 v 前缀）。
-本脚本负责把 VERSION 同步到所有派生位置，并在发版前做一致性校验：
+本脚本负责把 VERSION 同步到所有派生位置（全部 addons/*/plugin.cfg、version.gd、README 徽章、CHANGELOG），并在发版前做一致性校验：
 
   python3 tools/version.py show              # 打印当前版本
   python3 tools/version.py sync              # 从 VERSION 同步所有派生文件
@@ -51,7 +51,7 @@ VERSION_GD_TEMPLATE = """# =====================================================
 # 本文件由 tools/version.py 生成，请勿手工修改；版本号唯一来源 = 仓库根目录 VERSION 文件。
 # =============================================================================
 extends RefCounted
-## 像素工坊统一版本信息：所有插件模块、界面显示与协议握手共用同一个版本号。
+## 像素工坊统一版本信息：共享内核与五个顶栏插件共用同一个版本号。
 
 const VERSION := "{version}"
 const NAME := "Pixel Forge"
