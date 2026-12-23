@@ -4,7 +4,7 @@
 # 本文件为独立原创实现，不依赖任何第三方代码或音频素材。
 # =============================================================================
 extends RefCounted
-## Pixel Forge 音乐工作室：最多 8 轨 × 16–512 步（最长 32 小节，拖到底自动加长）的离线芯片合成器、采样器与音序器。
+## Pixel Forge 音乐工作室：最多 8 轨 × 16–2048 步（自由长度，拖到底自动加长）的离线芯片合成器、采样器与音序器。
 ## 人机共用同一份工程：25 键两八度音域（鼓组 16 件）、每音符时值/力度、每轨乐器（含 WAV 采样器）/和弦类型/音量/声像/延迟/音色滤波/效果链（混响/失真/降位/合唱/压缩/高通）/静音/独奏、摇摆与主音量、主效果。
 ## 多 Pattern 音型库 + Playlist 段落编排（歌曲模式），可渲染整曲。离线渲染为 44.1kHz 16-bit 立体声 WAV（循环无缝、效果尾音回卷、smpl 循环块），
 ## 可导出 / 导入标准 MIDI（SMF format 1）。不依赖任何音频素材或第三方代码。
@@ -14,7 +14,7 @@ const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 signal changed
 
 const STEPS := 16
-const MAX_STEPS := 512
+const MAX_STEPS := 2048
 const MAX_TRACKS := 8
 const SAMPLE_RATE := 44100
 const MELODIC_INSTRUMENTS := ["pluck", "bass", "pad", "sine", "triangle", "square", "saw", "pulse25", "pulse12", "bell", "organ", "lead", "chipbass", "sub", "fm", "brass", "strings", "flute", "marimba", "koto", "noise"]
@@ -24,11 +24,25 @@ const CHIP_INSTRUMENTS := ["square", "pulse25", "pulse12", "triangle", "saw", "l
 const MAX_PATTERNS := 16
 const MAX_PLAYLIST := 32
 const MAX_NOTE_LEN := 32
-const MAX_CLIP_BARS := 32
+const MAX_CLIP_BARS := 128
 const FX_KEYS := ["reverb", "drive", "crush", "chorus", "comp", "hp"]
 const MASTER_FX_KEYS := ["reverb", "drive", "crush", "comp"]
 const DEFAULT_DRUM_ROWS := ["kick", "snare", "hat", "openhat", "clap", "tom", "rim", "cowbell", "shaker", "crash", "ride", "clave", "woodblock", "conga", "zap", "sub808"]
 const CHORD_TYPES := ["off", "major", "minor", "maj7", "min7", "sus4", "power", "octave"]
+## 调式（参照 Bosca Ceoil Blue 的「音阶约束」机制）：卷帘开启锁定时，离调音会自动吸附到最近的调内音。
+const SCALE_OPTS := [["chromatic", "半音阶"], ["major", "自然大调"], ["minor", "自然小调"], ["penta", "五声音阶"], ["dorian", "多利亚"], ["mixolydian", "混合利底亚"], ["blues", "蓝调"]]
+const SCALE_INTERVALS := {
+	"chromatic": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+	"major": [0, 2, 4, 5, 7, 9, 11],
+	"minor": [0, 2, 3, 5, 7, 8, 10],
+	"penta": [0, 2, 4, 7, 9],
+	"dorian": [0, 2, 3, 5, 7, 9, 10],
+	"mixolydian": [0, 2, 4, 5, 7, 9, 10],
+	"blues": [0, 3, 5, 6, 7, 10]
+}
+const KEY_NAMES := ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+## 轨道默认包络宏（0 表示沿用音色预设；vib_depth 单位：音分 cents，1 半音 = 100）。
+const DEFAULT_ENV := {"atk": 0, "rel": 0, "vib_depth": 0, "vib_rate": 0.0, "vib_delay": 0}
 const CHORD_INTERVALS := {
 	"off": [0], "major": [0, 4, 7], "minor": [0, 3, 7], "maj7": [0, 4, 7, 11],
 	"min7": [0, 3, 7, 10], "sus4": [0, 5, 7], "power": [0, 7], "octave": [0, 12]
@@ -77,17 +91,13 @@ static func midi_to_freq(midi: int) -> float:
 	return 440.0 * pow(2.0, float(midi - 69) / 12.0)
 
 
+## 旋律轨音域覆盖完整 MIDI 0–127（C-1 到 G9），不再按乐器把音域锁死在两八度。
 static func default_rows_for(inst: String) -> Array:
 	if inst == "drumkit":
 		return DEFAULT_DRUM_ROWS.duplicate()
-	var base_midi := 60
-	if inst == "bass" or inst == "chipbass" or inst == "sub":
-		base_midi = 24
-	elif inst == "pad":
-		base_midi = 48
 	var out: Array = []
-	for i in range(25):
-		out.append(midi_to_note(base_midi + i))
+	for m in range(128):
+		out.append(midi_to_note(m))
 	return out
 
 
@@ -150,6 +160,7 @@ static func _make_track(id: String, name: String, inst: String, chord_type: Stri
 		"fx": _sanitize_fx({}),
 		"sample_path": "", "sample_root": "C4", "sample_gain": 1.0, "sample_loop": false,
 		"tune": 0.0, "duty": 0.0,
+		"env": _sanitize_env({}),
 		"rows": rows.duplicate(), "notes": ns, "lens": ls, "vels": vs
 	}
 	for k in extras.keys():
@@ -207,6 +218,8 @@ static func default_pattern(p_mode: String = "standard") -> Dictionary:
 	return {
 		"mode": "standard",
 		"bpm": 108, "steps": steps, "swing": 0, "master": 1.0,
+		"key": 0, "scale": "chromatic", "scale_lock": false,
+		"loop": {"enabled": false, "start": 0, "end": steps},
 		"master_fx": {"reverb": 0.0, "drive": 0.0, "crush": 0.0, "comp": 0.0},
 		"tracks": tracks,
 		"patterns": [{"name": "Pattern 1", "data": pat_data}],
@@ -251,6 +264,8 @@ static func _default_chip_pattern() -> Dictionary:
 	return {
 		"mode": "chip",
 		"bpm": 128, "steps": steps, "swing": 0, "master": 1.0,
+		"key": 0, "scale": "chromatic", "scale_lock": false,
+		"loop": {"enabled": false, "start": 0, "end": steps},
 		"master_fx": {"reverb": 0.0, "drive": 0.0, "crush": 0.0, "comp": 0.0},
 		"tracks": tracks,
 		"patterns": [{"name": "Pattern 1", "data": pat_data}],
@@ -460,9 +475,9 @@ func duration_sec(p: Dictionary = {}) -> float:
 	return float(int(use_p.get("steps", STEPS))) * 60.0 / bpm / 4.0
 
 
-## 步数按 16 步（1 小节）向上取整，16..512（最长 32 小节）；卷帘拖到底自动按 16 步加长。
+## 步数按 4 步（一拍）向上取整，16..2048；无小节机制，卷帘拖到底自动加长 32 步。
 static func _norm_steps(raw_steps: int) -> int:
-	var v: int = int(ceil(float(maxi(raw_steps, 16)) / 16.0)) * 16
+	var v: int = int(ceil(float(maxi(raw_steps, 16)) / 4.0)) * 4
 	return clampi(v, 16, MAX_STEPS)
 
 
@@ -485,7 +500,7 @@ func replace_from_ai(p: Dictionary, mode: String = "replace", track_id: String =
 		return {"ok": false, "error": "pattern 必须是对象"}
 	var base: Dictionary = pattern.duplicate(true)
 	if mode == "merge":
-		for k in ["mode", "bpm", "steps", "swing", "master", "master_fx", "play_mode", "playlist"]:
+		for k in ["mode", "bpm", "steps", "swing", "master", "master_fx", "play_mode", "playlist", "key", "scale", "scale_lock", "loop"]:
 			if p.get(k, null) != null:
 				base[k] = p[k]
 		var incoming = p.get("tracks", [])
@@ -526,6 +541,67 @@ func replace_from_ai(p: Dictionary, mode: String = "replace", track_id: String =
 	save_pattern()
 	changed.emit()
 	return {"ok": true, "pattern": pattern.duplicate(true)}
+
+
+## 某调式在某主音下的音级集合（0-11，升序）。
+static func scale_pcs(scale_key: String, key_idx: int) -> Array:
+	var iv = SCALE_INTERVALS.get(scale_key, SCALE_INTERVALS["chromatic"])
+	var out: Array = []
+	for v in iv:
+		out.append((int(v) + (key_idx % 12) + 12) % 12)
+	out.sort()
+	return out
+
+
+static func scale_label(scale_key: String) -> String:
+	for item in SCALE_OPTS:
+		if str(item[0]) == scale_key:
+			return str(item[1])
+	return "半音阶"
+
+
+static func key_label(key_idx: int) -> String:
+	return str(KEY_NAMES[clampi(key_idx, 0, 11)])
+
+
+static func is_in_scale(midi: int, key_idx: int, scale_key: String) -> bool:
+	if scale_key == "" or scale_key == "chromatic":
+		return true
+	return (((midi % 12) + 12) % 12) in scale_pcs(scale_key, key_idx)
+
+
+## 把任意 MIDI 音吸附到最近的调内音（等距时优先向上，平板点击更直觉）。
+static func snap_to_scale(midi: int, key_idx: int, scale_key: String) -> int:
+	if scale_key == "" or scale_key == "chromatic":
+		return midi
+	var pcs: Array = scale_pcs(scale_key, key_idx)
+	for d in range(0, 7):
+		for sgn in [0, 1, -1]:
+			var cand: int = midi + sgn * d
+			if cand >= 0 and cand <= 127 and ((cand % 12) in pcs):
+				return cand
+	return midi
+
+
+static func _sanitize_env(raw) -> Dictionary:
+	var src: Dictionary = raw if typeof(raw) == TYPE_DICTIONARY else {}
+	return {
+		"atk": clampi(int(round(float(src.get("atk", 0.0)))), 0, 800),
+		"rel": clampi(int(round(float(src.get("rel", 0.0)))), 0, 800),
+		"vib_depth": clampi(int(round(float(src.get("vib_depth", 0.0)))), 0, 200),
+		"vib_rate": clampf(float(src.get("vib_rate", 0.0)), 0.0, 12.0),
+		"vib_delay": clampi(int(round(float(src.get("vib_delay", 0.0)))), 0, 800)
+	}
+
+
+## 循环 A/B 以「步」为单位自由设置，不绑定任何小节网格。
+static func _sanitize_loop(raw, total_steps: int) -> Dictionary:
+	var src: Dictionary = raw if typeof(raw) == TYPE_DICTIONARY else {}
+	var cover: int = maxi(STEPS, int(maxi(total_steps, STEPS)))
+	var max_start: int = maxi(0, cover - 1)
+	var start: int = clampi(int(round(float(src.get("start", 0.0)))), 0, max_start)
+	var end: int = clampi(int(round(float(src.get("end", cover)))), start + 1, cover)
+	return {"enabled": bool(src.get("enabled", false)), "start": start, "end": end}
 
 
 static func _sanitize_fx(raw) -> Dictionary:
@@ -581,6 +657,9 @@ func validate_pattern(raw: Dictionary) -> Dictionary:
 		"swing": clampf(float(raw.get("swing", 0)), 0.0, 60.0),
 		"master": clampf(float(raw.get("master", 1.0)), 0.2, 1.5),
 		"master_fx": _sanitize_master_fx(raw.get("master_fx", {})),
+		"key": clampi(int(round(float(raw.get("key", 0)))), 0, 11),
+		"scale": str(raw.get("scale", "chromatic")) if SCALE_INTERVALS.has(str(raw.get("scale", "chromatic"))) else "chromatic",
+		"scale_lock": bool(raw.get("scale_lock", false)),
 		"tracks": []
 	}
 	var src_tracks = raw.get("tracks", [])
@@ -595,12 +674,12 @@ func validate_pattern(raw: Dictionary) -> Dictionary:
 		if not (inst in ALL_INSTRUMENTS):
 			inst = "pluck"
 		var is_drum: bool = inst == "drumkit"
-		# rows：旧版 8 音阶自动升级为完整两八度（25 键）/ 鼓组 16 件
+		# rows：旧版 8 音阶自动升级为完整 MIDI 0-127 / 鼓组 16 件
 		var rows: Array = []
 		var raw_rows = t.get("rows", [])
 		if typeof(raw_rows) == TYPE_ARRAY:
 			for r in raw_rows:
-				if rows.size() >= 32:
+				if rows.size() >= 128:
 					break
 				var rs := str(r).strip_edges()
 				if rs != "":
@@ -651,6 +730,7 @@ func validate_pattern(raw: Dictionary) -> Dictionary:
 			"sample_loop": bool(t.get("sample_loop", false)),
 			"tune": clampf(float(t.get("tune", 0.0)), -24.0, 24.0),
 			"duty": clampf(float(t.get("duty", 0.0)), 0.0, 50.0),
+			"env": _sanitize_env(t.get("env", {})),
 			"rows": rows,
 			"notes": san["notes"],
 			"lens": san["lens"],
@@ -703,6 +783,7 @@ func validate_pattern(raw: Dictionary) -> Dictionary:
 		pl.append({"pat": active, "start": 0, "len": steps_v})
 	out["playlist"] = pl
 	out["play_mode"] = "song" if str(raw.get("play_mode", "pattern")) == "song" else "pattern"
+	out["loop"] = _sanitize_loop(raw.get("loop", {}), maxi(steps_v, clips_total_steps(pl)))
 	return out
 
 
@@ -761,7 +842,7 @@ func toggle_cell(track_idx: int, step: int, note: String = "") -> Dictionary:
 	if step < 0 or step >= st:
 		return {"ok": false, "error": "步数越界"}
 	var rows: Array = tr.get("rows", ["C4"])
-	var pitch: String = note if note != "" else str(rows[0])
+	var pitch: String = note if note != "" else ("C4" if "C4" in rows else (str(rows[0]) if not rows.is_empty() else "C4"))
 	var cell: Array = _note_list(notes[step])
 	var active := false
 	if cell.has(pitch):
@@ -1002,10 +1083,10 @@ func rename_pattern(idx: int, p_name: String) -> void:
 	set_pattern(p)
 
 
-## 把单个 playlist 项归一成 clip：{pat, start, len}（单位为步，按 16 步=1 小节吸附）。
+## 把单个 playlist 项归一成 clip：{pat, start, len}（单位为步，自由定位不按小节吸附）。
 ## 旧版整数写法（一个 int = 一段 Pattern）按顺序自动展开成 clip，便于旧存档迁移。
 func _norm_clip(v, fallback_idx: int, pat_count: int, st: int) -> Dictionary:
-	var per_bar: int = STEPS
+	var per_bar: int = 4
 	if typeof(v) == TYPE_DICTIONARY:
 		var pat_i: int = clampi(int(v.get("pat", fallback_idx)), 0, maxi(0, pat_count - 1))
 		var stt: int = maxi(0, int(v.get("start", 0)))
@@ -1038,7 +1119,7 @@ func playlist_clips(p: Dictionary = {}) -> Array:
 	return out
 
 
-## 编排总步数 = 所有 clip 的最远结束点（至少 1 小节）。
+## 编排总步数 = 所有 clip 的最远结束点（至少 16 步）。
 static func clips_total_steps(clips: Array) -> int:
 	var mx: int = STEPS
 	for c in clips:
@@ -1548,6 +1629,12 @@ func _render_track_notes(tb: PackedFloat32Array, tr: Dictionary, step_samples: i
 	var tune_semi: float = clampf(float(tr.get("tune", 0.0)), -24.0, 24.0)
 	var freq_mul: float = pow(2.0, tune_semi / 12.0)
 	var duty_pct: float = clampf(float(tr.get("duty", 0.0)), 0.0, 50.0)
+	var env: Dictionary = tr.get("env", {})
+	var atk_ms: float = clampf(float(env.get("atk", 0.0)), 0.0, 800.0)
+	var rel_ms: float = clampf(float(env.get("rel", 0.0)), 0.0, 800.0)
+	var vib_depth: float = clampf(float(env.get("vib_depth", 0.0)), 0.0, 200.0)
+	var vib_rate: float = clampf(float(env.get("vib_rate", 0.0)), 0.0, 12.0)
+	var vib_delay: float = clampf(float(env.get("vib_delay", 0.0)), 0.0, 800.0)
 	var chord_type := _norm_chord_type(tr.get("chord_type", "major" if bool(tr.get("chord", false)) else "off"))
 	var chord_intervals: Array = CHORD_INTERVALS.get(chord_type, [0]) if (not is_drum and not is_sampler) else [0]
 	for step in range(total_steps):
@@ -1593,10 +1680,10 @@ func _render_track_notes(tb: PackedFloat32Array, tr: Dictionary, step_samples: i
 				var iv: int = int(intervals[ii])
 				var m2: int = clampi(midi + iv, 0, 127)
 				var amp: float = poly_gain * (1.0 if ii == 0 else 0.62)
-				_render_pitched(tb, start_idx, dur_smp, inst, midi_to_freq(m2) * freq_mul, amp, step * 17 + ti * 5 + ni * 7 + ii * 3 + 1, duty_pct)
+				_render_pitched(tb, start_idx, dur_smp, inst, midi_to_freq(m2) * freq_mul, amp, step * 17 + ti * 5 + ni * 7 + ii * 3 + 1, duty_pct, atk_ms, rel_ms, vib_depth, vib_rate, vib_delay)
 
 
-func _render_pitched(tb: PackedFloat32Array, start_idx: int, dur_samples: int, inst: String, freq: float, gain: float, _seed_val: int, duty_pct: float = 0.0) -> void:
+func _render_pitched(tb: PackedFloat32Array, start_idx: int, dur_samples: int, inst: String, freq: float, gain: float, _seed_val: int, duty_pct: float = 0.0, atk_ms: float = 0.0, rel_ms: float = 0.0, vib_depth: float = 0.0, vib_rate: float = 0.0, vib_delay: float = 0.0) -> void:
 	var total := tb.size()
 	if start_idx < 0 or start_idx >= total or dur_samples <= 0 or freq <= 0.0:
 		return
@@ -1717,6 +1804,15 @@ func _render_pitched(tb: PackedFloat32Array, start_idx: int, dur_samples: int, i
 	if is_pad:
 		atk_sec = minf(atk_sec, dur_sec * 0.3)
 		rel_sec = minf(rel_sec, maxf(dur_sec * 0.35, 0.02))
+	# 轨道包络宏（FamiStudio 式乐器包络）：0 = 沿用当前音色预设；>0 时覆盖起音/释音时长
+	if atk_ms > 0.5:
+		atk_sec = clampf(atk_ms / 1000.0, 0.001, maxf(dur_sec * 0.5, 0.002))
+	if rel_ms > 0.5:
+		rel_sec = clampf(rel_ms / 1000.0, 0.004, maxf(dur_sec * 0.85, 0.006))
+	var use_vib: bool = vib_depth > 0.5 and inst != "noise"
+	var vib_ratio: float = vib_depth / 1200.0
+	var vib_hz: float = vib_rate if vib_rate > 0.05 else 5.5
+	var vib_delay_sec: float = vib_delay / 1000.0
 	var inv_sr := 1.0 / sr
 	var hold_gain: float = 1.0 - 0.24 * exp(-dur_sec * sustain_drop)
 	var prng := RandomNumberGenerator.new()
@@ -1730,9 +1826,17 @@ func _render_pitched(tb: PackedFloat32Array, start_idx: int, dur_samples: int, i
 		duty_eff = 0.125
 	if duty_pct > 0.0 and (inst == "square" or inst == "pulse25" or inst == "pulse12" or inst == "lead"):
 		duty_eff = clampf(duty_pct / 100.0, 0.03, 0.5)
+	var p_acc: float = 0.0
 	for i in range(n):
 		var t := float(i) * inv_sr
 		var p := w * float(i)
+		if use_vib:
+			p = p_acc
+			var vmod: float = 1.0
+			var vd: float = t - vib_delay_sec
+			if vd > 0.0:
+				vmod += vib_ratio * minf(vd / 0.12, 1.0) * sin(TAU * vib_hz * vd)
+			p_acc += w * vmod
 		var x := 0.0
 		if inst == "pluck":
 			var tri: float = 2.0 * absf(2.0 * (p / TAU - floor(p / TAU + 0.5))) - 1.0
@@ -2042,8 +2146,9 @@ func render_track_note_stream(track_idx: int, notes, dur_sec: float = 0.5) -> Au
 		return render_note_stream("pluck", notes, dur_sec)
 	var tr: Dictionary = tracks[track_idx]
 	var inst := str(tr.get("instrument", "pluck"))
+	var env: Dictionary = tr.get("env", {})
 	if inst != "sampler":
-		return render_note_stream(inst, notes, dur_sec, str(tr.get("chord_type", "off")), float(tr.get("duty", 0.0)), float(tr.get("tune", 0.0)))
+		return render_note_stream(inst, notes, dur_sec, str(tr.get("chord_type", "off")), float(tr.get("duty", 0.0)), float(tr.get("tune", 0.0)), env)
 	var dur_samples: int = maxi(int(round(dur_sec * SAMPLE_RATE)), 400)
 	var buf := PackedFloat32Array()
 	buf.resize(dur_samples)
@@ -2084,7 +2189,12 @@ func render_stream() -> AudioStreamWAV:
 
 
 ## 试听一个音或一组音（和弦）。notes 可为单个音名 String 或音名数组。
-func render_note_stream(inst: String, notes, dur_sec: float = 0.32, chord_type: String = "off", duty_pct: float = 0.0, tune_semi: float = 0.0) -> AudioStreamWAV:
+func render_note_stream(inst: String, notes, dur_sec: float = 0.32, chord_type: String = "off", duty_pct: float = 0.0, tune_semi: float = 0.0, env: Dictionary = {}) -> AudioStreamWAV:
+	var atk_ms: float = clampf(float(env.get("atk", 0.0)), 0.0, 800.0)
+	var rel_ms: float = clampf(float(env.get("rel", 0.0)), 0.0, 800.0)
+	var vib_depth: float = clampf(float(env.get("vib_depth", 0.0)), 0.0, 200.0)
+	var vib_rate: float = clampf(float(env.get("vib_rate", 0.0)), 0.0, 12.0)
+	var vib_delay: float = clampf(float(env.get("vib_delay", 0.0)), 0.0, 800.0)
 	var inst_v: String = inst if inst in ALL_INSTRUMENTS else "pluck"
 	var fmul: float = pow(2.0, clampf(tune_semi, -24.0, 24.0) / 12.0)
 	var dur_samples: int = maxi(int(round(dur_sec * SAMPLE_RATE)), 400)
@@ -2117,7 +2227,7 @@ func render_note_stream(inst: String, notes, dur_sec: float = 0.32, chord_type: 
 				var iv: int = int(intervals[ii])
 				var m2: int = clampi(midi + iv, 0, 127)
 				var amp: float = 0.8 * poly * (1.0 if ii == 0 else 0.62)
-				_render_pitched(buf, 0, dur_samples, inst_v, midi_to_freq(m2) * fmul, amp, 7 + ii * 3, duty_pct)
+				_render_pitched(buf, 0, dur_samples, inst_v, midi_to_freq(m2) * fmul, amp, 7 + ii * 3, duty_pct, atk_ms, rel_ms, vib_depth, vib_rate, vib_delay)
 	var bytes := PackedByteArray()
 	bytes.resize(dur_samples * 2)
 	for i in range(dur_samples):

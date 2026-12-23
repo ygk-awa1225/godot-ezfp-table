@@ -8,9 +8,13 @@ extends RefCounted
 ## 所有工具共用 App 的一份上下文与权限网关；helper（省钱代理）只允许三个只读项目内工具。
 
 const Util = preload("res://addons/tablet_forge_core/core/util.gd")
+const PixelScene = preload("res://addons/tablet_forge_core/core/pixel_scene.gd")
+const PaperScene = preload("res://addons/tablet_forge_core/core/paper_scene.gd")
+const AssetToolkit = preload("res://addons/tablet_forge_core/core/asset_toolkit.gd")
+const MusicStudio = preload("res://addons/tablet_forge_core/core/music_studio.gd")
 
 const IGNORED_DIRS := [".godot", ".tablet_forge", ".git", ".svn", ".hg"]
-const MUTATING := ["write_file", "delete_path", "move_path", "make_dir", "fetch_url", "edit_scene", "create_scene", "project_setting_set", "run_command", "image_edit", "music_export_wav", "music_export_midi", "music_import_midi"]
+const MUTATING := ["write_file", "delete_path", "move_path", "make_dir", "fetch_url", "edit_scene", "create_scene", "project_setting_set", "run_command", "image_edit", "music_export_wav", "music_export_midi", "music_import_midi", "blockout3d_edit", "blockout3d_export", "sfx_import", "sfx_update", "sfx_remove", "level_edit", "level_export", "namespace_set", "pixel_scene_edit", "pixel_scene_render", "paper_scene_edit", "paper_scene_render", "asset_greenscreen", "asset_slice_sheet"]
 const HELPER_TOOLS := ["list_dir", "read_file", "search_files"]
 
 var app
@@ -58,6 +62,7 @@ func _on(key: String) -> bool:
 
 func get_openai_tools() -> Array:
 	var t: Array = []
+	t.append(_fn("dev_page_get", "读取整个「开发」页的实时数据：项目主要内容/范围/发布标准、画布节点与连线、想法/补充描述、参考图路径与标注、步骤清单与完成状态、七宗罪守则与守门开关、过程统计。每轮系统提示已自动注入摘要；本工具用于按需取完整结构化数据。", {}))
 	if _on("files"):
 		t.append(_fn("list_dir", "列出目录内容。默认 res://；depth 1-3。项目外目录会触发用户审批。", {"path": _p_string("目录路径，默认 res://"), "depth": _p_int("递归深度 1-3，默认 1", {"minimum": 1, "maximum": 3})}))
 		t.append(_fn("read_file", "读取文本文件。大文件请指定 start_line/end_line（1 起始，end_line=0 表示到结尾）。二进制文件不可读。", {"path": _p_string("文件路径，如 res://scripts/player.gd"), "start_line": _p_int("起始行，默认 1"), "end_line": _p_int("结束行（含），0 表示到结尾")}, ["path"]))
@@ -86,11 +91,45 @@ func get_openai_tools() -> Array:
 		t.append(_fn("image_info", "读取图片基本信息：宽高、透明通道、文件大小。", {"path": _p_string("图片路径，如 res://art/player.png")}, ["path"]))
 		t.append(_fn("image_edit", "用图像编辑器引擎编辑图片并保存为 png/jpg/webp。operations 按顺序执行：resize{width,height}、crop{x,y,width,height}、rotate{degrees:90/180/270}、flip_h、flip_v、grayscale、brightness{factor}、contrast{factor}、saturation{factor}、blur{radius}、fill{color, x?,y?,width?,height?}、rect{x,y,width,height,color,filled,line_width}、ellipse{x,y,width,height,color,filled,line_width}、line{from:[x,y],to:[x,y],color,width}、pixel{x,y,color}。颜色可写 \"#rrggbb\" 或 [r,g,b,a]（0-1）。保存后会在对话区显示可编辑预览（或打开完整画板继续手改）。覆盖已有文件需确认。", {"path": _p_string("源图片路径"), "output": _p_string("输出路径（png/jpg/jpeg/webp）；可与源相同"), "operations": _p_arr("操作数组", {"type": "object"})}, ["path", "output", "operations"]))
 	if _on("music"):
-		t.append(_fn("music_get_pattern", "读取当前配乐工程：mode（standard 标准 / chip 8bit 简化）、bpm、swing、steps（16/32/64/128，每小节 16 步，最长 8 小节）、master、主效果 master_fx、多 Pattern 音型库 patterns/active_pattern、歌曲编排 playlist/play_mode 与最多 8 条轨道的完整混音/效果/音符/时值/力度。每步音符为 null 或音名（如 C4；鼓组用 kick/snare/hat/openhat/clap/tom/rim/cowbell/shaker/crash/ride/clave/woodblock/conga/zap/sub808）。", {}))
-		t.append(_fn("music_set_pattern", "修改配乐工程并在对话区显示内嵌钢琴卷帘预览（用户可直接点格、拖动、右键删除）；完整工作台在顶栏「配乐」。mode=replace 全量替换；merge 按轨道 id 合并并更新 mode/bpm/swing/steps/master/master_fx/play_mode/playlist；clear_track 清空 track_id 轨道。pattern 结构：{mode:standard|chip, bpm:40-240, swing:0-60, steps:16|32|64|128, master:0.2-1.5, master_fx:{reverb,drive,crush,comp:0-100}, play_mode:pattern|song, playlist:[pattern 索引...], active_pattern:索引, patterns:[{name,data:{轨道id:{notes,lens,vels}}}], tracks:[{id,name,instrument,chord_type,volume:0-1.5,pan:-1..1,echo:0-100,tone:0-100,mute,solo,fx:{reverb,drive,crush,chorus,comp,hp:0-100},sample_path,sample_root,sample_gain,sample_loop,rows:[音名或鼓名...],notes:[每步 null/音名...],lens:[每步时值 1-8 步],vels:[每步力度 1-127]}]}。instrument 可选 pluck/bass/pad/sine/triangle/square/saw/pulse25/pulse12/bell/organ/lead/chipbass/sub/fm/brass/strings/flute/marimba/koto/noise/drumkit/sampler（sampler 用 sample_path 指向 WAV 并按 sample_root 变调）；mode=chip 的 8bit 简化工程建议只用 square/pulse25/pulse12/triangle/saw/drumkit，界面会隐藏混响/合唱/压缩/延迟/采样器；标准工程本身已包含这些 8bit 音色与降位效果；chord_type 可选 off/major/minor/maj7/min7/sus4/power/octave；pan 声像、echo 附点八分延迟、tone 低通亮度；fx 每轨效果链（混响/失真/降位/合唱/压缩/高通）；旋律轨 rows 默认 25 键（C4–C6 / 贝斯 C1–C3 / pad C3–C5），鼓组默认 16 件。", {"pattern": _p_obj("pattern 对象；clear_track 时可省略"), "mode": _p_string("replace / merge / clear_track，默认 replace"), "track_id": _p_string("clear_track 时的轨道 id")}, []))
+		t.append(_fn("music_get_pattern", "读取当前配乐工程：mode（standard 标准 / chip 8bit 简化）、bpm、swing、steps（16–2048，按 4 步一拍向上取整，自由长度无小节机制）、master、主效果 master_fx、多 Pattern 音型库 patterns/active_pattern、歌曲编排 playlist/play_mode 与最多 8 条轨道的完整混音/效果/音符/时值/力度。每步音符为 null 或音名（如 C4；鼓组用 kick/snare/hat/openhat/clap/tom/rim/cowbell/shaker/crash/ride/clave/woodblock/conga/zap/sub808）。另含调式锁定 key(主音 0-11，C=0)/scale(chromatic|major|minor|penta|dorian|mixolydian|blues)/scale_lock（true 时界面绘制/拖动自动吸附调内音）、循环区间 loop{enabled,start,end（自由步号，不按小节对齐）}、每轨包络宏 env{atk,rel 0-800ms, vib_depth 0-200 音分, vib_rate 0-12Hz, vib_delay 0-800ms，0 表示跟随音色预设}。", {}))
+		t.append(_fn("music_set_pattern", "修改配乐工程并在对话区显示内嵌钢琴卷帘预览（用户可直接点格、拖动、长按删除）；完整工作台在顶栏「配乐」。mode=replace 全量替换；merge 按轨道 id 合并并更新 mode/bpm/swing/steps/key/scale/scale_lock/loop/master/master_fx/play_mode/playlist；clear_track 清空 track_id 轨道。pattern 结构：{mode:standard|chip, bpm:40-240, swing:0-60, steps:16–2048（4 的倍数）, key:0-11(主音，C=0), scale:chromatic|major|minor|penta|dorian|mixolydian|blues, scale_lock:bool(绘制吸附调内音), loop:{enabled,start,end}(循环区间，自由步号无小节对齐), master:0.2-1.5, master_fx:{reverb,drive,crush,comp:0-100}, play_mode:pattern|song, playlist:[pattern 索引...], active_pattern:索引, patterns:[{name,data:{轨道id:{notes,lens,vels}}}], tracks:[{id,name,instrument,chord_type,volume:0-1.5,pan:-1..1,echo:0-100,tone:0-100,mute,solo,fx:{reverb,drive,crush,chorus,comp,hp:0-100},env:{atk:0-800,rel:0-800,vib_depth:0-200(音分),vib_rate:0-12(Hz),vib_delay:0-800(ms)}(0=跟随预设),sample_path,sample_root,sample_gain,sample_loop,rows:[音名或鼓名...],notes:[每步 null/音名...],lens:[每步时值 1-8 步],vels:[每步力度 1-127]}]}。instrument 可选 pluck/bass/pad/sine/triangle/square/saw/pulse25/pulse12/bell/organ/lead/chipbass/sub/fm/brass/strings/flute/marimba/koto/noise/drumkit/sampler（sampler 用 sample_path 指向 WAV 并按 sample_root 变调）；mode=chip 的 8bit 简化工程建议只用 square/pulse25/pulse12/triangle/saw/drumkit，界面会隐藏混响/合唱/压缩/延迟/采样器；标准工程本身已包含这些 8bit 音色与降位效果；chord_type 可选 off/major/minor/maj7/min7/sus4/power/octave；pan 声像、echo 附点八分延迟、tone 低通亮度；fx 每轨效果链（混响/失真/降位/合唱/压缩/高通）；旋律轨 rows 覆盖完整 MIDI 0–127（C-1 到 G9，卷帘用 25 半音可视窗 + 音域拖动条），鼓组默认 16 件。", {"pattern": _p_obj("pattern 对象；clear_track 时可省略"), "mode": _p_string("replace / merge / clear_track，默认 replace"), "track_id": _p_string("clear_track 时的轨道 id")}, []))
 		t.append(_fn("music_export_wav", "把当前配乐渲染导出为 WAV（16-bit 立体声 44100Hz 无缝循环，含混音、效果链、主效果；附带 smpl 循环块，Godot 导入选 Detect From WAV 即自动循环）。song=true 时按 Playlist 编排导出整首歌曲，否则导出当前 Pattern。默认存到 res://audio/theme.wav；覆盖已有文件需确认。", {"path": _p_string("输出 .wav 路径"), "song": _p_bool("是否按歌曲编排导出整首（默认 false 只导当前 Pattern）")}, []))
 		t.append(_fn("music_export_midi", "把当前配乐导出为标准 MIDI 文件（format 1，多轨，含速度与鼓通道），可导入 DAW 或继续编辑。song=true 时导出整首歌曲编排。默认存到 res://audio/theme.mid；覆盖已有文件需确认。", {"path": _p_string("输出 .mid 路径"), "song": _p_bool("是否按歌曲编排导出整首（默认 false）")}, []))
 		t.append(_fn("music_import_midi", "从项目内或已授权路径的 .mid 文件导入 MIDI，替换当前配乐工程（按通道拆分为最多 8 轨，鼓通道 10 映射到鼓组，按音域自动生成钢琴卷帘行，量化到 16 分音符）。", {"path": _p_string("要导入的 .mid / .midi 路径")}, ["path"]))
+	if _on("sfx"):
+		t.append(_fn("sfx_list", "列出音效库（顶栏「工具 → 音效」）：每条的 id（代码里引用为 sfx.<id>）、标题、项目内路径、音量、音高、是否循环。", {}))
+		t.append(_fn("sfx_import", "把一个音频文件登记到音效库（wav / ogg / mp3，≤30MB）。src 可为项目内 res:// 路径或经授权的项目外路径；copy=true 时复制到 res://audio/sfx/<id>.<ext>；id 留空则从文件名生成（小写字母/数字/下划线），重名自动加后缀；overwrite=true 且 id 已存在时替换该条目并另存文件名。返回最终 id 与路径。", {"src": _p_string("音频文件路径（res:// 或已授权的外部路径）"), "id": _p_string("可选音效 id，如 hit / jump / coin"), "title": _p_string("可选显示名"), "copy": _p_bool("是否复制到项目 res://audio/sfx/（默认 true）"), "overwrite": _p_bool("id 已存在时是否替换条目（默认 false）"), "tags": _p_string("可选标签"), "loop": _p_bool("是否循环")}, ["src"]))
+		t.append(_fn("sfx_update", "修改音效条目的标题 / 音量（0-2）/ 音高（0.25-4）/ 是否循环 / 标签。", {"id": _p_string("音效 id（如 hit）"), "title": _p_string("标题"), "volume": {"type": "number", "description": "音量倍率 0-2"}, "pitch": {"type": "number", "description": "音高倍率 0.25-4"}, "loop": _p_bool("是否循环"), "tags": _p_string("标签")}, ["id"]))
+		t.append(_fn("sfx_remove", "把音效条目从音效库移出（不删除音频文件本身）。", {"id": _p_string("音效 id")}, ["id"]))
+	if _on("levels"):
+		t.append(_fn("level_get", "读取快速关卡数据（顶栏「工具 → 关卡」）：不传 id 时返回关卡列表与当前关卡；传 id 返回该关卡。返回含宽度/高度/tile_size、tiles 网格及字符图、objects 实体（kind：spawn/enemy/coin/item/door/npc/checkpoint/trigger）。", {"id": _p_string("可选关卡 id")}, []))
+		t.append(_fn("level_edit", "编辑快速关卡并保存到 res://.tablet_forge/levels.json（不直接改项目代码；用户在顶栏「工具 → 关卡」看到并可继续画）。operations 按顺序执行，任一失败则全部回滚。支持 op：create（name,width 40,height 22,tile_size 32）、select（id）、update（id?, name?, width?, height?, tile_size?，改尺寸保留内容）、set_tile（id?, x, y, tile 0-8）、paint_rect（id?, x,y,w,h,tile）、place_object（id?, kind, x, y, name?，同格替换）、remove_object（id?, x,y 或 obj_id）、clear（id?）、remove_level（id）。tile 0 空 / 1 草 / 2 土 / 3 石 / 4 水 / 5 木 / 6 墙 / 7 路 / 8 危险。", {"operations": _p_arr("操作数组，如 [{\"op\":\"paint_rect\",\"x\":0,\"y\":18,\"w\":40,\"h\":4,\"tile\":2}]", {"type": "object"})}, ["operations"]))
+		t.append(_fn("level_export", "把关卡导出为可运行原型：path 以 .tscn 结尾导出 Node2D 场景（瓦片按行合并为 Polygon2D，实体为带 kind meta 的 Marker2D）；以 .json 结尾导出关卡 JSON。默认 res://levels/<id>.tscn。覆盖已有文件需确认并会先记入回合快照。", {"id": _p_string("关卡 id，留空为当前关卡"), "path": _p_string("输出路径 .tscn 或 .json，默认 res://levels/<id>.tscn")}, []))
+	if _on("nameids"):
+		t.append(_fn("namespace_list", "列出统一命名空间 id：sfx.<id>（音效路径、音量、音高、循环）、level.<id>（关卡数据）、以及用户自定义 app.* / ui.* 等；可传 namespace 过滤（如 sfx / level / ui）。", {"namespace": _p_string("可选命名空间过滤")}, []))
+		t.append(_fn("namespace_set", "维护自定义命名空间并生成代码脚本（res://scripts/pf_namespace.gd 与 res://scripts/pf_audio.gd）。op=set 新增/更新 id（如 ui.title → “像素勇者” 或 res:// 路径；不能使用保留的 sfx./level. 前缀）；op=remove 删除自定义 id；op=export 只重新生成脚本。默认每次都会重新生成脚本（刷新 sfx./level. 条目）。", {"op": _p_string("set / remove / export，默认 set"), "id": _p_string("命名空间 id，如 ui.title"), "value": _p_string("值或 res:// 路径"), "note": _p_string("可选备注")}, []))
+	if _on("blockout3d"):
+		t.append(_fn("blockout3d_get", "读取当前 3D 白盒设计（顶栏「3D」页）：返回对象列表与摘要。每个对象有 id、name、kind（box 方块 / sphere 球体 / cylinder 圆柱 / capsule 胶囊 / plane 平面 / prism 棱柱）、pos [x,y,z]、rot [x,y,z]（角度）、size [x,y,z]、color（#RRGGBB）。用于 3D 关卡 / 场景布局规划、以及导出场景前检查。", {}))
+		t.append(_fn("blockout3d_edit", "编辑 3D 白盒对象并保存到 res://.tablet_forge/blockout3d.json（不直接改项目代码；用户可在顶栏「3D」页看到并继续拖动 / 改参数）。operations 按顺序执行，任一失败则全部不保存。支持 op：add（name, kind, pos, rot, size, color，可带 id）、update（id + 要改的字段）、remove（id）、clear（清空全部）、set_camera（yaw, pitch, distance, target）。坐标单位约等于米；平面 plane 只用 x/z 缩放。最多 160 个对象；导出 .tscn 用 blockout3d_export。", {"operations": _p_arr("操作数组，如 [{\"op\":\"add\",\"name\":\"地面\",\"kind\":\"box\",\"size\":[12,0.2,12]}]", {"type": "object"})}, ["operations"]))
+		t.append(_fn("blockout3d_export", "把当前 3D 白盒导出为可继续在 Godot 里细化的 .tscn 场景（每个对象一个带基础材质与变换的 MeshInstance3D，根节点 Node3D）。只能写到项目内 res:// 且以 .tscn 结尾；已存在文件按“修改场景”权限策略确认。导出前会记入回合快照。", {"path": _p_string("输出 .tscn 路径，默认 res://scenes/blockout.tscn")}, []))
+	if _on("paper"):
+		t.append(_fn("paper_scene_get", "读取纸艺立体书场景（顶栏「工具 → 纸艺场景」，papercraft 风格声明式渲染）当前结构：画布/地平线、天空三段色、印刷地面与印纹、光照（方位/高度/强度）、循环帧与模式、全部纸片 P0..Pn（种类 kind、位置 x/y、宽高 w/h、深度 depth、折起 fold、摆动 sway、延迟 delay、颜色 color/accent/second/window）。只查看不渲染图像。", {}))
+		t.append(_fn("paper_scene_edit", "编辑纸艺场景并保存到 res://.tablet_forge/paper_scene.json（用户可在顶栏「工具 → 纸艺场景」看到预览并调参）。operations 按顺序执行，任一失败全部回滚。支持 op：reset_demo；patch（顶层局部合并：name/size[宽,高]/horizon 0.4-0.8/sky{top,bottom,haze}/ground{color,print:none|dots|lines,ink,shadow}/light{azimuth 0-360, elevation 8-88, intensity 0.2-1.8}/loop{frames 1-16, fps 1-24, mode:sway|rise}）；add_piece（name, kind=card/house/tree/pine/hill/cloud/fence/tower/bush/sun, x, y(地面折痕线), w, h, depth 0-1 远到近, fold 0-1 折起程度, sway 0-1 摆动幅度, delay 0-1 相位, color, accent, second, window）；update_piece（piece 下标 + 要改字段）；remove_piece（piece）；clear_pieces；set_light（azimuth/elevation/intensity）；set_loop（frames/fps/mode）。光照方位 az=0 光从右、90 从上、180 从左，决定纸片投影方向与长度；把纸片按 depth 从小到大分层布景（远山/云 0.1-0.2，房屋树 0.3-0.5，近景 0.7-0.95）。", {"operations": _p_arr("操作数组，如 [{\"op\":\"add_piece\",\"kind\":\"house\",\"x\":210,\"y\":200,\"w\":70,\"h\":56,\"depth\":0.5,\"color\":\"#d06a52\",\"accent\":\"#8f3f31\"}]", {"type": "object"})}, ["operations"]))
+		t.append(_fn("paper_scene_check", "对当前纸艺场景做无头自检（不写文件）：渲染全部循环帧并返回检查项（画面丰富度、曝光合理、明暗对比、高光不过曝、暗部不死黑、纸片主体、投影落纸、循环有动态）与指标（平均亮度/对比度/色块数/纸片数/投影覆盖率/动态像素占比）及通过结论。反复编辑后先 check 再导图。", {}))
+		t.append(_fn("paper_scene_render", "渲染当前纸艺场景并可选导出 PNG 到项目内 res:// 路径：sheet=false 导出首帧单图，sheet=true 把全部循环帧拼成网格精灵表（每帧按原尺寸，最多 8 列）。不传 path 时只渲染并返回自检结果。覆盖已有文件会确认并先记入回合快照。", {"path": _p_string("输出 .png 路径（res:// 开头），留空则只渲染自检不写文件"), "sheet": _p_bool("true=导出精灵表（全部循环帧），false=只导出首帧")}, []))
+	if _on("atlas"):
+		t.append(_fn("asset_inspect", "素材质检（atlas 规范）：读取项目内 res:// 图片（png/jpg/webp），返回尺寸、是否带 alpha、透明占比、非透明主体包围盒与四边留白、亮度对比、量化色板与主色、左右/上下无缝平铺评分（1=完全无缝，适合图块/背景/贴图）、是否 2 的幂，以及贴边/留白不对称/非 2 的幂等提示。", {"path": _p_string("图片路径（res:// 开头），如 res://art/player.png")}, ["path"]))
+		t.append(_fn("asset_greenscreen", "绿幕/纯色背景抠图（atlas greenscreen）：把纯色背景上的图抠成透明 PNG，并去掉边缘溢色（绿幕去绿边）。key 留空或 auto 时自动取四角平均色；tolerance 0.02-0.6（默认 0.18，越大抠得越狠）；输出为项目内 res:// .png，覆盖已有文件会确认并先记入回合快照。", {"src": _p_string("源图路径（res:// 开头）"), "output": _p_string("输出 PNG 路径（res:// 开头）"), "key": _p_string("背景键色 #rrggbb 或 auto（默认 auto）"), "tolerance": {"type": "number", "description": "容差 0.02-0.6，默认 0.18"}, "despill": _p_bool("是否去溢色，默认 true")}, ["src", "output"]))
+		t.append(_fn("asset_slice_sheet", "把均匀网格精灵表/动画表按 cols×rows 切片导出为独立帧 PNG 到 out_dir；返回切片尺寸、文件名列表与剩余像素。默认不覆盖已有帧（overwrite=true 才覆盖并先记入回合快照）。适合 atlas 的 sprite-gen / animation2d-gen 产出的整齐网格表。", {"src": _p_string("精灵表路径（res:// 开头）"), "cols": _p_int("横向格数（≥1）"), "rows": _p_int("纵向格数（≥1）"), "out_dir": _p_string("输出目录（res://，默认 res://assets/sliced）"), "prefix": _p_string("文件名前缀，默认 frame"), "overwrite": _p_bool("已存在时覆盖，默认 false")}, ["src", "cols", "rows"]))
+	if _on("skills"):
+		t.append(_fn("skill_list", "列出内置 AI Skills（pixelcore 像素画、papercraft 纸艺立体书、atlas 游戏素材规范）与自定义技能（res://.tablet_forge/skills）。返回 id、简介、字数与文件数；做对应任务前先选 skill 再用 skill_read 读全文。", {"group": _p_string("可选：只列某个分组 pixelcore / papercraft / atlas / builtin / custom")}))
+		t.append(_fn("skill_read", "读取指定 skill 的正文或参考文件（分页，默认每次 6000 字）。part 默认 \"skill\"（SKILL.md），读参考文件用如 part=\"references/light.md\" 或只写 \"light\"；返回 next_offset，done=false 时用同样的 id/part 与 offset=next_offset 继续读直到 done=true。", {"id": _p_string("技能 id，如 pixelcore / papercraft / sprite-gen"), "part": _p_string("文件：skill（默认）或 references/xxx.md"), "offset": _p_int("起始字符偏移，默认 0", {"minimum": 0}), "limit": _p_int("本次最多返回字符数 400-12000，默认 6000", {"minimum": 400, "maximum": 12000})}, ["id"]))
+		t.append(_fn("skill_search", "在所有技能文档中按关键词搜索（不区分大小写），返回 skill id / 文件 / 行号 / 匹配行（最多 30 条）。适合只知道概念（如 cast_shadow、hinge、9-slice）想找对应规则时。", {"query": _p_string("关键词"), "id": _p_string("可选：只在某个技能里搜")}, ["query"]))
+	if _on("pixel"):
+		t.append(_fn("pixel_scene_get", "读取像素场景（顶栏「工具 → 像素场景」，pixelcore 风格声明式渲染）当前结构：画布尺寸、色板、环境光照（主光方位/高度/强度/颜色、环境光、填充光、雾、泛光、色板吸附、抖动）、循环帧/帧率、各层 L0/L1… 的表面 S0/S1…（形状 rect/ellipse/polygon、位置/尺寸/点集、颜色/渐变、material、form、pattern、投影、动画）及点光源。只查看结构，不渲染图像。", {}))
+		t.append(_fn("pixel_scene_edit", "编辑像素场景并保存到 res://.tablet_forge/pixel_scene.json（不直接改项目代码；用户可在顶栏「工具 → 像素场景」看到预览并调参）。operations 按顺序执行，任一失败全部回滚。支持 op：reset_demo（重置为内置示例）；set_env（environment 局部合并：sky_top/sky_bottom/ambient/ambient_strength/key{azimuth 0-360 水平方位, elevation 5-85 仰角, color, intensity}/fill{color,intensity}/haze{color,density}/bloom/snap/dither）；set_loop（frames 1-24, fps 2-24）；set_size（width 64-640, height 48-360）；set_palette（palette:[#hex...] 或 preset: sweetie/pico/gb/endesga）；set_lights（lights:[{at:[x,y],color,radius,intensity,flicker}]）；add_layer（name, depth 0-1）；remove_layer（layer）；add_surface（layer, surface:{...}）；update_surface（layer, surface, patch:{...}）；remove_surface（layer, surface）。surface 字段：shape=rect（at[x,y], size[w,h]）/ ellipse（at[cx,cy], size[rx,ry]）/ polygon（points[[x,y]...]）；color=#RRGGBB；gradient=[上,下] 可选；material=solid/matte/wood/foliage/metal/glass/water/lamp/unlit；form=flat/round/bevel；pattern=none/bricks/stripes/planks/checker/noise 及 pattern_scale/pattern_strength；cast_shadow/cast_len/cast_strength、contact、receive/gloss/emissive/light_through、anim{bob,sway,cycles,phase}。坐标单位为像素（原点左上）。", {"operations": _p_arr("操作数组，如 [{\"op\":\"add_surface\",\"layer\":3,\"surface\":{\"name\":\"箱子\",\"shape\":\"rect\",\"at\":[20,110],\"size\":[18,18],\"color\":\"#ef7d57\",\"material\":\"wood\",\"form\":\"bevel\",\"cast_shadow\":true}},{\"op\":\"set_env\",\"key\":{\"azimuth\":120,\"intensity\":1.1}}]", {"type": "object"})}, ["operations"]))
+		t.append(_fn("pixel_scene_check", "对当前像素场景做无头自检（不写文件）：渲染全部循环帧并返回检查项（色板吸附、画面丰富度、曝光合理、明暗对比、高光不过曝、暗部不死黑、循环有动态）与指标（平均亮度/对比度/颜色数/动态像素占比）及通过/未通过结论。迭代画面后先用它确认是否达标。", {}))
+		t.append(_fn("pixel_scene_render", "渲染当前像素场景并可选导出 PNG 到项目内 res:// 路径：sheet=false 导出首帧静态图，sheet=true 把所有循环帧拼成网格精灵表（每帧按原尺寸，最多 8 列）。不传 path 时只渲染并返回自检结果。覆盖已有文件会确认并先记入回合快照。渲染结果可在顶栏「工具 → 像素场景」查看。", {"path": _p_string("输出 .png 路径（res:// 开头），留空则只渲染自检不写文件"), "sheet": _p_bool("true=导出精灵表（全部循环帧），false=只导出首帧")}, []))
 	if _on("quick_board"):
 		t.append(_fn("ask_board", "弹出快速像素画板向用户提问：可带选项、可编辑像素画布、可写文字答复。适合确认造型方向、画草图/示意、在方案里选一个或听想法。可传 initial_image（项目内或插件数据目录的图片路径）先放一版画面，用户能直接在画面上改。问题应简短明确；用户提交后你会收到文字答复与编辑后的截图路径（若模型支持视觉还会附截图）。", {"question": _p_string("要问用户的问题"), "options": _p_arr("可选选项（最多 5 个），用户可点选并在文字框补充", {"type": "string"}), "initial_image": _p_string("可选：先放一版用户可直接修改的画面（项目内或插件数据目录的图片路径）"), "allow_draw": _p_bool("是否显示像素画布，默认 true"), "allow_text": _p_bool("是否显示文字输入框，默认 true")}, ["question"]))
 	if _on("vcmds"):
@@ -113,6 +152,21 @@ func helper_tool_defs() -> Array:
 
 func is_mutating(name: String) -> bool:
 	return name in MUTATING
+
+
+## 改动前把目标路径记入回合增量快照；失败则拒绝改动（返回 ok=false）。
+func _snapshot_before(ctx: Dictionary, abs_paths: Array) -> Dictionary:
+	var sid := str(ctx.get("snapshot_id", ""))
+	if sid == "":
+		return {"ok": true}
+	for p in abs_paths:
+		var pr := str(p)
+		if pr == "":
+			continue
+		var res: Dictionary = app.sandbox.backup_for_turn(sid, pr)
+		if not bool(res.get("ok", false)):
+			return {"ok": false, "error": str(res.get("error", "快照失败"))}
+	return {"ok": true}
 
 
 func _ok(content: String, summary: String = "", meta: Dictionary = {}) -> Dictionary:
@@ -139,6 +193,14 @@ class ConfigCatalog:
 			{"key": "memory", "name": "固定记忆"}, {"key": "image", "name": "AI 像素与图像编辑"},
 			{"key": "music", "name": "AI 像素配乐"}, {"key": "quick_board", "name": "AI 快速像素画板提问"},
 			{"key": "vcmds", "name": "虚拟命令"},
+			{"key": "blockout3d", "name": "AI 3D 白盒编辑"},
+			{"key": "sfx", "name": "AI 音效库"},
+			{"key": "levels", "name": "AI 快速关卡"},
+			{"key": "nameids", "name": "AI 命名空间"},
+			{"key": "pixel", "name": "AI 像素场景渲染"},
+			{"key": "paper", "name": "AI 纸艺场景渲染"},
+			{"key": "atlas", "name": "AI 素材质检工具"},
+			{"key": "skills", "name": "内置 AI Skills"},
 			{"key": "shell", "name": "终端命令"}
 		]
 
@@ -162,6 +224,13 @@ func execute(name: String, args: Dictionary, ctx: Dictionary = {}) -> Dictionary
 		if name == "read_file":
 			return await _exec_read_file(args, local)
 		return await _exec_search_files(args, local)
+	if name == "dev_page_get":
+		var v = app.dev_page_view
+		if v != null and v.has_method("api_dev_page_data"):
+			var data: Dictionary = v.call("api_dev_page_data")
+			return _ok(v.call("api_dev_page_digest"), "开发页全量数据", data)
+		var d: Dictionary = app.config_store.config.get("design", {})
+		return _ok("开发页未打开；当前项目内容：" + str(d), "项目内容", d)
 	match name:
 		"list_dir":
 			if not _on("files"): return _off("files")
@@ -238,6 +307,84 @@ func execute(name: String, args: Dictionary, ctx: Dictionary = {}) -> Dictionary
 		"music_import_midi":
 			if not _on("music"): return _off("music")
 			return await _exec_music_import_midi(args, local)
+		"blockout3d_get":
+			if not _on("blockout3d"): return _off("blockout3d")
+			return _exec_blockout3d_get()
+		"blockout3d_edit":
+			if not _on("blockout3d"): return _off("blockout3d")
+			return _exec_blockout3d_edit(args)
+		"blockout3d_export":
+			if not _on("blockout3d"): return _off("blockout3d")
+			return await _exec_blockout3d_export(args, local)
+		"sfx_list":
+			if not _on("sfx"): return _off("sfx")
+			return _exec_sfx_list()
+		"sfx_import":
+			if not _on("sfx"): return _off("sfx")
+			return await _exec_sfx_import(args, local)
+		"sfx_update":
+			if not _on("sfx"): return _off("sfx")
+			return _exec_sfx_update(args)
+		"sfx_remove":
+			if not _on("sfx"): return _off("sfx")
+			return _exec_sfx_remove(args)
+		"level_get":
+			if not _on("levels"): return _off("levels")
+			return _exec_level_get(args)
+		"level_edit":
+			if not _on("levels"): return _off("levels")
+			return _exec_level_edit(args)
+		"level_export":
+			if not _on("levels"): return _off("levels")
+			return await _exec_level_export(args, local)
+		"namespace_list":
+			if not _on("nameids"): return _off("nameids")
+			return _exec_namespace_list(args)
+		"namespace_set":
+			if not _on("nameids"): return _off("nameids")
+			return _exec_namespace_set(args)
+		"skill_list":
+			if not _on("skills"): return _off("skills")
+			return _exec_skill_list(args)
+		"skill_read":
+			if not _on("skills"): return _off("skills")
+			return _exec_skill_read(args)
+		"skill_search":
+			if not _on("skills"): return _off("skills")
+			return _exec_skill_search(args)
+		"asset_inspect":
+			if not _on("atlas"): return _off("atlas")
+			return _exec_asset_inspect(args)
+		"asset_greenscreen":
+			if not _on("atlas"): return _off("atlas")
+			return await _exec_asset_greenscreen(args, ctx)
+		"asset_slice_sheet":
+			if not _on("atlas"): return _off("atlas")
+			return await _exec_asset_slice_sheet(args, ctx)
+		"paper_scene_get":
+			if not _on("paper"): return _off("paper")
+			return _exec_paper_scene_get()
+		"paper_scene_edit":
+			if not _on("paper"): return _off("paper")
+			return _exec_paper_scene_edit(args)
+		"paper_scene_check":
+			if not _on("paper"): return _off("paper")
+			return _exec_paper_scene_check()
+		"paper_scene_render":
+			if not _on("paper"): return _off("paper")
+			return await _exec_paper_scene_render(args, ctx)
+		"pixel_scene_get":
+			if not _on("pixel"): return _off("pixel")
+			return _exec_pixel_scene_get()
+		"pixel_scene_edit":
+			if not _on("pixel"): return _off("pixel")
+			return _exec_pixel_scene_edit(args)
+		"pixel_scene_check":
+			if not _on("pixel"): return _off("pixel")
+			return _exec_pixel_scene_check()
+		"pixel_scene_render":
+			if not _on("pixel"): return _off("pixel")
+			return await _exec_pixel_scene_render(args, ctx)
 		"ask_board":
 			if not _on("quick_board"): return _off("quick_board")
 			var board_runner: Callable = local.get("quick_board_runner", Callable())
@@ -391,6 +538,9 @@ func _exec_write_file(a: Dictionary, ctx: Dictionary) -> Dictionary:
 		var ok: bool = await app.security.require_operation("overwrite_existing", "覆盖已有文件 " + disp, "工具：write_file\n目标：%s\n新内容：%d 字符\n原文件将被整体替换（回合开始时的自动快照可回滚）。" % [abs_path, content.length()], ctx)
 		if not ok:
 			return _err("用户拒绝覆盖：" + disp)
+	var snap := _snapshot_before(ctx, [abs_path])
+	if not bool(snap.get("ok", false)):
+		return _err("无法记录写入前快照，已拒绝写入：" + str(snap.get("error", "")))
 	var dir := abs_path.get_base_dir()
 	if not DirAccess.dir_exists_absolute(dir):
 		var mk := DirAccess.make_dir_recursive_absolute(dir)
@@ -433,6 +583,9 @@ func _exec_delete_path(a: Dictionary, ctx: Dictionary) -> Dictionary:
 	var ok: bool = await app.security.require_operation("delete", "删除 " + disp, "工具：delete_path\n目标：%s%s\n删除后可在「沙箱」页用回合快照恢复。" % [abs_path, extra], ctx)
 	if not ok:
 		return _err("用户拒绝删除：" + disp)
+	var snap := _snapshot_before(ctx, [abs_path])
+	if not bool(snap.get("ok", false)):
+		return _err("无法记录删除前快照，已拒绝删除：" + str(snap.get("error", "")))
 	var err_msg := ""
 	if is_dir:
 		err_msg = _remove_dir_recursive(abs_path)
@@ -496,6 +649,9 @@ func _exec_make_dir(a: Dictionary, ctx: Dictionary) -> Dictionary:
 	var abs_path := str(auth["abs"])
 	if FileAccess.file_exists(abs_path):
 		return _err("同名文件已存在：" + Util.display_path(abs_path, app.project_root))
+	var snap := _snapshot_before(ctx, [abs_path])
+	if not bool(snap.get("ok", false)):
+		return _err("无法记录目录快照，已拒绝创建：" + str(snap.get("error", "")))
 	var e := DirAccess.make_dir_recursive_absolute(abs_path)
 	if e != OK and not DirAccess.dir_exists_absolute(abs_path):
 		return _err("创建目录失败（错误码 %d）" % e)
@@ -534,6 +690,10 @@ func _exec_move_path(a: Dictionary, ctx: Dictionary) -> Dictionary:
 		var ok2: bool = await app.security.require_operation("overwrite_existing", "覆盖已有文件 " + disp_to, "工具：move_path\n目标文件已存在，将被移入的内容覆盖。", ctx)
 		if not ok2:
 			return _err("用户拒绝覆盖目标文件")
+	var snap := _snapshot_before(ctx, [src, dst])
+	if not bool(snap.get("ok", false)):
+		return _err("无法记录移动前快照，已拒绝移动：" + str(snap.get("error", "")))
+	if existed:
 		DirAccess.remove_absolute(dst)
 	var parent := dst.get_base_dir()
 	if not DirAccess.dir_exists_absolute(parent):
@@ -635,37 +795,202 @@ func _exec_fetch_url(a: Dictionary, ctx: Dictionary) -> Dictionary:
 	return _ok(str(res.get("message", "下载完成")), str(res.get("summary", "下载资源")), res.get("meta", {}))
 
 
+func _url_host(url: String) -> String:
+	var idx := url.find("://")
+	if idx < 0:
+		return ""
+	var rest := url.substr(idx + 3)
+	var hostport := rest.split("/")[0].split("?")[0].split("#")[0]
+	if hostport.contains("@"):
+		return ""
+	var host := hostport
+	if hostport.begins_with("["):
+		var close_i := hostport.find("]")
+		if close_i > 0:
+			host = hostport.substr(1, close_i - 1)
+		else:
+			host = hostport
+	elif hostport.contains(":"):
+		host = hostport.split(":")[0]
+	return host.to_lower().trim_suffix(".")
+
+
+func _ipv4_private(ip: String) -> bool:
+	var parts := ip.strip_edges().split(".")
+	if parts.size() != 4:
+		return false
+	var o: Array = []
+	for p in parts:
+		if not p.is_valid_int():
+			return false
+		var n := int(p)
+		if n < 0 or n > 255:
+			return false
+		o.append(n)
+	if o[0] == 0 or o[0] == 10 or o[0] == 127:
+		return true
+	if o[0] == 100 and o[1] >= 64 and o[1] <= 127:
+		return true
+	if o[0] == 169 and o[1] == 254:
+		return true
+	if o[0] == 172 and o[1] >= 16 and o[1] <= 31:
+		return true
+	if o[0] == 192 and o[1] == 168:
+		return true
+	if o[0] == 198 and (o[1] == 18 or o[1] == 19):
+		return true
+	if o[0] >= 224:
+		return true
+	return false
+
+
+func _ipv6_private(host: String) -> bool:
+	var h := host.to_lower().strip_edges()
+	var pct := h.find("%")
+	if pct >= 0:
+		h = h.substr(0, pct)
+	if h == "::" or h == "::1" or h == "0:0:0:0:0:0:0:0" or h == "0:0:0:0:0:0:0:1":
+		return true
+	if h.begins_with("fe80") or h.begins_with("fc") or h.begins_with("fd") or h.begins_with("ff"):
+		return true
+	# IPv4-mapped / IPv4-compatible：::ffff:127.0.0.1 与 ::ffff:7f00:1 两种写法
+	var fpos := h.find("ffff:")
+	if fpos >= 0:
+		var tail := h.substr(fpos + 5)
+		if tail.contains("."):
+			return _ipv4_private(tail)
+		var groups := tail.split(":")
+		if groups.size() >= 1 and groups[0] != "":
+			var hi := groups[0].hex_to_int()
+			var lo := groups[1].hex_to_int() if groups.size() > 1 and groups[1] != "" else 0
+			var ip := "%d.%d.%d.%d" % [(hi >> 8) & 255, hi & 255, (lo >> 8) & 255, lo & 255]
+			return _ipv4_private(ip)
+	# 尾部内嵌 IPv4（如 ::127.0.0.1）
+	var last_colon := h.rfind(":")
+	if last_colon >= 0:
+		var tail2 := h.substr(last_colon + 1)
+		if tail2.contains("."):
+			return _ipv4_private(tail2)
+	return false
+
+
+func _host_private_reason(host: String) -> String:
+	var h := host.to_lower().trim_suffix(".")
+	if h == "":
+		return "URL 缺少主机名"
+	if h == "localhost" or h.ends_with(".localhost") or h.ends_with(".local") or h.ends_with(".internal"):
+		return "出于安全考虑，禁止从本机/内网地址下载：" + h
+	if h.contains(":"):
+		if _ipv6_private(h):
+			return "出于安全考虑，禁止从内网 IPv6 地址下载：" + h
+		return ""
+	if h.is_valid_ip_address() or h.split(".").size() == 4:
+		if _ipv4_private(h):
+			return "出于安全考虑，禁止从内网地址下载：" + h
+		if not h.is_valid_ip_address():
+			return "主机名不是公网域名：" + h
+		return ""
+	if not h.contains("."):
+		return "主机名不是公网域名：" + h
+	# 域名解析后再查一次，拦住“公网域名指向 127.0.0.1 / 内网”的情况
+	var resolved := IP.resolve_hostname(h, IP.TYPE_ANY)
+	if resolved != "":
+		if resolved.contains(":"):
+			if _ipv6_private(resolved):
+				return "域名 %s 解析到内网 IPv6 地址 %s，已禁止下载" % [h, resolved]
+		elif _ipv4_private(resolved):
+			return "域名 %s 解析到内网地址 %s，已禁止下载" % [h, resolved]
+	return ""
+
+
 func _validate_public_url(url: String) -> String:
 	var u := url.strip_edges()
 	if not (u.begins_with("http://") or u.begins_with("https://")):
 		return "只支持 http:// 或 https:// 地址"
-	var rest := u.substr(u.find("://") + 3)
-	var hostport := rest.split("/")[0]
+	var after_scheme := u.substr(u.find("://") + 3)
+	if after_scheme.begins_with("/"):
+		return "URL 缺少主机名"
+	var hostport := after_scheme.split("/")[0].split("?")[0].split("#")[0]
 	if hostport.contains("@"):
 		return "URL 不允许包含用户名或密码"
-	var host := hostport
-	if hostport.begins_with("["):
-		host = hostport.substr(1, hostport.find("]") - 1).to_lower()
-	elif hostport.contains(":"):
-		host = hostport.split(":")[0].to_lower()
-	host = host.to_lower()
+	var host := _url_host(u)
 	if host == "":
 		return "URL 缺少主机名"
 	if not bool(app.config_store.config.get("security", {}).get("deny_private_network_downloads", true)):
 		return ""
-	if host == "localhost" or host.ends_with(".local") or host.ends_with(".internal") or host == "::1" or host == "0.0.0.0":
-		return "出于安全考虑，禁止从本机/内网地址下载：" + host
-	if host.begins_with("127.") or host.begins_with("10.") or host.begins_with("192.168.") or host.begins_with("169.254.") or host.begins_with("0."):
-		return "出于安全考虑，禁止从内网地址下载：" + host
-	if host.begins_with("172."):
-		var parts := host.split(".")
-		if parts.size() >= 2 and int(parts[1]) >= 16 and int(parts[1]) <= 31:
-			return "出于安全考虑，禁止从内网地址下载：" + host
-	if host.begins_with("fc") or host.begins_with("fd") or host.begins_with("fe80:"):
-		return "出于安全考虑，禁止从内网 IPv6 地址下载：" + host
-	if not host.contains(".") and not host.begins_with("["):
-		return "主机名不是公网域名：" + host
+	return _host_private_reason(host)
+
+
+func _header_value(headers: PackedStringArray, key: String) -> String:
+	var prefix := key.to_lower() + ":"
+	for h in headers:
+		if h.to_lower().begins_with(prefix):
+			return h.substr(h.find(":") + 1).strip_edges()
 	return ""
+
+
+func _resolve_redirect(base_url: String, location: String) -> String:
+	var loc := location.strip_edges()
+	if loc == "":
+		return ""
+	if loc.begins_with("http://") or loc.begins_with("https://"):
+		return loc
+	var sc := base_url.substr(0, base_url.find("://"))
+	var rest := base_url.substr(base_url.find("://") + 3)
+	if loc.begins_with("//"):
+		return sc + ":" + loc
+	var slash := rest.find("/")
+	var origin := sc + "://" + (rest if slash < 0 else rest.substr(0, slash))
+	if loc.begins_with("/"):
+		return origin + loc
+	var no_frag := base_url.split("#")[0].split("?")[0]
+	var dir := no_frag.substr(0, no_frag.rfind("/") + 1)
+	if dir.length() <= sc.length() + 3:
+		dir = origin + "/"
+	return dir + loc
+
+
+## 手动跟随重定向，每一跳都重新做公网校验（HTTPRequest 自带的自动重定向不会复检最终主机）。
+func _http_fetch_checked(url: String, max_redirects: int = 5) -> Dictionary:
+	var current := url.strip_edges()
+	for hop in range(max_redirects + 1):
+		var verr := _validate_public_url(current)
+		if verr != "":
+			return {"ok": false, "error": verr}
+		var req := HTTPRequest.new()
+		req.timeout = 60.0
+		req.max_redirects = 0
+		req.accept_gzip = true
+		app.host.add_child(req)
+		var err := req.request(current, PackedStringArray(["User-Agent: TabletForge/1.1"]), HTTPClient.METHOD_GET)
+		if err != OK:
+			req.queue_free()
+			return {"ok": false, "error": "无法发起下载（错误码 %d）" % err}
+		var res: Array = await req.request_completed
+		req.queue_free()
+		var result := int(res[0])
+		var code := int(res[1])
+		var headers: PackedStringArray = res[2]
+		var body: PackedByteArray = res[3]
+		var is_redirect := code in [301, 302, 303, 307, 308]
+		if result == HTTPRequest.RESULT_REDIRECT_LIMIT_REACHED or (result == HTTPRequest.RESULT_SUCCESS and is_redirect):
+			var loc := _header_value(headers, "location")
+			if loc == "":
+				return {"ok": false, "error": "下载失败：HTTP %d 重定向缺少 Location" % code}
+			if hop >= max_redirects:
+				return {"ok": false, "error": "下载失败：重定向次数过多（超过 %d 次）" % max_redirects}
+			var next_url := _resolve_redirect(current, loc)
+			if next_url == "":
+				return {"ok": false, "error": "下载失败：无法解析重定向地址"}
+			var next_err := _validate_public_url(next_url)
+			if next_err != "":
+				return {"ok": false, "error": "重定向目标被拒绝：" + next_err}
+			current = next_url
+			continue
+		if result != HTTPRequest.RESULT_SUCCESS:
+			return {"ok": false, "error": "下载失败：%s" % app.providers._result_message(result)}
+		return {"ok": true, "code": code, "headers": headers, "body": body, "url": current}
+	return {"ok": false, "error": "下载失败：重定向次数过多"}
 
 
 func _filename_from_response(url: String, headers: PackedStringArray) -> String:
@@ -705,30 +1030,21 @@ func fetch_url_impl(url: String, dest_raw: String, extract: bool, overwrite: boo
 			return {"ok": false, "error": "用户取消或策略禁止联网下载"}
 	if is_dir_dest and _path_exists_abs(dest_abs) and not DirAccess.dir_exists_absolute(dest_abs):
 		return {"ok": false, "error": "目标路径是已存在的文件，不能作为目录：" + Util.display_path(dest_abs, app.project_root)}
-	# 开始下载
+	# 开始下载（手动跟随重定向，逐跳复检公网地址）
 	var max_mb := int(app.config_store.config.get("limits", {}).get("max_download_mb", 25))
-	var req := HTTPRequest.new()
-	req.timeout = 60.0
-	req.max_redirects = 5
-	req.accept_gzip = true
-	app.host.add_child(req)
-	var err := req.request(url, PackedStringArray(["User-Agent: TabletForge/1.0"]), HTTPClient.METHOD_GET)
-	if err != OK:
-		req.queue_free()
-		return {"ok": false, "error": "无法发起下载（错误码 %d）" % err}
-	var res: Array = await req.request_completed
-	req.queue_free()
-	if int(res[0]) != HTTPRequest.RESULT_SUCCESS:
-		return {"ok": false, "error": "下载失败：%s" % app.providers._result_message(int(res[0]))}
-	var code := int(res[1])
+	var dl: Dictionary = await _http_fetch_checked(url, 5)
+	if not bool(dl.get("ok", false)):
+		return {"ok": false, "error": str(dl.get("error", "下载失败"))}
+	var code := int(dl.get("code", 0))
 	if code < 200 or code >= 300:
 		return {"ok": false, "error": "下载失败：HTTP %d" % code}
-	var body: PackedByteArray = res[3]
+	var body: PackedByteArray = dl.get("body", PackedByteArray())
 	if body.is_empty():
 		return {"ok": false, "error": "下载内容为空"}
 	if body.size() > max_mb * 1024 * 1024:
 		return {"ok": false, "error": "文件超过下载上限 %d MB（可在配置 limits.max_download_mb 调大）" % max_mb}
-	var filename := _filename_from_response(url, res[2])
+	var final_url := str(dl.get("url", url))
+	var filename := _filename_from_response(final_url, dl.get("headers", PackedStringArray()))
 	var final_abs: String = dest_abs.path_join(filename) if is_dir_dest else dest_abs
 	var disp := Util.display_path(final_abs, app.project_root)
 	if FileAccess.file_exists(final_abs):
@@ -740,6 +1056,12 @@ func fetch_url_impl(url: String, dest_raw: String, extract: bool, overwrite: boo
 				return {"ok": false, "error": "用户拒绝覆盖：" + disp}
 	elif DirAccess.dir_exists_absolute(final_abs):
 		return {"ok": false, "error": "目标路径是目录：" + disp}
+	var snap_paths: Array = [final_abs]
+	if extract and final_abs.to_lower().ends_with(".zip"):
+		snap_paths.append(final_abs.get_basename())
+	var snap := _snapshot_before(ctx, snap_paths)
+	if not bool(snap.get("ok", false)):
+		return {"ok": false, "error": "无法记录下载前快照，已取消：" + str(snap.get("error", ""))}
 	var parent: String = final_abs.get_base_dir()
 	if not DirAccess.dir_exists_absolute(parent):
 		DirAccess.make_dir_recursive_absolute(parent)
@@ -815,9 +1137,7 @@ func _extract_zip(zip_abs: String, overwrite: bool) -> Dictionary:
 
 # 人类操作：下载导入与本地文件导入（不经过 AI 审批，但仍受项目内边界与受保护路径约束）
 func human_download(url: String, dest: String, extract: bool, overwrite: bool) -> Dictionary:
-	if not _on("web"):
-		# 人类导入不依赖 AI 开关；直接放行网络实现
-		pass
+	# 人类导入不依赖 AI 功能开关；直接复用下载实现，但只允许保存到项目内。
 	var dest_abs: String = str(app.security.resolve_path(dest if dest.strip_edges() != "" else "res://assets/imported/"))
 	if not Util.is_inside(dest_abs, app.project_root) or app.security.is_protected_for_write(dest_abs):
 		return {"ok": false, "error": "人类导入只允许保存到项目内（且不能是 .godot / .tablet_forge / 插件自身目录）"}
@@ -1181,6 +1501,10 @@ func _exec_edit_scene(a: Dictionary, ctx: Dictionary) -> Dictionary:
 	if not bool(applied.get("ok", false)):
 		root.free()
 		return _err("场景未保存：" + str(applied.get("error", "操作失败")))
+	var snap := _snapshot_before(ctx, [abs_path])
+	if not bool(snap.get("ok", false)):
+		root.free()
+		return _err("无法记录场景快照，已拒绝保存：" + str(snap.get("error", "")))
 	var se := _save_scene(root, abs_path)
 	root.free()
 	if se != OK:
@@ -1219,6 +1543,10 @@ func _exec_create_scene(a: Dictionary, ctx: Dictionary) -> Dictionary:
 	if not bool(applied.get("ok", false)):
 		root.free()
 		return _err("场景未保存：" + str(applied.get("error", "操作失败")))
+	var snap := _snapshot_before(ctx, [abs_path])
+	if not bool(snap.get("ok", false)):
+		root.free()
+		return _err("无法记录场景快照，已拒绝创建：" + str(snap.get("error", "")))
 	var parent := abs_path.get_base_dir()
 	if not DirAccess.dir_exists_absolute(parent):
 		DirAccess.make_dir_recursive_absolute(parent)
@@ -1263,6 +1591,10 @@ func _exec_project_setting_set(a: Dictionary, ctx: Dictionary) -> Dictionary:
 	var ok: bool = await app.security.require_operation("project_settings", "修改项目设置 " + key, "工具：project_setting_set\n设置：%s\n原值：%s\n新值：%s\n将写入 project.godot；部分设置需重启编辑器生效。" % [key, Util.truncate(str(old_val), 300), Util.truncate(str(new_val), 300)], ctx)
 	if not ok:
 		return _err("用户拒绝修改项目设置：" + key)
+	var proj_file: String = str(app.project_root).path_join("project.godot")
+	var snap := _snapshot_before(ctx, [proj_file])
+	if not bool(snap.get("ok", false)):
+		return _err("无法记录 project.godot 快照，已拒绝修改：" + str(snap.get("error", "")))
 	ProjectSettings.set_setting(key, new_val)
 	var err := ProjectSettings.save()
 	if err != OK:
@@ -1273,6 +1605,8 @@ func _exec_project_setting_set(a: Dictionary, ctx: Dictionary) -> Dictionary:
 
 
 func _exec_run_command(a: Dictionary, ctx: Dictionary) -> Dictionary:
+	if OS.get_name() in ["Android", "iOS", "Web"]:
+		return _err("终端命令只支持桌面编辑器（Windows / macOS / Linux）。Android / iOS 上没有 /bin/sh 或 cmd.exe，无法执行；请让用户用文件工具手动修改，或在桌面端运行。")
 	var cmd := str(a.get("command", "")).strip_edges()
 	if cmd == "":
 		return _err("command 不能为空")
@@ -1283,6 +1617,12 @@ func _exec_run_command(a: Dictionary, ctx: Dictionary) -> Dictionary:
 	var ok: bool = await app.security.require_operation("shell", "$ " + Util.truncate(cmd, 300), "工具：run_command\n目录：%s\n命令（在项目目录执行，拥有当前编辑器进程的全部权限，可绕过路径与沙箱限制）：\n%s\n\n只有完全信任该命令时才允许。" % [Util.display_path(cwd_abs, app.project_root), Util.truncate(cmd, 1600)], ctx, {})
 	if not ok:
 		return _err("用户拒绝执行命令")
+	# 终端命令可能修改任意文件：执行前把整个项目纳入本轮增量快照（受体积上限约束）。
+	var sid := str(ctx.get("snapshot_id", ""))
+	if sid != "":
+		var full_b: Dictionary = app.sandbox.backup_project_full(sid)
+		if not bool(full_b.get("ok", false)):
+			return _err("无法为终端命令建立完整快照，已拒绝执行：" + str(full_b.get("error", "")))
 	var output: Array = []
 	var code := -1
 	# OS.execute 没有 cwd 参数：显式在子 shell 里先进入项目目录，再执行原命令。
@@ -1592,6 +1932,9 @@ func _exec_image_edit(a: Dictionary, ctx: Dictionary) -> Dictionary:
 	if not bool(applied.get("ok", false)):
 		return _err(str(applied.get("error", "图像处理失败")))
 	var img: Image = applied["img"]
+	var snap := _snapshot_before(ctx, [out_abs])
+	if not bool(snap.get("ok", false)):
+		return _err("无法记录图片快照，已拒绝保存：" + str(snap.get("error", "")))
 	var parent := out_abs.get_base_dir()
 	if not DirAccess.dir_exists_absolute(parent):
 		DirAccess.make_dir_recursive_absolute(parent)
@@ -1616,11 +1959,407 @@ func _exec_image_edit(a: Dictionary, ctx: Dictionary) -> Dictionary:
 # 音乐工具
 # ===========================================================================
 
+# ---------------------------------------------------------------------------
+# 3D 白盒（blockout3d_*）：设计数据在 res://.tablet_forge/blockout3d.json
+# ---------------------------------------------------------------------------
+
+func _blockout_snapshot() -> Dictionary:
+	var mgr = app.blockout3d
+	return {"ok": true, "objects": mgr.list_objects(), "camera": mgr.camera.duplicate(true), "count": mgr.objects.size()}
+
+
+func _exec_blockout3d_get() -> Dictionary:
+	if app.blockout3d == null:
+		return _err("3D 白盒数据模块不可用")
+	var data := _blockout_snapshot()
+	data["summary"] = app.blockout3d.describe()
+	var text := "白盒对象 %d 个：\n%s" % [int(data["count"]), str(data["summary"])]
+	return _ok(text, "3D 白盒 %d 个对象" % int(data["count"]), {"count": data["count"], "ids": _blockout_ids()})
+
+
+func _blockout_ids() -> Array:
+	var ids: Array = []
+	for o in app.blockout3d.list_objects():
+		ids.append(str(o.get("id", "")))
+	return ids
+
+
+func _exec_blockout3d_edit(a: Dictionary) -> Dictionary:
+	if app.blockout3d == null:
+		return _err("3D 白盒数据模块不可用")
+	var ops = a.get("operations", [])
+	if typeof(ops) != TYPE_ARRAY:
+		return _err("operations 必须是数组")
+	var mgr = app.blockout3d
+	var backup: Array = mgr.objects.duplicate(true)
+	var backup_cam: Dictionary = mgr.camera.duplicate(true)
+	var applied: Array = []
+	for i in range((ops as Array).size()):
+		var raw = ops[i]
+		if typeof(raw) != TYPE_DICTIONARY:
+			_restore_blockout(backup, backup_cam)
+			return _err("operations[%d] 不是对象" % i, {"applied": applied})
+		var o: Dictionary = raw
+		var op := str(o.get("op", "")).to_lower()
+		match op:
+			"add":
+				var res: Dictionary = mgr.add_object(o)
+				if not bool(res.get("ok", false)):
+					_restore_blockout(backup, backup_cam)
+					return _err("operations[%d] add 失败：%s" % [i, str(res.get("error", ""))], {"applied": applied})
+				applied.append("add " + str(res.get("id", "")))
+			"update":
+				var id := str(o.get("id", ""))
+				if id == "":
+					_restore_blockout(backup, backup_cam)
+					return _err("operations[%d] update 缺少 id" % i, {"applied": applied})
+				var res2: Dictionary = mgr.update_object(id, o)
+				if not bool(res2.get("ok", false)):
+					_restore_blockout(backup, backup_cam)
+					return _err("operations[%d] update 失败：%s" % [i, str(res2.get("error", ""))], {"applied": applied})
+				applied.append("update " + id)
+			"remove":
+				var id2 := str(o.get("id", ""))
+				if not mgr.remove_object(id2):
+					_restore_blockout(backup, backup_cam)
+					return _err("operations[%d] remove 找不到 id：%s" % [i, id2], {"applied": applied})
+				applied.append("remove " + id2)
+			"clear":
+				var n: int = mgr.clear_objects()
+				applied.append("clear %d" % n)
+			"set_camera":
+				mgr.set_camera(o)
+				applied.append("set_camera")
+			_:
+				_restore_blockout(backup, backup_cam)
+				return _err("operations[%d] 不支持的 op：%s（可用 add / update / remove / clear / set_camera）" % [i, op], {"applied": applied})
+	mgr.save_data()
+	var text := "已执行 %d 个操作：%s\n当前白盒对象 %d 个（ids: %s）：\n%s" % [applied.size(), "、".join(applied), mgr.objects.size(), ", ".join(_blockout_ids()), mgr.describe()]
+	return _ok(text, "3D 白盒已更新（%d 个对象）" % mgr.objects.size(), {"count": mgr.objects.size(), "ids": _blockout_ids(), "applied": applied})
+
+
+func _restore_blockout(objects: Array, cam: Dictionary) -> void:
+	# 原子回滚：整批操作里任何一步失败都恢复到操作前状态（含磁盘文件）。
+	var mgr = app.blockout3d
+	mgr.objects = objects
+	mgr.camera = cam
+	mgr.save_data()
+
+
+func _exec_blockout3d_export(a: Dictionary, ctx: Dictionary) -> Dictionary:
+	if app.blockout3d == null:
+		return _err("3D 白盒数据模块不可用")
+	var mgr = app.blockout3d
+	if mgr.objects.is_empty():
+		return _err("3D 白盒是空的：先用 blockout3d_edit 添加对象再导出")
+	var res_path := str(a.get("path", "res://scenes/blockout.tscn")).strip_edges()
+	if res_path == "":
+		res_path = "res://scenes/blockout.tscn"
+	if not res_path.begins_with("res://") or not res_path.ends_with(".tscn"):
+		return _err("导出路径必须是项目内 res:// 开头、.tscn 结尾的路径")
+	if res_path.begins_with("res://.tablet_forge") or res_path.begins_with("res://addons/tablet_forge"):
+		return _err("不能导出到受保护目录")
+	var abs_path: String = ProjectSettings.globalize_path(res_path)
+	var exists := FileAccess.file_exists(abs_path)
+	var ok: bool = await app.security.require_operation("scene_edit", "3D 白盒导出场景", "导出：%s\n对象数：%d%s" % [res_path, mgr.objects.size(), "\n（文件已存在，将被覆盖）" if exists else ""], ctx, {"type": "path", "key": res_path})
+	if not ok:
+		return _err("用户拒绝导出 3D 白盒场景：" + res_path)
+	var snap: Dictionary = _snapshot_before(ctx, [abs_path] if exists else [])
+	if not bool(snap.get("ok", false)):
+		return _err("导出前快照失败：" + str(snap.get("error", "")))
+	var res: Dictionary = mgr.export_scene(res_path)
+	if not bool(res.get("ok", false)):
+		return _err("导出失败：" + str(res.get("error", "")))
+	return _ok("已导出 %d 个对象到 %s，可在 Godot 文件系统里双击打开并继续细化。" % [int(res.get("nodes", 0)), res_path], "3D 白盒已导出到 " + res_path, {"path": res_path, "nodes": int(res.get("nodes", 0))})
+
+
+# ---------------------------------------------------------------------------
+# 平板端工具链：音效库 / 快速关卡 / 命名空间
+# ---------------------------------------------------------------------------
+
+func _exec_sfx_list() -> Dictionary:
+	if app.sfx == null:
+		return _err("音效库不可用")
+	var items: Array = app.sfx.list_items()
+	if items.is_empty():
+		return _ok("音效库为空。可用 sfx_import 登记或导入音频文件。", "音效库为空", {"count": 0, "items": []})
+	var lines: Array = ["共 %d 个音效（代码引用写 sfx.<id>，例如 PFAudio.play(self, \"sfx.hit\")）：" % items.size()]
+	for it in items:
+		lines.append("- sfx.%s ｜ %s ｜ %s ｜ vol %.2f pitch %.2f%s%s" % [str(it.get("id", "")), str(it.get("title", "")), str(it.get("path", "")), float(it.get("volume", 1.0)), float(it.get("pitch", 1.0)), " ｜ loop" if bool(it.get("loop", false)) else "", (" ｜ " + str(it.get("tags", ""))) if str(it.get("tags", "")) != "" else ""])
+	return _ok("\n".join(lines), "音效库 %d 条" % items.size(), {"count": items.size(), "items": items})
+
+
+func _exec_sfx_import(a: Dictionary, ctx: Dictionary) -> Dictionary:
+	if app.sfx == null:
+		return _err("音效库不可用")
+	var raw := str(a.get("src", "")).strip_edges()
+	if raw == "":
+		return _err("缺少 src 音频路径")
+	var auth: Dictionary = await app.security.authorize_path(raw, "read", "sfx_import", ctx)
+	if not bool(auth.get("ok", false)):
+		return _err("没有读取权限：" + str(auth.get("error", "")))
+	var abs_src := str(auth.get("abs", ""))
+	var copy := bool(a.get("copy", true))
+	var opts := {"id": str(a.get("id", "")), "title": str(a.get("title", "")), "copy": copy, "overwrite": bool(a.get("overwrite", false)), "tags": str(a.get("tags", "")), "loop": bool(a.get("loop", false))}
+	var res: Dictionary = app.sfx.import_file(abs_src, opts)
+	if not bool(res.get("ok", false)):
+		return _err("登记音效失败：" + str(res.get("error", "")))
+	if bool(res.get("copied", false)):
+		# 复制到项目里的新文件：记入回合快照，用户可回滚
+		var dest_abs: String = ProjectSettings.globalize_path(str(res.get("path", "")))
+		var snap: Dictionary = _snapshot_before(ctx, [dest_abs])
+		if not bool(snap.get("ok", false)):
+			app.sfx.remove_item(str(res.get("id", "")))
+			DirAccess.remove_absolute(dest_abs)
+			return _err("无法记录音效文件快照，已取消导入：" + str(snap.get("error", "")))
+		app.notify_files_changed()
+	var item: Dictionary = res.get("item", {})
+	return _ok("已登记音效 sfx.%s（%s）→ %s%s。代码里用 PFAudio.play(self, \"sfx.%s\") 播放；用户可在顶栏「工具 → 音效」试听与微调。" % [str(item.get("id", "")), str(item.get("title", "")), str(item.get("path", "")), "（已复制到项目）" if bool(res.get("copied", false)) else "", str(item.get("id", ""))], "音效 sfx.%s 已登记" % str(item.get("id", "")), {"id": str(item.get("id", "")), "path": str(item.get("path", "")), "item": item})
+
+
+func _exec_sfx_update(a: Dictionary) -> Dictionary:
+	if app.sfx == null:
+		return _err("音效库不可用")
+	var id := str(a.get("id", ""))
+	if id == "":
+		return _err("缺少 id")
+	var patch: Dictionary = {}
+	for k in ["title", "volume", "pitch", "loop", "tags"]:
+		if a.has(k):
+			patch[k] = a[k]
+	if patch.is_empty():
+		return _err("没有要修改的字段（title / volume / pitch / loop / tags）")
+	var res: Dictionary = app.sfx.update_item(id, patch)
+	if not bool(res.get("ok", false)):
+		return _err(str(res.get("error", "更新失败")))
+	var it: Dictionary = res.get("item", {})
+	return _ok("已更新 sfx.%s：%s" % [str(it.get("id", "")), JSON.stringify(it)], "音效 sfx.%s 已更新" % str(it.get("id", "")), {"item": it})
+
+
+func _exec_sfx_remove(a: Dictionary) -> Dictionary:
+	if app.sfx == null:
+		return _err("音效库不可用")
+	var id := str(a.get("id", ""))
+	if app.sfx.remove_item(id):
+		return _ok("已从音效库移出 sfx.%s（磁盘上的音频文件保留）。" % id, "音效 sfx.%s 已移出" % id)
+	return _err("音效 id 不存在：" + id)
+
+
+func _level_grid_text(lv: Dictionary) -> String:
+	var w := int(lv.get("width", 0))
+	var h := int(lv.get("height", 0))
+	var tiles: Array = lv.get("tiles", [])
+	var marks := ["·", "草", "土", "石", "水", "木", "墙", "路", "危"]
+	var lines: Array = []
+	for y in range(h):
+		var row := ""
+		for x in range(w):
+			row += str(marks[clampi(int(tiles[y * w + x]), 0, 8)])
+		lines.append(row)
+	return "\n".join(lines)
+
+
+func _level_meta(lv: Dictionary) -> Dictionary:
+	var out := lv.duplicate(true)
+	out.erase("tiles")
+	out["tiles_size"] = (lv.get("tiles", []) as Array).size()
+	return out
+
+
+func _exec_level_get(a: Dictionary) -> Dictionary:
+	if app.levels == null:
+		return _err("关卡数据不可用")
+	var want := str(a.get("id", ""))
+	var list: Array = app.levels.list_levels()
+	if want != "":
+		var lv: Dictionary = app.levels.get_level(want)
+		if lv.is_empty():
+			return _err("关卡不存在：" + want)
+		var text := "关卡 %s（%s）：%d×%d，tile_size=%d，实体 %d 个\n图例：%s\n%s\n实体：%s" % [str(lv.get("id", "")), str(lv.get("name", "")), int(lv.get("width", 0)), int(lv.get("height", 0)), int(lv.get("tile_size", 32)), (lv.get("objects", []) as Array).size(), "· 空 / 草 土 石 水 木 墙 路 危", _level_grid_text(lv), JSON.stringify(lv.get("objects", []))]
+		return _ok(text, "关卡 %s（%d×%d）" % [str(lv.get("id", "")), int(lv.get("width", 0)), int(lv.get("height", 0))], {"level": _level_meta(lv), "objects": lv.get("objects", []), "tiles": lv.get("tiles", [])})
+	var cur: Dictionary = app.levels.get_level("")
+	var text2 := "关卡 %d 个（当前：%s）：\n%s" % [list.size(), str(cur.get("id", "无")), JSON.stringify(list)]
+	if not cur.is_empty():
+		text2 += "\n当前关卡图例：· 空 / 草 土 石 水 木 墙 路 危\n" + _level_grid_text(cur) + "\n实体：" + JSON.stringify(cur.get("objects", []))
+	return _ok(text2, "关卡 %d 个" % list.size(), {"levels": list, "active": _level_meta(cur) if not cur.is_empty() else {}, "tiles": cur.get("tiles", []) if not cur.is_empty() else []})
+
+
+func _restore_levels(backup_levels: Array, backup_active: String) -> void:
+	app.levels.levels = backup_levels
+	app.levels.active_id = backup_active
+	app.levels.save_data()
+
+
+func _exec_level_edit(a: Dictionary) -> Dictionary:
+	if app.levels == null:
+		return _err("关卡数据不可用")
+	var ops = a.get("operations", [])
+	if typeof(ops) != TYPE_ARRAY:
+		return _err("operations 必须是数组")
+	var backup_levels: Array = app.levels.levels.duplicate(true)
+	var backup_active: String = app.levels.active_id
+	var applied: Array = []
+	for i in range((ops as Array).size()):
+		var raw = ops[i]
+		if typeof(raw) != TYPE_DICTIONARY:
+			_restore_levels(backup_levels, backup_active)
+			return _err("operations[%d] 不是对象" % i, {"applied": applied})
+		var o: Dictionary = raw
+		var op := str(o.get("op", "")).to_lower()
+		var lid := str(o.get("id", ""))
+		match op:
+			"create":
+				var res: Dictionary = app.levels.create_level(str(o.get("name", "")), int(o.get("width", 40)), int(o.get("height", 22)), int(o.get("tile_size", 32)), true)
+				if not bool(res.get("ok", false)):
+					_restore_levels(backup_levels, backup_active)
+					return _err("operations[%d] create 失败：%s" % [i, str(res.get("error", ""))], {"applied": applied})
+				applied.append("create " + str(res.get("id", "")))
+			"select":
+				if not app.levels.select_level(lid):
+					_restore_levels(backup_levels, backup_active)
+					return _err("operations[%d] select 找不到关卡：%s" % [i, lid], {"applied": applied})
+				applied.append("select " + lid)
+			"update":
+				var res2: Dictionary = app.levels.update_level_meta(lid, o)
+				if not bool(res2.get("ok", false)):
+					_restore_levels(backup_levels, backup_active)
+					return _err("operations[%d] update 失败：%s" % [i, str(res2.get("error", ""))], {"applied": applied})
+				applied.append("update " + (lid if lid != "" else app.levels.active_id))
+			"set_tile":
+				if not app.levels.set_tile(lid, int(o.get("x", -1)), int(o.get("y", -1)), int(o.get("tile", 0)), true):
+					_restore_levels(backup_levels, backup_active)
+					return _err("operations[%d] set_tile 失败（坐标越界或关卡不存在）" % i, {"applied": applied})
+				applied.append("set_tile (%d,%d)=%d" % [int(o.get("x", -1)), int(o.get("y", -1)), int(o.get("tile", 0))])
+			"paint_rect":
+				if app.levels._level_ref(lid).is_empty():
+					_restore_levels(backup_levels, backup_active)
+					return _err("operations[%d] paint_rect 关卡不存在：%s" % [i, lid], {"applied": applied})
+				var n: int = app.levels.paint_rect(lid, int(o.get("x", 0)), int(o.get("y", 0)), int(o.get("w", 1)), int(o.get("h", 1)), int(o.get("tile", 0)), true)
+				applied.append("paint_rect %d 格" % n)
+			"place_object":
+				var res3: Dictionary = app.levels.place_object(lid, str(o.get("kind", "")), int(o.get("x", 0)), int(o.get("y", 0)), str(o.get("name", "")), true)
+				if not bool(res3.get("ok", false)):
+					_restore_levels(backup_levels, backup_active)
+					return _err("operations[%d] place_object 失败：%s" % [i, str(res3.get("error", ""))], {"applied": applied})
+				applied.append("place_object " + str(o.get("kind", "")))
+			"remove_object":
+				var removed := false
+				if str(o.get("obj_id", "")) != "":
+					removed = app.levels.remove_object_by_id(lid, str(o.get("obj_id", "")), true)
+				else:
+					removed = app.levels.remove_object_at(lid, int(o.get("x", -1)), int(o.get("y", -1)), true)
+				if not removed:
+					_restore_levels(backup_levels, backup_active)
+					return _err("operations[%d] remove_object 找不到目标" % i, {"applied": applied})
+				applied.append("remove_object")
+			"clear":
+				if not app.levels.clear_level(lid, true):
+					_restore_levels(backup_levels, backup_active)
+					return _err("operations[%d] clear 关卡不存在：%s" % [i, lid], {"applied": applied})
+				applied.append("clear")
+			"remove_level":
+				if not app.levels.remove_level(lid):
+					_restore_levels(backup_levels, backup_active)
+					return _err("operations[%d] remove_level 找不到关卡：%s" % [i, lid], {"applied": applied})
+				applied.append("remove_level " + lid)
+			_:
+				_restore_levels(backup_levels, backup_active)
+				return _err("operations[%d] 不支持的 op：%s（可用 create/select/update/set_tile/paint_rect/place_object/remove_object/clear/remove_level）" % [i, op], {"applied": applied})
+	var cur: Dictionary = app.levels.get_level("")
+	return _ok("已执行 %d 个操作：%s\n当前关卡 %s（%d×%d），实体 %d 个。\n%s" % [applied.size(), "、".join(applied), str(cur.get("id", "")), int(cur.get("width", 0)), int(cur.get("height", 0)), (cur.get("objects", []) as Array).size(), _level_grid_text(cur)], "关卡已更新（%d 个操作）" % applied.size(), {"applied": applied, "active": _level_meta(cur) if not cur.is_empty() else {}})
+
+
+func _exec_level_export(a: Dictionary, ctx: Dictionary) -> Dictionary:
+	if app.levels == null:
+		return _err("关卡数据不可用")
+	var lid := str(a.get("id", ""))
+	var lv: Dictionary = app.levels.get_level(lid)
+	if lv.is_empty():
+		return _err("关卡不存在：请先创建关卡或用 level_edit create")
+	var actual_id := str(lv.get("id", ""))
+	var path := str(a.get("path", "")).strip_edges()
+	if path == "":
+		path = "res://levels/%s.tscn" % actual_id
+	if not path.begins_with("res://"):
+		return _err("只能导出到项目内 res:// 路径")
+	if path.begins_with("res://.tablet_forge") or path.begins_with("res://addons/tablet_forge"):
+		return _err("不能导出到受保护目录")
+	if not (path.ends_with(".tscn") or path.ends_with(".json")):
+		return _err("导出路径必须是 .tscn 或 .json")
+	var abs_path: String = ProjectSettings.globalize_path(path)
+	var exists := FileAccess.file_exists(abs_path)
+	if path.ends_with(".tscn"):
+		var ok: bool = await app.security.require_operation("scene_edit", "导出快速关卡场景", "关卡：%s（%s）\n导出：%s%s" % [actual_id, str(lv.get("name", "")), path, "\n（文件已存在，将被覆盖）" if exists else ""], ctx, {"type": "path", "key": path})
+		if not ok:
+			return _err("用户拒绝导出关卡场景：" + path)
+		var snap: Dictionary = _snapshot_before(ctx, [abs_path] if exists else [])
+		if not bool(snap.get("ok", false)):
+			return _err("导出前快照失败：" + str(snap.get("error", "")))
+		var res: Dictionary = app.levels.export_scene(actual_id, path)
+		if not bool(res.get("ok", false)):
+			return _err("导出失败：" + str(res.get("error", "")))
+		return _ok("已导出关卡 %s 到 %s（瓦片节点 %d 个、实体 %d 个）。可在 Godot 里打开 .tscn 继续加碰撞、脚本与玩法。" % [actual_id, path, int(res.get("tile_nodes", 0)), int(res.get("object_nodes", 0))], "关卡已导出到 " + path, {"path": path, "tile_nodes": int(res.get("tile_nodes", 0)), "object_nodes": int(res.get("object_nodes", 0))})
+	var auth: Dictionary = await app.security.authorize_path(path, "write", "level_export", ctx)
+	if not bool(auth.get("ok", false)):
+		return _err("没有写入权限：" + str(auth.get("error", "")))
+	var snap2: Dictionary = _snapshot_before(ctx, [abs_path] if exists else [])
+	if not bool(snap2.get("ok", false)):
+		return _err("导出前快照失败：" + str(snap2.get("error", "")))
+	var res2: Dictionary = app.levels.export_json(actual_id, path)
+	if not bool(res2.get("ok", false)):
+		return _err("导出失败：" + str(res2.get("error", "")))
+	return _ok("已导出关卡 JSON 到 %s。" % path, "关卡 JSON 已导出到 " + path, {"path": path})
+
+
+func _exec_namespace_list(a: Dictionary) -> Dictionary:
+	if app.namespaces == null:
+		return _err("命名空间不可用")
+	var filt := str(a.get("namespace", "")).strip_edges()
+	var merged: Array = app.namespaces.list_merged(app.sfx.list_items(), app.levels.list_levels())
+	var lines: Array = []
+	for e in merged:
+		var d: Dictionary = e
+		if filt != "" and str(d.get("namespace", "")) != filt:
+			continue
+		lines.append("- %s ｜ %s ｜ %s%s" % [str(d.get("id", "")), str(d.get("value", "")), str(d.get("note", "")), " ｜ 自定义" if str(d.get("source", "")) == "custom" else ""])
+	if lines.is_empty():
+		return _ok("（没有匹配的命名空间条目）", "命名空间为空", {"count": 0, "entries": []})
+	return _ok("命名空间条目 %d 条（可用 namespace_set export=true 重新生成 res://scripts/pf_namespace.gd 与 pf_audio.gd）：\n%s" % [lines.size(), "\n".join(lines)], "命名空间 %d 条" % lines.size(), {"count": lines.size(), "entries": merged})
+
+
+func _exec_namespace_set(a: Dictionary) -> Dictionary:
+	if app.namespaces == null:
+		return _err("命名空间不可用")
+	var op := str(a.get("op", "set")).to_lower()
+	var msg := ""
+	if op == "remove":
+		var rid := str(a.get("id", ""))
+		if not app.namespaces.remove_entry(rid):
+			return _err("自定义命名空间条目不存在：" + rid)
+		msg = "已删除自定义条目 " + rid
+	elif op == "set":
+		var res: Dictionary = app.namespaces.set_entry(str(a.get("id", "")), str(a.get("value", "")), str(a.get("note", "")))
+		if not bool(res.get("ok", false)):
+			return _err(str(res.get("error", "保存失败")))
+		msg = "已保存 %s → %s" % [str(res.get("id", "")), str(res.get("entry", {}).get("value", ""))]
+	elif op == "export":
+		msg = "按要求重新生成脚本"
+	else:
+		return _err("不支持的 op：" + op + "（可用 set / remove / export）")
+	var exp: Dictionary = app.namespaces.export_code(app.sfx.list_items(), app.levels.list_levels())
+	if not bool(exp.get("ok", false)):
+		return _err("保存成功，但生成脚本失败：" + str(exp.get("error", "")), {"export": exp})
+	app.notify_files_changed()
+	return _ok("%s；已生成 %s（共 %d 条，其中音效 %d 条）。代码里可用 PFNamespace.resolve(id) 与 PFAudio.play(self, \"sfx.xxx\")。" % [msg, "、".join(PackedStringArray(exp.get("files", []))), int(exp.get("count", 0)), int(exp.get("sfx_count", 0))], msg + "；已生成命名空间脚本", {"export": exp})
+
+
 func _exec_music_get(a: Dictionary) -> Dictionary:
 	var p: Dictionary = app.music.pattern
-	var lines: Array = ["bpm=%d，swing=%d%%，master=%.2f，%d 步（%d 小节，每步一个 16 分音符）；每条轨道 lens 是时值（1-8 步）、vels 是力度（1-127）；chord_type 是和弦类型，pan/echo/tone 是混音。音符为 null 或音名；鼓组轨道使用 kick/snare/hat/openhat/clap/tom/rim/cowbell。" % [int(p.get("bpm", 108)), int(p.get("swing", 0)), float(p.get("master", 1.0)), int(p.get("steps", 16)), int(int(p.get("steps", 16)) / 16)]]
+	var lines: Array = ["bpm=%d，swing=%d%%，master=%.2f，%d 步（自由长度无小节机制，每步一个 16 分音符）；每条轨道 lens 是时值（1-8 步）、vels 是力度（1-127）；chord_type 是和弦类型，pan/echo/tone 是混音。音符为 null 或音名；鼓组轨道使用 kick/snare/hat/openhat/clap/tom/rim/cowbell。" % [int(p.get("bpm", 108)), int(p.get("swing", 0)), float(p.get("master", 1.0)), int(p.get("steps", 16))]]
 	var pats: Array = p.get("patterns", [])
 	lines.append("Pattern 库：%d 个，当前 #%d；编排 playlist=%s，模式 %s。" % [pats.size(), int(p.get("active_pattern", 0)), str(p.get("playlist", [0])), str(p.get("play_mode", "pattern"))])
+	var lp: Dictionary = p.get("loop", {})
+	lines.append("调式：%s %s%s；循环区间：%s（start=%d, end=%d 步）。" % [MusicStudio.key_label(int(p.get("key", 0))), MusicStudio.scale_label(str(p.get("scale", "chromatic"))), " 锁定" if bool(p.get("scale_lock", false)) else "", "开" if bool(lp.get("enabled", false)) else "关", int(lp.get("start", 0)), int(lp.get("end", int(p.get("steps", 16))))])
 	for tr in p.get("tracks", []):
 		var notes: Array = tr.get("notes", [])
 		var compact: Array = []
@@ -1629,7 +2368,8 @@ func _exec_music_get(a: Dictionary) -> Dictionary:
 		var extra := ""
 		if str(tr.get("instrument", "")) == "sampler":
 			extra = " sample=%s root=%s" % [str(tr.get("sample_path", "")), str(tr.get("sample_root", "C4"))]
-		lines.append("- %s [%s] instrument=%s chord=%s fx=%s%s rows=%s\n  notes: %s" % [str(tr.get("id", "")), str(tr.get("name", "")), str(tr.get("instrument", "")), str(tr.get("chord_type", "off")), JSON.stringify(tr.get("fx", {})), extra, ", ".join(tr.get("rows", [])), " ".join(compact)])
+		var envx: Dictionary = tr.get("env", {})
+		lines.append("- %s [%s] instrument=%s chord=%s fx=%s env=%s%s rows=%s\n  notes: %s" % [str(tr.get("id", "")), str(tr.get("name", "")), str(tr.get("instrument", "")), str(tr.get("chord_type", "off")), JSON.stringify(tr.get("fx", {})), JSON.stringify(envx), extra, ", ".join(tr.get("rows", [])), " ".join(compact)])
 	lines.append("\n完整 JSON（供 music_set_pattern 使用）：\n" + JSON.stringify(p))
 	return _ok("\n".join(lines), "读取配乐工程")
 
@@ -1679,6 +2419,9 @@ func _exec_music_export(a: Dictionary, ctx: Dictionary) -> Dictionary:
 		if not ok_ow:
 			return _err("用户拒绝覆盖：" + disp)
 	var as_song: bool = bool(a.get("song", false))
+	var snap := _snapshot_before(ctx, [abs_path])
+	if not bool(snap.get("ok", false)):
+		return _err("无法记录音频快照，已拒绝导出：" + str(snap.get("error", "")))
 	var res: Dictionary = app.music.export_wav(abs_path, as_song)
 	if not bool(res.get("ok", false)):
 		return _err(str(res.get("error", "导出失败")))
@@ -1702,6 +2445,9 @@ func _exec_music_export_midi(a: Dictionary, ctx: Dictionary) -> Dictionary:
 		if not ok_ow:
 			return _err("用户拒绝覆盖：" + disp)
 	var as_song: bool = bool(a.get("song", false))
+	var snap := _snapshot_before(ctx, [abs_path])
+	if not bool(snap.get("ok", false)):
+		return _err("无法记录 MIDI 快照，已拒绝导出：" + str(snap.get("error", "")))
 	var res: Dictionary = app.music.export_midi(abs_path, as_song)
 	if not bool(res.get("ok", false)):
 		return _err(str(res.get("error", "导出失败")))
@@ -1766,3 +2512,406 @@ func _exec_vcmd_run(a: Dictionary, ctx: Dictionary) -> Dictionary:
 	if txt.strip_edges() == "":
 		return _err("虚拟命令「%s」的输入文本为空" % str(cmd.get("name", "")))
 	return _ok("虚拟命令「%s」已放行。输入文本（请按它执行；随后每个工具调用仍各自走权限审批）：\n%s" % [str(cmd.get("name", "")), txt], "运行虚拟命令 " + str(cmd.get("name", "")), {"vcmd": str(cmd.get("name", "")), "perms": perms})
+
+# ===========================================================================
+# 像素场景（pixel_*）：声明式层/表面/光照/循环动画 → CPU 算光 + 色板吸附 + 自检
+# ===========================================================================
+
+func _exec_pixel_scene_get() -> Dictionary:
+	if app.pixel_scene == null:
+		return _err("像素场景模块不可用")
+	app.pixel_scene.ensure_default(false)
+	return _ok("像素场景（顶栏「工具 → 像素场景」）：\n%s\n\n工作流建议：先定构图与色板 → 调主光/环境光/填充光/雾/泛光 → 给突出物件加 cast_shadow 与点光源 → pixel_scene_check 自检（色板吸附/曝光/对比/动态）→ 必要时 pixel_scene_render 导出 PNG 或精灵表。" % app.pixel_scene.structure_text(), "像素场景：" + app.pixel_scene.summary_text(), {"summary": app.pixel_scene.summary_text()})
+
+
+func _exec_pixel_scene_edit(a: Dictionary) -> Dictionary:
+	if app.pixel_scene == null:
+		return _err("像素场景模块不可用")
+	var mgr = app.pixel_scene
+	var ops = a.get("operations", [])
+	if typeof(ops) != TYPE_ARRAY:
+		return _err("operations 必须是数组")
+	var backup: Dictionary = mgr.get_scene()
+	var applied: Array = []
+	for i in range((ops as Array).size()):
+		var raw = ops[i]
+		if typeof(raw) != TYPE_DICTIONARY:
+			mgr.scene = backup.duplicate(true)
+			mgr.save_data()
+			return _err("operations[%d] 不是对象" % i, {"applied": applied})
+		var o: Dictionary = raw
+		var op := str(o.get("op", "")).to_lower()
+		var res: Dictionary = {"ok": true}
+		match op:
+			"reset_demo":
+				res = mgr.reset_demo()
+			"set_env":
+				var env_patch: Dictionary = o.duplicate(true)
+				env_patch.erase("op")
+				res = mgr.set_environment(env_patch)
+			"set_loop":
+				res = mgr.set_loop(o)
+			"set_size":
+				res = mgr.set_size(int(o.get("width", o.get("w", 320))), int(o.get("height", o.get("h", 180))))
+			"set_palette":
+				if typeof(o.get("palette")) == TYPE_ARRAY:
+					res = mgr.set_palette(o["palette"])
+				else:
+					var pn := str(o.get("preset", "sweetie")).to_lower()
+					var pidx := 0
+					if pn == "pico" or pn == "pico8" or pn == "pico-8":
+						pidx = 1
+					elif pn == "gb" or pn == "gameboy" or pn == "game_boy":
+						pidx = 2
+					elif pn == "endesga" or pn == "endesga32":
+						pidx = 3
+					res = mgr.set_palette((PixelScene.PALETTE_PRESETS[pidx][1] as Array).duplicate())
+			"set_lights":
+				var sc: Dictionary = mgr.get_scene()
+				sc["lights"] = o.get("lights", [])
+				res = mgr.set_scene_data(sc)
+			"add_layer":
+				res = mgr.add_layer(str(o.get("name", "新图层")), float(o.get("depth", 0.7)))
+			"remove_layer":
+				res = mgr.remove_layer(int(o.get("layer", -1)))
+			"add_surface":
+				if typeof(o.get("surface")) != TYPE_DICTIONARY:
+					res = {"ok": false, "error": "add_surface 需要 surface 对象"}
+				else:
+					res = mgr.add_surface(int(o.get("layer", 0)), o["surface"])
+			"update_surface":
+				if typeof(o.get("patch")) != TYPE_DICTIONARY:
+					res = {"ok": false, "error": "update_surface 需要 patch 对象"}
+				else:
+					res = mgr.update_surface(int(o.get("layer", 0)), int(o.get("surface", 0)), o["patch"])
+			"remove_surface":
+				res = mgr.remove_surface(int(o.get("layer", 0)), int(o.get("surface", 0)))
+			_:
+				res = {"ok": false, "error": "不支持的 op：%s（可用 reset_demo / set_env / set_loop / set_size / set_palette / set_lights / add_layer / remove_layer / add_surface / update_surface / remove_surface）" % op}
+		if not bool(res.get("ok", false)):
+			mgr.scene = backup.duplicate(true)
+			mgr.save_data()
+			return _err("operations[%d] %s 失败：%s" % [i, op, str(res.get("error", ""))], {"applied": applied})
+		applied.append(op)
+	var text := "已执行 %d 个操作：%s\n当前场景：%s\n%s" % [applied.size(), "、".join(applied), mgr.summary_text(), mgr.structure_text()]
+	return _ok(text, "像素场景已更新：" + mgr.summary_text(), {"applied": applied, "summary": mgr.summary_text()})
+
+
+func _exec_pixel_scene_check() -> Dictionary:
+	if app.pixel_scene == null:
+		return _err("像素场景模块不可用")
+	app.pixel_scene.ensure_default(false)
+	var r: Dictionary = app.pixel_scene.check_report()
+	if not bool(r.get("ok", false)):
+		return _err("像素场景自检失败：" + str(r.get("error", "")))
+	var text := PixelScene.checks_text(r) + "\n渲染耗时 %d ms（%d×%d，%d 帧）" % [int(r.get("ms", 0)), int((r.get("size", [0, 0]) as Array)[0]), int((r.get("size", [0, 0]) as Array)[1]), int(r.get("frames", 1))]
+	var ok := str(r.get("verdict", "")) == "pass"
+	return _ok(text, "像素场景自检：" + ("通过" if ok else "未通过"), {"verdict": str(r.get("verdict", "")), "metrics": r.get("metrics", {}), "checks": r.get("checks", []), "failed": r.get("failed", []), "ms": int(r.get("ms", 0))})
+
+
+func _exec_pixel_scene_render(a: Dictionary, ctx: Dictionary) -> Dictionary:
+	if app.pixel_scene == null:
+		return _err("像素场景模块不可用")
+	app.pixel_scene.ensure_default(false)
+	var path := str(a.get("path", "")).strip_edges()
+	var sheet := bool(a.get("sheet", false))
+	if path == "":
+		var r: Dictionary = app.pixel_scene.check_report()
+		if not bool(r.get("ok", false)):
+			return _err("像素场景渲染失败：" + str(r.get("error", "")))
+		var rtext := PixelScene.checks_text(r) + "\n渲染耗时 %d ms（未写文件；传 path 可导出 res:// 内 PNG）" % int(r.get("ms", 0))
+		return _ok(rtext, "像素场景渲染完成（未导出文件）", {"verdict": str(r.get("verdict", "")), "metrics": r.get("metrics", {}), "checks": r.get("checks", []), "failed": r.get("failed", []), "ms": int(r.get("ms", 0))})
+	if not path.begins_with("res://") or not path.to_lower().ends_with(".png"):
+		return _err("导出路径必须是项目内 res:// 开头、.png 结尾的路径")
+	if path.begins_with("res://.tablet_forge") or path.begins_with("res://addons/tablet_forge"):
+		return _err("不能导出到受保护目录")
+	var abs_path: String = ProjectSettings.globalize_path(path)
+	var exists := FileAccess.file_exists(abs_path)
+	var auth: Dictionary = await app.security.authorize_path(path, "write", "pixel_scene_render", ctx)
+	if not bool(auth.get("ok", false)):
+		return _err("没有写入权限：" + str(auth.get("error", "")))
+	var snap: Dictionary = _snapshot_before(ctx, [abs_path] if exists else [])
+	if not bool(snap.get("ok", false)):
+		return _err("导出前快照失败：" + str(snap.get("error", "")))
+	var res: Dictionary = app.pixel_scene.export_png(path, sheet)
+	if not bool(res.get("ok", false)):
+		return _err("导出失败：" + str(res.get("error", "")))
+	var failed: Array = []
+	for c in res.get("checks", []):
+		if not bool(c.get("ok", false)):
+			failed.append(str(c.get("name", "")))
+	var chk := {"verdict": str(res.get("verdict", "")), "metrics": res.get("metrics", {}), "checks": res.get("checks", []), "failed": failed}
+	var text := "已渲染并导出像素场景到 %s（%d×%d%s，%d 帧，渲染 %d ms）。\n%s" % [path, int((res.get("size", [0, 0]) as Array)[0]), int((res.get("size", [0, 0]) as Array)[1]), "，精灵表" if bool(res.get("sheet", false)) else "", int(res.get("frames", 1)), int(res.get("render_ms", 0)), PixelScene.checks_text(chk)]
+	return _ok(text, "像素场景已导出到 " + path, {"path": path, "sheet": bool(res.get("sheet", false)), "frames": int(res.get("frames", 1)), "verdict": str(res.get("verdict", "")), "metrics": res.get("metrics", {}), "checks": res.get("checks", [])})
+
+# ===========================================================================
+# 内置 AI Skills（skill_*）：目录 / 分段读取 / 检索
+# ===========================================================================
+
+func _exec_skill_list(a: Dictionary) -> Dictionary:
+	if app.skills == null:
+		return _err("技能库不可用")
+	var only := str(a.get("group", "")).strip_edges().to_lower()
+	var items: Array = []
+	for it in app.skills.list_skills():
+		if only != "" and str(it.get("group", "")) != only:
+			continue
+		items.append(it)
+	if items.is_empty():
+		return _ok("没有匹配的技能（分组：%s）。" % (only if only != "" else "全部"), "没有匹配的技能", {"skills": []})
+	var lines: Array = []
+	for it in items:
+		var desc := str(it.get("description", "")).replace("\n", " ")
+		if desc.length() > 200:
+			desc = desc.substr(0, 200) + "…"
+		lines.append("- %s「%s」：%s（%d 字 / %d 文件 / 分组 %s）" % [str(it["id"]), str(it["name"]), desc, int(it["chars"]), int(it["files"]), str(it["group"])])
+	var text := "共 %d 个技能。做任务前先 skill_read(id=\"…\") 读全文（长文按 next_offset 翻页）。\n%s" % [items.size(), "\n".join(lines)]
+	return _ok(text, "共 %d 个技能" % items.size(), {"skills": items})
+
+
+func _exec_skill_read(a: Dictionary) -> Dictionary:
+	if app.skills == null:
+		return _err("技能库不可用")
+	var sid := str(a.get("id", "")).strip_edges().to_lower()
+	if sid == "":
+		return _err("需要 id（先用 skill_list 查看可用技能）")
+	if app.skills.get_skill(sid).is_empty():
+		var ids: Array = []
+		for it in app.skills.list_skills():
+			ids.append(str(it["id"]))
+		return _err("未知技能：%s。可用：%s" % [sid, "、".join(ids)])
+	var part := str(a.get("part", "skill"))
+	var off := maxi(0, int(a.get("offset", 0)))
+	var lim := clampi(int(a.get("limit", 6000)), 400, 12000)
+	var r: Dictionary = app.skills.read(sid, part, off, lim)
+	if not bool(r.get("ok", false)):
+		return _err(str(r.get("error", "读取失败")))
+	var done := bool(r.get("done", false))
+	var head := "[技能 %s · %s · 字符 %d-%d / 共 %d]%s\n" % [sid, str(r["part"]), int(r["offset"]), int(r["next_offset"]), int(r["total"]), "（已读完）" if done else ""]
+	var tail := ""
+	if not done:
+		tail = "\n\n[未完：继续调用 skill_read，id=\"%s\"，part=\"%s\"，offset=%d]" % [sid, str(r["part"]), int(r["next_offset"])]
+	return _ok(head + str(r["text"]) + tail, "技能 %s / %s（%d/%d 字）" % [sid, str(r["part"]), int(r["next_offset"]), int(r["total"])], {"id": sid, "part": str(r["part"]), "offset": int(r["offset"]), "next_offset": int(r["next_offset"]), "total": int(r["total"]), "done": done})
+
+
+func _exec_skill_search(a: Dictionary) -> Dictionary:
+	if app.skills == null:
+		return _err("技能库不可用")
+	var q := str(a.get("query", "")).strip_edges()
+	if q == "":
+		return _err("query 不能为空")
+	var sid := str(a.get("id", "")).strip_edges().to_lower()
+	var r: Dictionary = app.skills.search(q, sid, 30)
+	if not bool(r.get("ok", false)):
+		return _err(str(r.get("error", "搜索失败")))
+	var matches: Array = r.get("matches", [])
+	if matches.is_empty():
+		return _ok("没有找到包含「%s」的内容。" % q, "无匹配", {"matches": []})
+	var lines: Array = []
+	for m in matches:
+		lines.append("- [%s · %s:%d] %s" % [str(m["id"]), str(m["part"]), int(m["line"]), str(m["text"])])
+	var text := "「%s」命中 %d 条%s：\n%s" % [q, matches.size(), "（已截断）" if bool(r.get("truncated", false)) else "", "\n".join(lines)]
+	return _ok(text, "「%s」命中 %d 条" % [q, matches.size()], {"matches": matches})
+
+# ===========================================================================
+# 纸艺场景（paper_*）：声明式纸片/折痕立起/投影/循环 → CPU 渲染 + 自检
+# ===========================================================================
+
+func _exec_paper_scene_get() -> Dictionary:
+	if app.paper_scene == null:
+		return _err("纸艺场景模块不可用")
+	app.paper_scene.ensure_default(false)
+	return _ok("纸艺场景（顶栏「工具 → 纸艺场景」）：\n%s\n\n工作流建议：先定画布/地平线与天空、地面三色 → 按 depth 从远到近铺纸片（山/云 → 房/树 → 近景）→ 调光照 azimuth/elevation/intensity 让投影方向与长度合理 → paper_scene_check 自检（丰富度/曝光/对比/投影/动态）→ paper_scene_render 导出 PNG 或精灵表。" % app.paper_scene.structure_text(), "纸艺场景：" + app.paper_scene.summary_text(), {"summary": app.paper_scene.summary_text()})
+
+
+func _exec_paper_scene_edit(a: Dictionary) -> Dictionary:
+	if app.paper_scene == null:
+		return _err("纸艺场景模块不可用")
+	var mgr = app.paper_scene
+	var ops = a.get("operations", [])
+	if typeof(ops) != TYPE_ARRAY:
+		return _err("operations 必须是数组")
+	var backup: Dictionary = mgr.get_scene()
+	var applied: Array = []
+	for i in range((ops as Array).size()):
+		var raw = ops[i]
+		if typeof(raw) != TYPE_DICTIONARY:
+			mgr.scene = backup.duplicate(true)
+			mgr.save_data()
+			return _err("operations[%d] 不是对象" % i, {"applied": applied})
+		var o: Dictionary = raw
+		var op := str(o.get("op", "")).to_lower()
+		var res: Dictionary = {"ok": true}
+		var patch: Dictionary = o.duplicate(true)
+		patch.erase("op")
+		match op:
+			"reset_demo":
+				res = mgr.reset_demo()
+			"set_light":
+				res = mgr.set_light(patch)
+			"set_loop":
+				res = mgr.set_loop(patch)
+			"patch":
+				res = mgr.patch_scene(patch)
+			"add_piece":
+				res = mgr.add_piece(patch)
+			"update_piece":
+				res = mgr.update_piece(int(o.get("piece", -1)), patch)
+			"remove_piece":
+				res = mgr.remove_piece(int(o.get("piece", -1)))
+			"clear_pieces":
+				res = mgr.clear_pieces()
+			_:
+				res = {"ok": false, "error": "不支持的 op：%s（可用 reset_demo / patch / set_light / set_loop / add_piece / update_piece / remove_piece / clear_pieces）" % op}
+		if not bool(res.get("ok", false)):
+			mgr.scene = backup.duplicate(true)
+			mgr.save_data()
+			return _err("operations[%d] %s 失败：%s" % [i, op, str(res.get("error", ""))], {"applied": applied})
+		applied.append(op)
+	var text := "已执行 %d 个操作：%s\n当前场景：%s\n%s" % [applied.size(), "、".join(applied), mgr.summary_text(), mgr.structure_text()]
+	return _ok(text, "纸艺场景已更新：" + mgr.summary_text(), {"applied": applied, "summary": mgr.summary_text()})
+
+
+func _exec_paper_scene_check() -> Dictionary:
+	if app.paper_scene == null:
+		return _err("纸艺场景模块不可用")
+	app.paper_scene.ensure_default(false)
+	var r: Dictionary = app.paper_scene.check_report()
+	if not bool(r.get("ok", false)):
+		return _err("纸艺场景自检失败：" + str(r.get("error", "")))
+	var text := PaperScene.checks_text(r) + "\n渲染耗时 %d ms（%d×%d，%d 帧）" % [int(r.get("ms", 0)), int((r.get("size", [0, 0]) as Array)[0]), int((r.get("size", [0, 0]) as Array)[1]), int(r.get("frames", 1))]
+	var ok := str(r.get("verdict", "")) == "pass"
+	return _ok(text, "纸艺场景自检：" + ("通过" if ok else "未通过"), {"verdict": str(r.get("verdict", "")), "metrics": r.get("metrics", {}), "checks": r.get("checks", []), "failed": r.get("failed", []), "ms": int(r.get("ms", 0))})
+
+
+func _exec_paper_scene_render(a: Dictionary, ctx: Dictionary) -> Dictionary:
+	if app.paper_scene == null:
+		return _err("纸艺场景模块不可用")
+	app.paper_scene.ensure_default(false)
+	var path := str(a.get("path", "")).strip_edges()
+	var sheet := bool(a.get("sheet", false))
+	if path == "":
+		var r: Dictionary = app.paper_scene.check_report()
+		if not bool(r.get("ok", false)):
+			return _err("纸艺场景渲染失败：" + str(r.get("error", "")))
+		var rtext := PaperScene.checks_text(r) + "\n渲染耗时 %d ms（未写文件；传 path 可导出 res:// 内 PNG）" % int(r.get("ms", 0))
+		return _ok(rtext, "纸艺场景渲染完成（未导出文件）", {"verdict": str(r.get("verdict", "")), "metrics": r.get("metrics", {}), "checks": r.get("checks", []), "failed": r.get("failed", []), "ms": int(r.get("ms", 0))})
+	if not path.begins_with("res://") or not path.to_lower().ends_with(".png"):
+		return _err("导出路径必须是项目内 res:// 开头、.png 结尾的路径")
+	if path.begins_with("res://.tablet_forge") or path.begins_with("res://addons/tablet_forge"):
+		return _err("不能导出到受保护目录")
+	var abs_path: String = ProjectSettings.globalize_path(path)
+	var exists := FileAccess.file_exists(abs_path)
+	var auth: Dictionary = await app.security.authorize_path(path, "write", "paper_scene_render", ctx)
+	if not bool(auth.get("ok", false)):
+		return _err("没有写入权限：" + str(auth.get("error", "")))
+	var snap: Dictionary = _snapshot_before(ctx, [abs_path] if exists else [])
+	if not bool(snap.get("ok", false)):
+		return _err("导出前快照失败：" + str(snap.get("error", "")))
+	var res: Dictionary = app.paper_scene.export_png(path, sheet)
+	if not bool(res.get("ok", false)):
+		return _err("导出失败：" + str(res.get("error", "")))
+	var failed: Array = []
+	for c in res.get("checks", []):
+		if not bool(c.get("ok", false)):
+			failed.append(str(c.get("name", "")))
+	var chk := {"verdict": str(res.get("verdict", "")), "metrics": res.get("metrics", {}), "checks": res.get("checks", []), "failed": failed}
+	var text := "已渲染并导出纸艺场景到 %s（%d×%d%s，%d 帧，渲染 %d ms）。\n%s" % [path, int((res.get("size", [0, 0]) as Array)[0]), int((res.get("size", [0, 0]) as Array)[1]), "，精灵表" if bool(res.get("sheet", false)) else "", int(res.get("frames", 1)), int(res.get("render_ms", 0)), PaperScene.checks_text(chk)]
+	return _ok(text, "纸艺场景已导出到 " + path, {"path": path, "sheet": bool(res.get("sheet", false)), "frames": int(res.get("frames", 1)), "verdict": str(res.get("verdict", "")), "metrics": res.get("metrics", {}), "checks": res.get("checks", [])})
+
+# ===========================================================================
+# 素材质检与后处理（asset_*）：atlas 规范落地工具
+# ===========================================================================
+
+func _exec_asset_inspect(a: Dictionary) -> Dictionary:
+	var p := str(a.get("path", "")).strip_edges()
+	if p == "":
+		return _err("需要 path")
+	if not p.begins_with("res://"):
+		return _err("只支持项目内 res:// 图片路径")
+	var r: Dictionary = AssetToolkit.inspect(p)
+	if not bool(r.get("ok", false)):
+		return _err("素材质检失败：" + str(r.get("error", "")))
+	var text := AssetToolkit.inspect_text(r)
+	var summary := "%s：%d×%d，透明 %.1f%%，无缝 左右%.2f/上下%.2f" % [p, int(r.get("width", 0)), int(r.get("height", 0)), float(r.get("transparent_ratio", 0.0)) * 100.0, float((r.get("seamless", {}) as Dictionary).get("left_right", 0.0)), float((r.get("seamless", {}) as Dictionary).get("top_bottom", 0.0))]
+	return _ok(text, summary, {"report": r, "notes": r.get("notes", [])})
+
+
+func _exec_asset_greenscreen(a: Dictionary, ctx: Dictionary) -> Dictionary:
+	var src := str(a.get("src", "")).strip_edges()
+	var out_path := str(a.get("output", "")).strip_edges()
+	if src == "" or out_path == "":
+		return _err("需要 src 与 output")
+	if not src.begins_with("res://"):
+		return _err("src 必须是项目内 res:// 图片")
+	if not out_path.begins_with("res://") or not out_path.to_lower().ends_with(".png"):
+		return _err("output 必须是项目内 res:// 开头、.png 结尾的路径")
+	if out_path.begins_with("res://.tablet_forge") or out_path.begins_with("res://addons/tablet_forge"):
+		return _err("不能写入受保护目录")
+	if not FileAccess.file_exists(ProjectSettings.globalize_path(src)):
+		return _err("源图不存在：" + src)
+	var key := str(a.get("key", "auto")).strip_edges()
+	var tol := clampf(float(a.get("tolerance", 0.18)), 0.02, 0.6)
+	var despill := bool(a.get("despill", true))
+	var abs_out: String = ProjectSettings.globalize_path(out_path)
+	var exists := FileAccess.file_exists(abs_out)
+	var auth: Dictionary = await app.security.authorize_path(out_path, "write", "asset_greenscreen", ctx)
+	if not bool(auth.get("ok", false)):
+		return _err("没有写入权限：" + str(auth.get("error", "")))
+	var snap: Dictionary = _snapshot_before(ctx, [abs_out] if exists else [])
+	if not bool(snap.get("ok", false)):
+		return _err("写入前快照失败：" + str(snap.get("error", "")))
+	var r: Dictionary = AssetToolkit.greenscreen(src, out_path, key, tol, despill)
+	if not bool(r.get("ok", false)):
+		return _err("抠图失败：" + str(r.get("error", "")))
+	app.notify_files_changed()
+	var text := "已抠图并保存到 %s：键色 %s（%s），容差 %.2f；去掉 %d 像素（%.1f%%），保留 %d 像素，去溢色 %d 像素" % [
+		out_path, str(r.get("key", "")), str(r.get("key_source", "")), tol, int(r.get("removed_pixels", 0)), float(r.get("removed_ratio", 0.0)) * 100.0, int(r.get("kept_pixels", 0)), int(r.get("despilled_pixels", 0))]
+	return _ok(text, "已抠图到 " + out_path, {"path": out_path, "report": r})
+
+
+func _exec_asset_slice_sheet(a: Dictionary, ctx: Dictionary) -> Dictionary:
+	var src := str(a.get("src", "")).strip_edges()
+	var cols := int(a.get("cols", 0))
+	var rows := int(a.get("rows", 0))
+	var out_dir := str(a.get("out_dir", "res://assets/sliced")).strip_edges()
+	var prefix := str(a.get("prefix", "frame")).strip_edges()
+	var overwrite := bool(a.get("overwrite", false))
+	if src == "" or cols < 1 or rows < 1:
+		return _err("需要 src、cols≥1、rows≥1")
+	if not src.begins_with("res://"):
+		return _err("src 必须是项目内 res:// 图片")
+	if not out_dir.begins_with("res://"):
+		return _err("out_dir 必须是项目内 res:// 目录")
+	if out_dir.begins_with("res://.tablet_forge") or out_dir.begins_with("res://addons/tablet_forge"):
+		return _err("不能写入受保护目录")
+	if not FileAccess.file_exists(ProjectSettings.globalize_path(src)):
+		return _err("源图不存在：" + src)
+	if prefix == "":
+		prefix = "frame"
+	var clean_out := out_dir
+	while clean_out.ends_with("/"):
+		clean_out = clean_out.substr(0, clean_out.length() - 1)
+	var auth: Dictionary = await app.security.authorize_path(clean_out, "write", "asset_slice_sheet", ctx)
+	if not bool(auth.get("ok", false)):
+		return _err("没有写入权限：" + str(auth.get("error", "")))
+	var abs_exist: Array = []
+	var total := cols * rows
+	for i in range(total):
+		var fp := "%s/%s_%02d.png" % [clean_out, prefix, i]
+		var ap: String = ProjectSettings.globalize_path(fp)
+		if FileAccess.file_exists(ap):
+			abs_exist.append(ap)
+	if not abs_exist.is_empty() and not overwrite:
+		return _err("目标已存在 %d 个文件（如 %s）；确认覆盖请传 overwrite=true，或换 prefix/out_dir" % [abs_exist.size(), str(abs_exist[0])], {"existing": abs_exist.size()})
+	if not abs_exist.is_empty():
+		var snap: Dictionary = _snapshot_before(ctx, abs_exist)
+		if not bool(snap.get("ok", false)):
+			return _err("写入前快照失败：" + str(snap.get("error", "")))
+	var r: Dictionary = AssetToolkit.slice_sheet(src, cols, rows, clean_out, prefix, overwrite)
+	if not bool(r.get("ok", false)):
+		return _err("切片失败：" + str(r.get("error", "")), {"partial": r.get("files", [])})
+	app.notify_files_changed()
+	var files: Array = r.get("files", [])
+	var text := "已把 %s 切成 %d 帧（%d×%d 网格，每帧 %d×%d）到 %s：%s%s" % [src, int(r.get("count", 0)), cols, rows, int(r.get("cell_w", 0)), int(r.get("cell_h", 0)), clean_out, "、".join(files.slice(0, 4)), "…" if files.size() > 4 else ""]
+	return _ok(text, "已切片 %d 帧到 %s" % [int(r.get("count", 0)), clean_out], {"files": files, "cell_w": int(r.get("cell_w", 0)), "cell_h": int(r.get("cell_h", 0)), "out_dir": clean_out})

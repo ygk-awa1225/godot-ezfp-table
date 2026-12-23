@@ -8,6 +8,7 @@ extends RefCounted
 ## 兼容直接返回 JSON 或 SSE（text/event-stream）两种响应体。stdio 服务器请先用 HTTP 桥接。
 
 const Util = preload("res://addons/tablet_forge_core/core/util.gd")
+const Version = preload("res://addons/tablet_forge_core/version.gd")
 
 signal changed
 
@@ -213,7 +214,7 @@ func refresh_server(id: String) -> void:
 		var init_res: Dictionary = await _rpc(server, state, "initialize", {
 			"protocolVersion": proto,
 			"capabilities": {},
-			"clientInfo": {"name": "tablet_ai_forge", "version": "1.0.0"}
+			"clientInfo": {"name": "tablet_ai_forge", "version": Version.VERSION}
 		}, 20.0)
 		if bool(init_res.get("ok", false)):
 			var r = init_res.get("result", {})

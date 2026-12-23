@@ -7,31 +7,33 @@ extends RefCounted
 ## 黑色极简风格的 UI 工具集：统一颜色、圆角、按钮与输入框样式。
 
 const BG := Color("#050506")
-const PANEL := Color("#0A0B0D")
-const CARD := Color("#101114")
+const PANEL := Color("#0A0A0C")
+const CARD := Color("#101113")
 const CARD2 := Color("#16181B")
-const CARD3 := Color("#1C1F23")
-const BORDER := Color("#25272C")
+const CARD3 := Color("#1E2126")
+const BORDER := Color("#282B31")
 const BORDER_SOFT := Color("#1A1C20")
-const TEXT := Color("#F4F4F5")
-const TEXT2 := Color("#C8CBD1")
-const MUTED := Color("#858A94")
-const FAINT := Color("#5B6069")
-const ACCENT := Color("#9BE8CF")
-const ACCENT_BG := Color("#10231D")
-const ACCENT_BORDER := Color("#2A5A4B")
-const ON_ACCENT := Color("#06110D")
-const DANGER := Color("#FF8080")
-const DANGER_BG := Color("#231314")
-const DANGER_BORDER := Color("#5A2A2C")
-const WARN := Color("#FFCF7A")
-const WARN_BG := Color("#211A0F")
-const WARN_BORDER := Color("#5A4524")
-const SUCCESS := Color("#8FE3B0")
-const SUCCESS_BG := Color("#102118")
-const BLUE := Color("#9CC2FF")
-const PURPLE := Color("#D7B8FF")
+const TEXT := Color("#FFFFFF")
+const TEXT2 := Color("#CFD2D8")
+const MUTED := Color("#8A8E97")
+const FAINT := Color("#60646D")
+## 主色：黑底白字 + 海蓝主强调 + 琥珀警告；整套界面只用这四种基调与它们的明暗阶。
+const ACCENT := Color("#4FA8E0")
+const ACCENT_BG := Color("#0C2231")
+const ACCENT_BORDER := Color("#255C7D")
+const ON_ACCENT := Color("#03101A")
+const DANGER := Color("#F07178")
+const DANGER_BG := Color("#2A1215")
+const DANGER_BORDER := Color("#5C2A2E")
+const WARN := Color("#F2B84B")
+const WARN_BG := Color("#251B0B")
+const WARN_BORDER := Color("#5C4419")
+const SUCCESS := Color("#79C7EE")
+const SUCCESS_BG := Color("#0C2231")
+const BLUE := Color("#4FA8E0")
+const PURPLE := Color("#F2B84B")
 
+## 纯文字界面：不使用任何 UI 图标图集，避免图标映射与资源维护负担。
 const FONT_SM := 12
 const FONT_BASE := 14
 const FONT_MD := 16
@@ -88,14 +90,18 @@ static func fs(base_size: int) -> int:
 
 ## 把一棵控件树里的字号、最小尺寸、容器间距按全局缩放重算。
 ## 原始值记录在节点 meta 里，同一节点反复调用不会叠加放大；新建的节点会先记录当前（基准）值再缩放。
-static func apply_tree(root: Node) -> void:
+## scale_mul <= 0 时用全局 ui_scale；传入具体值则只缩放这棵子树（如右侧停靠栏按实际宽度自适应）。
+## 子树根会记录缩放组，之后动态加进来的子控件沿用同一系数。
+static func apply_tree(root: Node, scale_mul: float = -1.0) -> void:
 	if root == null or not is_instance_valid(root):
 		return
-	_apply_node(root)
+	var mul: float = ui_scale if scale_mul <= 0.0 else clampf(scale_mul, 0.5, 2.4)
+	if scale_mul > 0.0:
+		root.set_meta("_ui_scale_group", mul)
+	_apply_node(root, mul)
 
 
-static func _apply_node(n: Node) -> void:
-	var mul: float = ui_scale
+static func _apply_node(n: Node, mul: float = ui_scale) -> void:
 	if n is Control:
 		var c := n as Control
 		if c.has_meta("_fs_base"):
@@ -114,8 +120,9 @@ static func _apply_node(n: Node) -> void:
 			c.set_meta("_cms_base", base_cms)
 		# 布局尺寸温和放大：字号按 mul 全量放大，但控件最小尺寸/间距只放大约 1/3，
 		# 避免高缩放（130%~200%）下所有控件累加后超出屏幕、底部按钮点不到。
-		var layout_mul: float = 1.0 + (mul - 1.0) * 0.35
-		c.custom_minimum_size = Vector2(round(base_cms.x * layout_mul), round(base_cms.y * layout_mul))
+		var layout_mul: float = 1.0 + (mul - 1.0) * 0.3
+		# 只放大高度，不放大宽度：停靠面板/侧栏宽度由编辑器决定，横向再乘缩放会直接把按钮和文字挤出屏幕。
+		c.custom_minimum_size = Vector2(base_cms.x, round(base_cms.y * layout_mul))
 		var cbase: Dictionary
 		if c.has_meta("_const_base"):
 			cbase = c.get_meta("_const_base")
@@ -130,7 +137,7 @@ static func _apply_node(n: Node) -> void:
 		if c.has_method("on_ui_scale_changed"):
 			c.call("on_ui_scale_changed")
 	for ch in n.get_children():
-		_apply_node(ch)
+		_apply_node(ch, mul)
 
 
 ## 自动缩放：子树里以后新加的控件（对话气泡、轨道页签、图层列表等）也会按当前缩放处理。
@@ -149,7 +156,21 @@ static func _on_child_entered(child: Node) -> void:
 		return
 	auto_scale(child)
 	if child is Control and not child.has_meta("_fs_base") and not child.has_meta("_cms_base"):
-		apply_tree.call_deferred(child)
+		var mul := _inherit_scale_group(child)
+		if mul > 0.0:
+			apply_tree.call_deferred(child, mul)
+		else:
+			apply_tree.call_deferred(child)
+
+
+## 查找祖先上的局部缩放组（右侧停靠栏等）；没有则返回 -1 表示沿用全局缩放。
+static func _inherit_scale_group(n: Node) -> float:
+	var p: Node = n.get_parent()
+	while p != null:
+		if p.has_meta("_ui_scale_group"):
+			return float(p.get_meta("_ui_scale_group"))
+		p = p.get_parent()
+	return -1.0
 
 
 # ---------------------------------------------------------------------------
@@ -240,17 +261,45 @@ static func set_font_pack(pack: String, file_path: String = "") -> bool:
 	return true
 
 
+## 插件退出时清理静态字体/主题缓存，避免退出时资源仍被静态变量持有。
+static func cleanup_static() -> void:
+	_font = null
+	_font_theme = null
+
+
 ## 当前生效字体（内置默认时为 null，控件走引擎默认字体）。
 static func current_font() -> Font:
 	return _font
 
 
-## 共享主题资源：只设置 default_font，其余样式继续从默认主题/编辑器主题回退。
+## 共享主题资源：字体 + 滚动条 + 弹窗/Tooltip/菜单。挂到插件根控件后整棵子树都使用同一套视觉。
 static func font_theme_resource() -> Theme:
 	if _font_theme == null:
-		_font_theme = Theme.new()
+		var t := Theme.new()
 		if _font != null:
-			_font_theme.default_font = _font
+			t.default_font = _font
+		var empty := style(Color(0, 0, 0, 0), 4, Color(0, 0, 0, 0), 0, Vector4(0, 0, 0, 0))
+		var grab := style(CARD3, 4, Color(0, 0, 0, 0), 0, Vector4(0, 0, 0, 0))
+		var grab_hot := style(Color("#3A536E"), 4, Color(0, 0, 0, 0), 0, Vector4(0, 0, 0, 0))
+		for bar in ["VScrollBar", "HScrollBar"]:
+			for st in ["scroll", "scroll_focus"]:
+				t.set_stylebox(st, bar, empty)
+			t.set_stylebox("grabber", bar, grab)
+			t.set_stylebox("grabber_highlight", bar, grab_hot)
+			t.set_stylebox("grabber_pressed", bar, grab_hot)
+		t.set_stylebox("panel", "TooltipPanel", style(CARD3, 8, BORDER, 1, Vector4(10, 6, 10, 6)))
+		t.set_color("font_color", "TooltipLabel", TEXT)
+		t.set_font_size("font_size", "TooltipLabel", 12)
+		t.set_stylebox("panel", "PopupMenu", style(CARD, 10, BORDER, 1, Vector4(6, 6, 6, 6)))
+		t.set_stylebox("hover", "PopupMenu", style(ACCENT_BG, 6, ACCENT_BORDER, 1, Vector4(8, 4, 8, 4)))
+		t.set_stylebox("focus", "PopupMenu", style(Color(0, 0, 0, 0), 6, ACCENT, 1, Vector4(0, 0, 0, 0)))
+		t.set_color("font_color", "PopupMenu", TEXT2)
+		t.set_color("font_hover_color", "PopupMenu", ACCENT)
+		t.set_color("font_disabled_color", "PopupMenu", FAINT)
+		t.set_color("font_accelerator_color", "PopupMenu", MUTED)
+		t.set_font_size("font_size", "PopupMenu", 13)
+		t.set_stylebox("panel", "PopupPanel", style(CARD, 10, BORDER, 1, Vector4(4, 4, 4, 4)))
+		_font_theme = t
 	return _font_theme
 
 
@@ -259,7 +308,7 @@ static func refresh_font(root: Node) -> void:
 	if root == null or not is_instance_valid(root):
 		return
 	if root is Control:
-		(root as Control).theme = font_theme_resource() if _font != null else null
+		(root as Control).theme = font_theme_resource()
 	_redraw_all(root)
 
 
@@ -275,6 +324,27 @@ static func draw_font(ctrl: Control) -> Font:
 	if _font != null:
 		return _font
 	return ctrl.get_theme_default_font()
+
+
+static func icon_tex(_alias: String) -> Texture2D:
+	return null
+
+
+## 已停用图标映射：所有按钮/徽章只用文字，兼容旧调用但不再解析图标别名。
+static func auto_icon(_text: String) -> String:
+	return ""
+
+
+static func resolve_icon(_text: String, _icon_alias: String = "") -> String:
+	return ""
+
+
+static func _apply_button_icon(_b: Button, _alias: String, _size_px: int, _color: Color) -> void:
+	pass
+
+
+static func set_button_icon(_b: Button, _alias: String, _color: Color = Color.TRANSPARENT, _size_px: int = 16) -> void:
+	pass
 
 
 static func style(bg: Color, radius: int = 10, border_color: Color = Color(0, 0, 0, 0), border_width: int = 0, margins: Vector4 = Vector4(14, 10, 14, 10)) -> StyleBoxFlat:
@@ -299,7 +369,11 @@ static func style(bg: Color, radius: int = 10, border_color: Color = Color(0, 0,
 
 static func panel(bg: Color = CARD, radius: int = 12, border_color: Color = BORDER, border_width: int = 1, margins: Vector4 = Vector4(14, 12, 14, 12)) -> PanelContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", style(bg, radius, border_color, border_width, margins))
+	var sb := style(bg, radius, border_color, border_width, margins)
+	sb.shadow_color = Color(0, 0, 0, 0.22)
+	sb.shadow_size = 6
+	sb.shadow_offset = Vector2(0, 2)
+	p.add_theme_stylebox_override("panel", sb)
 	return p
 
 
@@ -322,29 +396,33 @@ static func muted(text: String, size: int = FONT_SM) -> Label:
 	return label(text, size, MUTED, true)
 
 
-static func button(text: String, kind: String = "secondary", small: bool = false) -> Button:
+static func button(text: String, kind: String = "secondary", small: bool = false, icon_alias: String = "") -> Button:
 	var b := Button.new()
 	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	var h := 34 if small else 42
+	# 触屏优先：所有按钮命中高度 ≥40px（普通 44px，配合触屏 130% 缩放约 48px）。
+	var h := 40 if small else 44
 	b.custom_minimum_size = Vector2(0, h)
-	var fs := 12 if small else 14
+	var fs := 12 if small else 13
 	b.add_theme_font_size_override("font_size", fs)
-	var m := Vector4(12, 6, 12, 6) if small else Vector4(16, 8, 16, 8)
+	var m := Vector4(12, 5, 12, 5) if small else Vector4(15, 7, 15, 7)
 	var bg_n := CARD2
 	var bg_h := CARD3
 	var bg_p := CARD
 	var fg := TEXT
 	var bd := BORDER
 	var bw := 1
+	var radius := 9
+	var icon_size := 15
 	match kind:
 		"primary":
-			bg_n = TEXT
-			bg_h = Color("#FFFFFF")
-			bg_p = Color("#D9DADF")
-			fg = Color("#08090B")
-			bd = TEXT
+			bg_n = ACCENT
+			bg_h = Color("#73C2EE")
+			bg_p = Color("#2F8DC7")
+			fg = ON_ACCENT
+			bd = ACCENT
+			bw = 0
 		"ghost":
 			bg_n = Color(0, 0, 0, 0)
 			bg_h = CARD2
@@ -354,8 +432,8 @@ static func button(text: String, kind: String = "secondary", small: bool = false
 			bw = 0
 		"danger":
 			bg_n = DANGER_BG
-			bg_h = Color("#30181A")
-			bg_p = Color("#3D1D20")
+			bg_h = Color("#3B1B20")
+			bg_p = Color("#4A2228")
 			fg = DANGER
 			bd = DANGER_BORDER
 		"chip":
@@ -363,10 +441,12 @@ static func button(text: String, kind: String = "secondary", small: bool = false
 			bg_h = CARD2
 			bg_p = CARD3
 			fg = TEXT2
-			bd = BORDER
-			m = Vector4(12, 5, 12, 5)
-			b.custom_minimum_size = Vector2(0, 32)
-			b.add_theme_font_size_override("font_size", 12)
+			bd = BORDER_SOFT
+			m = Vector4(9, 4, 9, 4)
+			b.custom_minimum_size = Vector2(0, 34)
+			b.add_theme_font_size_override("font_size", 11)
+			radius = 12
+			icon_size = 12
 		"tab":
 			bg_n = Color(0, 0, 0, 0)
 			bg_h = CARD2
@@ -374,16 +454,24 @@ static func button(text: String, kind: String = "secondary", small: bool = false
 			fg = MUTED
 			bd = Color(0, 0, 0, 0)
 			bw = 0
-			b.custom_minimum_size = Vector2(0, 38)
-			m = Vector4(14, 6, 14, 6)
-	b.add_theme_stylebox_override("normal", style(bg_n, 9, bd, bw, m))
-	b.add_theme_stylebox_override("hover", style(bg_h, 9, bd, bw, m))
-	b.add_theme_stylebox_override("pressed", style(bg_p, 9, bd, bw, m))
-	b.add_theme_stylebox_override("disabled", style(bg_n, 9, BORDER_SOFT, bw, m))
-	b.add_theme_stylebox_override("focus", style(Color(0, 0, 0, 0), 9, Color(0, 0, 0, 0), 0, m))
+			b.custom_minimum_size = Vector2(0, 40)
+			b.add_theme_font_size_override("font_size", 12)
+			m = Vector4(4, 4, 4, 4)
+			radius = 8
+			icon_size = 12
+	if small:
+		icon_size = 14
+	b.add_theme_stylebox_override("normal", style(bg_n, radius, bd, bw, m))
+	b.add_theme_stylebox_override("hover", style(bg_h, radius, bd, bw, m))
+	b.add_theme_stylebox_override("pressed", style(bg_p, radius, bd, bw, m))
+	b.add_theme_stylebox_override("disabled", style(bg_n, radius, BORDER_SOFT, bw, m))
+	b.add_theme_stylebox_override("focus", style(Color(0, 0, 0, 0), radius, Color(0, 0, 0, 0), 0, m))
 	for cname in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(cname, fg)
 	b.add_theme_color_override("font_disabled_color", FAINT)
+	var alias := resolve_icon(text, icon_alias)
+	if alias != "":
+		_apply_button_icon(b, alias, icon_size, fg)
 	return b
 
 
@@ -397,39 +485,51 @@ static func set_button_kind(b: Button, kind: String, small: bool = false) -> voi
 	b.add_theme_color_override("font_color", TEXT)
 	b.add_theme_color_override("font_hover_color", TEXT)
 	b.add_theme_color_override("font_pressed_color", TEXT)
+	for cn in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+		b.add_theme_color_override(cn, TEXT)
 
 
 static func set_tab_inactive(b: Button) -> void:
-	var empty := style(Color(0, 0, 0, 0), 9, Color(0, 0, 0, 0), 0, Vector4(14, 6, 14, 6))
+	var empty := style(Color(0, 0, 0, 0), 8, Color(0, 0, 0, 0), 0, Vector4(6, 4, 6, 4))
 	b.add_theme_stylebox_override("normal", empty)
-	b.add_theme_stylebox_override("hover", style(CARD2, 9, Color(0, 0, 0, 0), 0, Vector4(14, 6, 14, 6)))
-	b.add_theme_stylebox_override("pressed", style(CARD3, 9, Color(0, 0, 0, 0), 0, Vector4(14, 6, 14, 6)))
+	b.add_theme_stylebox_override("hover", style(CARD2, 8, Color(0, 0, 0, 0), 0, Vector4(6, 4, 6, 4)))
+	b.add_theme_stylebox_override("pressed", style(CARD3, 8, Color(0, 0, 0, 0), 0, Vector4(6, 4, 6, 4)))
 	for cname in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(cname, MUTED)
+	for cn in ["icon_normal_color", "icon_pressed_color", "icon_focus_color"]:
+		b.add_theme_color_override(cn, MUTED)
+	b.add_theme_color_override("icon_hover_color", TEXT)
 
 
 static func set_tab_active(b: Button) -> void:
-	var active := style(CARD2, 9, BORDER, 1, Vector4(14, 6, 14, 6))
+	var active := style(CARD2, 8, ACCENT_BORDER, 1, Vector4(4, 4, 4, 4))
+	active.border_width_bottom = 2
+	active.border_color = ACCENT
+	var hover := style(CARD3, 8, ACCENT_BORDER, 1, Vector4(4, 4, 4, 4))
+	hover.border_width_bottom = 2
+	hover.border_color = ACCENT
 	b.add_theme_stylebox_override("normal", active)
-	b.add_theme_stylebox_override("hover", style(CARD3, 9, BORDER, 1, Vector4(14, 6, 14, 6)))
-	b.add_theme_stylebox_override("pressed", active)
+	b.add_theme_stylebox_override("hover", hover)
+	b.add_theme_stylebox_override("pressed", hover)
 	for cname in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(cname, ACCENT)
+	for cn in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+		b.add_theme_color_override(cn, ACCENT)
 
 
 static func line_edit(placeholder: String = "", secret: bool = false) -> LineEdit:
 	var e := LineEdit.new()
 	e.placeholder_text = placeholder
 	e.secret = secret
-	e.custom_minimum_size = Vector2(0, 40)
+	e.custom_minimum_size = Vector2(0, 42)
 	e.add_theme_font_size_override("font_size", 14)
 	e.add_theme_color_override("font_color", TEXT)
 	e.add_theme_color_override("font_placeholder_color", FAINT)
 	e.add_theme_color_override("caret_color", ACCENT)
-	e.add_theme_color_override("selection_color", Color(0.61, 0.91, 0.81, 0.3))
-	e.add_theme_stylebox_override("normal", style(CARD, 9, BORDER, 1, Vector4(12, 8, 12, 8)))
-	e.add_theme_stylebox_override("focus", style(CARD, 9, Color("#4C5A55"), 1, Vector4(12, 8, 12, 8)))
-	e.add_theme_stylebox_override("read_only", style(CARD, 9, BORDER_SOFT, 1, Vector4(12, 8, 12, 8)))
+	e.add_theme_color_override("selection_color", Color(0.31, 0.66, 0.88, 0.32))
+	e.add_theme_stylebox_override("normal", style(CARD, 9, BORDER, 1, Vector4(11, 7, 11, 7)))
+	e.add_theme_stylebox_override("focus", style(CARD, 9, ACCENT_BORDER, 1, Vector4(11, 7, 11, 7)))
+	e.add_theme_stylebox_override("read_only", style(CARD, 9, BORDER_SOFT, 1, Vector4(11, 7, 11, 7)))
 	hook_virtual_keyboard(e)
 	return e
 
@@ -442,9 +542,9 @@ static func text_edit(placeholder: String = "") -> TextEdit:
 	e.add_theme_color_override("font_color", TEXT)
 	e.add_theme_color_override("font_placeholder_color", FAINT)
 	e.add_theme_color_override("caret_color", ACCENT)
-	e.add_theme_color_override("selection_color", Color(0.61, 0.91, 0.81, 0.3))
+	e.add_theme_color_override("selection_color", Color(0.31, 0.66, 0.88, 0.32))
 	e.add_theme_stylebox_override("normal", style(CARD, 10, BORDER, 1, Vector4(12, 10, 12, 10)))
-	e.add_theme_stylebox_override("focus", style(CARD, 10, Color("#4C5A55"), 1, Vector4(12, 10, 12, 10)))
+	e.add_theme_stylebox_override("focus", style(CARD, 10, ACCENT_BORDER, 1, Vector4(12, 10, 12, 10)))
 	e.add_theme_stylebox_override("read_only", style(Color("#0C0D0F"), 10, BORDER_SOFT, 1, Vector4(12, 10, 12, 10)))
 	hook_virtual_keyboard(e)
 	return e
@@ -453,7 +553,9 @@ static func text_edit(placeholder: String = "") -> TextEdit:
 static func option_button() -> OptionButton:
 	var o := OptionButton.new()
 	o.focus_mode = Control.FOCUS_NONE
-	o.custom_minimum_size = Vector2(0, 40)
+	o.fit_to_longest_item = false
+	o.clip_text = true
+	o.custom_minimum_size = Vector2(0, 42)
 	o.add_theme_font_size_override("font_size", 14)
 	o.add_theme_color_override("font_color", TEXT)
 	o.add_theme_color_override("font_hover_color", TEXT)
@@ -472,18 +574,22 @@ static func spin_box(min_v: float, max_v: float, step: float = 1.0, value: float
 	sp.max_value = max_v
 	sp.step = step
 	sp.value = value
-	sp.custom_minimum_size = Vector2(104, 40)
+	sp.custom_minimum_size = Vector2(104, 42)
 	sp.add_theme_font_size_override("font_size", 14)
 	sp.add_theme_color_override("font_color", TEXT)
 	sp.get_line_edit().add_theme_color_override("font_color", TEXT)
 	sp.get_line_edit().add_theme_stylebox_override("normal", style(CARD, 9, BORDER, 1, Vector4(10, 6, 10, 6)))
-	sp.get_line_edit().add_theme_stylebox_override("focus", style(CARD, 9, Color("#4C5A55"), 1, Vector4(10, 6, 10, 6)))
+	sp.get_line_edit().add_theme_stylebox_override("focus", style(CARD, 9, ACCENT_BORDER, 1, Vector4(10, 6, 10, 6)))
 	return sp
 
 
 static func check_box(text: String, pressed: bool = false) -> CheckBox:
 	var c := CheckBox.new()
 	c.text = text
+	# 复选框文字不可换行：允许在窄面板里省略显示，完整文案放提示，否则长文案会把停靠面板撑出屏幕。
+	c.clip_text = true
+	if text.length() > 12:
+		c.tooltip_text = text
 	c.button_pressed = pressed
 	c.focus_mode = Control.FOCUS_NONE
 	c.add_theme_font_size_override("font_size", 14)
@@ -491,7 +597,7 @@ static func check_box(text: String, pressed: bool = false) -> CheckBox:
 	c.add_theme_color_override("font_hover_color", TEXT)
 	c.add_theme_color_override("font_pressed_color", TEXT)
 	c.add_theme_color_override("font_focus_color", TEXT2)
-	c.custom_minimum_size = Vector2(0, 38)
+	c.custom_minimum_size = Vector2(0, 42)
 	return c
 
 
@@ -528,7 +634,7 @@ static func flow(h_sep: int = 8, v_sep: int = 8) -> HFlowContainer:
 	return f
 
 
-static func chip(text: String, fg: Color = TEXT2, bg: Color = CARD, border: Color = BORDER) -> PanelContainer:
+static func chip(text: String, fg: Color = TEXT2, bg: Color = CARD, border: Color = BORDER, _icon_alias: String = "") -> PanelContainer:
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", style(bg, 9, border, 1, Vector4(10, 5, 10, 5)))
 	p.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -542,7 +648,7 @@ static func chip(text: String, fg: Color = TEXT2, bg: Color = CARD, border: Colo
 static func set_chip(p: PanelContainer, text: String, fg: Color = TEXT2, bg: Color = CARD, border: Color = BORDER) -> void:
 	if not is_instance_valid(p):
 		return
-	var l = p.get_node_or_null("ChipLabel")
+	var l = p.find_child("ChipLabel", true, false)
 	if l != null:
 		l.text = text
 		l.add_theme_color_override("font_color", fg)
@@ -564,6 +670,31 @@ static func rich_text(text: String, size: int = 14, color: Color = TEXT) -> Rich
 	r.add_theme_color_override("default_color", color)
 	r.text = text
 	return r
+
+
+## 让标签可换行/可收缩，避免长标题把停靠面板撑出屏幕。
+static func soft_label(l: Label, wrap: bool = true, clip: bool = false) -> Label:
+	if l == null:
+		return l
+	if wrap:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if clip:
+		l.clip_text = true
+		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	return l
+
+
+static func clip_label(l: Label) -> Label:
+	return soft_label(l, false, true)
+
+
+static func section_header(text: String, desc: String = "") -> VBoxContainer:
+	var v := vbox(3)
+	v.add_child(label(text, 16, TEXT))
+	if desc != "":
+		v.add_child(label(desc, 12, MUTED, true))
+	return v
 
 
 static func clear_children(node: Node) -> void:

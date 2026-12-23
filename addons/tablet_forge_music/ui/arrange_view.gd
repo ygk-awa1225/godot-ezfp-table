@@ -5,9 +5,9 @@
 # =============================================================================
 extends Control
 ## Main 编排（卷帘的特殊模式）—— 与卷帘共用同一块网格区、同一种深色网格与标尺：
-## 第一行 Main：把下面每个「调 n」的素材块按住拖进 Main（按小节吸附，重叠拒绝），
-## 松手处生成 clip；已有 clip 可左右拖动，双击打开该调去卷帘编辑；
-## 时间轴支持横向滚动（滚动条在控件外，滚动到头自动加长空小节）。
+## 第一行 Main 主旋律：把下面每个「乐段 n 旋律」素材块按住拖进 Main（按步自由定位，重叠拒绝），
+## 松手处生成 clip；已有 clip 可左右拖动，长按打开该乐段去卷帘编辑；
+## Main 与乐段旋律行高完全一致；时间轴支持横向滚动，拖到头自动加长。
 
 signal clip_selected(idx: int)
 signal src_selected(pat: int)
@@ -20,15 +20,16 @@ signal view_changed(px: float)
 const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 const MusicStudio = preload("res://addons/tablet_forge_core/core/music_studio.gd")
 
-const BAR_STEPS := 16
-const LABEL_W := 58.0
-const RULER_H := 22.0
-const MAIN_H := 46.0
-const SRC_H := 34.0
+const BAR_STEPS := 16  # 仅作每 16 步一条的拍组标尺线，不用于拖动吸附
+## 统一轨道尺寸：Main（主旋律）与乐段 1..N（旋律）行高完全一致，触控命中 ≥52px。
+const LABEL_W := 96.0
+const RULER_H := 26.0
+const MAIN_H := 56.0
+const SRC_H := 56.0
 const LANE_GAP := 4.0
-const BAR_MIN_W := 46.0
-const BARS_BASE := 16
-const BARS_MAX := 64
+const BAR_MIN_W := 52.0
+const BARS_BASE := 32
+const BARS_MAX := 256
 
 var clips: Array = []
 var pats: Array = []
@@ -38,6 +39,10 @@ var steps: int = 16
 var sel_clip: int = -1
 var sel_src: int = 0
 var play_step: int = -1
+## 循环区间（A/B 点，单位：步）：与卷帘/波形共用同一时间轴，叠在标尺上。
+var loop_enabled: bool = false
+var loop_start_step: int = 0
+var loop_end_step: int = 16
 var bars: int = BARS_BASE
 var extra_bars: int = 0
 var view_px: float = 0.0
@@ -45,6 +50,11 @@ var view_px: float = 0.0
 var _font: Font
 var _drag: Dictionary = {}
 var _drag_px: float = 0.0
+## 触屏长按打开旋律卷帘（替代双击）
+var _open_timer: Timer
+var _open_pos: Vector2 = Vector2.ZERO
+var _open_pat: int = -1
+var _open_fired: bool = false
 
 
 func _ready() -> void:
@@ -52,6 +62,33 @@ func _ready() -> void:
 	clip_contents = true
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	resized.connect(_on_resized)
+	_open_timer = Timer.new()
+	_open_timer.one_shot = true
+	_open_timer.wait_time = 0.55
+	_open_timer.timeout.connect(_on_open_timer_timeout)
+	add_child(_open_timer)
+
+
+func _cancel_open_timer() -> void:
+	if _open_timer != null:
+		_open_timer.stop()
+	_open_fired = false
+	_open_pat = -1
+
+
+func _on_open_timer_timeout() -> void:
+	if _open_pat >= 0:
+		_open_fired = true
+		pattern_open_requested.emit(_open_pat)
+		_drag = {}
+		queue_redraw()
+
+
+func _start_open_timer(pos: Vector2, pat: int) -> void:
+	_cancel_open_timer()
+	_open_pos = pos
+	_open_pat = pat
+	_open_timer.start()
 
 
 func _on_resized() -> void:
@@ -90,6 +127,8 @@ func _bars_update() -> void:
 	for c in clips:
 		if typeof(c) == TYPE_DICTIONARY:
 			mx = maxi(mx, int(ceil(float(int(c.get("start", 0)) + int(c.get("len", BAR_STEPS))) / float(BAR_STEPS))) + 4)
+	if loop_enabled:
+		mx = maxi(mx, int(ceil(float(loop_end_step) / float(BAR_STEPS))) + 1)
 	bars = clampi(mx + extra_bars, BARS_BASE, BARS_MAX)
 
 
@@ -125,6 +164,21 @@ func set_play_step(step: int) -> void:
 	if step == play_step:
 		return
 	play_step = step
+	queue_redraw()
+
+
+## 设置循环区间（A/B 点，步为单位；end 为独占终点）。
+func set_loop(enabled: bool, start_step: int, end_step: int) -> void:
+	var ns: int = maxi(0, int(start_step))
+	var ne: int = maxi(ns + 1, int(end_step))
+	if loop_enabled == enabled and loop_start_step == ns and loop_end_step == ne:
+		return
+	loop_enabled = enabled
+	loop_start_step = ns
+	loop_end_step = ne
+	_bars_update()
+	_update_min_size()
+	view_px = clampf(view_px, 0.0, max_view_px())
 	queue_redraw()
 
 
@@ -178,6 +232,14 @@ func _bar_at(x: float) -> int:
 	return clampi(int(floor((x - label_w() + view_px) / bw)), 0, bars - 1)
 
 
+## 自由步定位：不再按 16 步小节吸附，按住拖到哪一步就落在哪一步。
+func _step_at(x: float) -> int:
+	if x < label_w() or x > size.x - 2.0:
+		return -1
+	var step_w: float = bar_w() / float(BAR_STEPS)
+	return maxi(0, int(floor((x - label_w() + view_px) / maxf(step_w, 0.01))))
+
+
 func _in_main(pos: Vector2) -> bool:
 	var y0: float = _main_y()
 	return _in_grid(pos) and pos.y >= y0 and pos.y <= y0 + main_h()
@@ -220,8 +282,8 @@ func _can_place(start: int, len_steps: int, ignore_idx: int = -1) -> bool:
 
 func _pat_name(pat_idx: int) -> String:
 	if pat_idx >= 0 and pat_idx < pats.size():
-		return "调 %d" % (pat_idx + 1)
-	return "调"
+		return "乐段 %d" % (pat_idx + 1)
+	return "乐段"
 
 
 func _pat_inst(pat_idx: int) -> String:
@@ -233,12 +295,12 @@ func _pat_inst(pat_idx: int) -> String:
 
 func _pat_color(pat_idx: int) -> Color:
 	if pat_colors.is_empty():
-		return Color("#9BE8CF")
+		return Color("#4FA8E0")
 	return pat_colors[abs(pat_idx) % pat_colors.size()]
 
 
 func _pat_len(_pat_idx: int) -> int:
-	return clampi(steps, BAR_STEPS, BAR_STEPS * MusicStudio.MAX_CLIP_BARS)
+	return clampi(steps, 16, MusicStudio.MAX_STEPS)
 
 
 func _src_block_rect(i: int) -> Rect2:
@@ -248,7 +310,33 @@ func _src_block_rect(i: int) -> Rect2:
 	return Rect2(label_w() + 1.0 - view_px, _src_y(i) + 2.0, minf(w - 2.0, _view_w()), src_h() - 4.0 * UIKit.ui_scale)
 
 
+var _last_touch_ms: int = -10000
+
+
 func _gui_input(event: InputEvent) -> void:
+	# 原生触控：按住拖入轨道行、长按打开乐段，不依赖双击/右键
+	if event is InputEventScreenTouch:
+		_last_touch_ms = Time.get_ticks_msec()
+		var st := event as InputEventScreenTouch
+		var mb := InputEventMouseButton.new()
+		mb.button_index = MOUSE_BUTTON_LEFT
+		mb.pressed = st.pressed
+		mb.position = st.position
+		_gui_input(mb)
+		accept_event()
+		return
+	if event is InputEventScreenDrag:
+		_last_touch_ms = Time.get_ticks_msec()
+		var sd := event as InputEventScreenDrag
+		var mm := InputEventMouseMotion.new()
+		mm.position = sd.position
+		mm.relative = sd.relative
+		mm.button_mask = MOUSE_BUTTON_MASK_LEFT
+		_gui_input(mm)
+		accept_event()
+		return
+	if Time.get_ticks_msec() - _last_touch_ms < 350:
+		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index != MOUSE_BUTTON_LEFT:
@@ -261,20 +349,22 @@ func _gui_input(event: InputEvent) -> void:
 				sel_clip = ci
 				clip_selected.emit(ci)
 				if mb.double_click:
+					_cancel_open_timer()
 					pattern_open_requested.emit(int(c.get("pat", 0)))
 					accept_event()
 					return
-				var cur_bar: int = int(c.get("start", 0)) / BAR_STEPS
-				_drag = {"kind": "move", "clip": ci, "grab": _bar_at(mb.position.x) - cur_bar, "start_x": mb.position.x, "press_x": view_px, "moved": false}
+				_start_open_timer(mb.position, int(c.get("pat", 0)))
+				var cur_step: int = int(c.get("start", 0))
+				_drag = {"kind": "move", "clip": ci, "grab": _step_at(mb.position.x) - cur_step, "start_x": mb.position.x, "press_x": view_px, "moved": false}
 				queue_redraw()
 				accept_event()
 				return
 			if _in_main(mb.position):
-				var bar: int = _bar_at(mb.position.x)
-				if bar >= 0 and sel_src >= 0 and sel_src < pats.size():
+				var stp: int = _step_at(mb.position.x)
+				if stp >= 0 and sel_src >= 0 and sel_src < pats.size():
 					var ln: int = _pat_len(sel_src)
-					if _can_place(bar * BAR_STEPS, ln):
-						clip_add_requested.emit(sel_src, bar * BAR_STEPS)
+					if _can_place(stp, ln):
+						clip_add_requested.emit(sel_src, stp)
 				accept_event()
 				return
 			var li: int = _src_lane_at(mb.position)
@@ -283,15 +373,21 @@ func _gui_input(event: InputEvent) -> void:
 				if r.has_point(mb.position):
 					sel_src = li
 					src_selected.emit(li)
+					_start_open_timer(mb.position, li)
 					_drag = {"kind": "add", "pat": li, "start_x": mb.position.x, "press_x": view_px, "moved": false}
 					queue_redraw()
 				accept_event()
 				return
 		else:
-			_finish_drag(mb.position)
+			_cancel_open_timer()
+			if not _open_fired:
+				_finish_drag(mb.position)
+			_open_fired = false
 			accept_event()
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
+		if _open_pat >= 0 and mm.position.distance_to(_open_pos) > 10.0 * UIKit.ui_scale:
+			_cancel_open_timer()
 		if not _drag.is_empty():
 			if mm.position.distance_to(Vector2(float(_drag.get("start_x", 0.0)), mm.position.y)) > 6.0 * UIKit.ui_scale:
 				_drag["moved"] = true
@@ -309,20 +405,20 @@ func _finish_drag(pos: Vector2) -> void:
 	if not bool(d.get("moved", false)):
 		queue_redraw()
 		return
-	var bar: int = _bar_at(pos.x)
-	if str(d["kind"]) == "move" and _in_main(pos) and bar >= 0:
+	var stp: int = _step_at(pos.x)
+	if str(d["kind"]) == "move" and _in_main(pos) and stp >= 0:
 		var ci: int = int(d["clip"])
 		if ci >= 0 and ci < clips.size():
 			var c: Dictionary = clips[ci]
-			var target: int = clampi(bar - int(d.get("grab", 0)), 0, bars - 1) * BAR_STEPS
+			var target: int = maxi(0, stp - int(d.get("grab", 0)))
 			if target != int(c.get("start", 0)) and _can_place(target, int(c.get("len", BAR_STEPS)), ci):
 				clip_move_requested.emit(ci, target)
 	elif str(d["kind"]) == "add":
 		var pat: int = int(d["pat"])
-		if _in_main(pos) and bar >= 0:
+		if _in_main(pos) and stp >= 0:
 			var ln: int = _pat_len(pat)
-			if _can_place(bar * BAR_STEPS, ln):
-				clip_add_requested.emit(pat, bar * BAR_STEPS)
+			if _can_place(stp, ln):
+				clip_add_requested.emit(pat, stp)
 	queue_redraw()
 
 
@@ -339,7 +435,10 @@ func _draw() -> void:
 	var bw: float = bar_w()
 	draw_rect(Rect2(0, 0, w, h), Color("#0C0D10"), true)
 	draw_rect(Rect2(0, 0, w, ruh), Color("#0A0B0E"), true)
-	# 时间轴标尺（与卷帘相同的“小节 N / 步号”样式，随横向滚动）
+	# 时间轴标尺（按步编号，随横向滚动）
+	var badge_xs: Array = []
+	if loop_enabled:
+		badge_xs = [_x_of_step(float(loop_start_step)), _x_of_step(float(loop_end_step))]
 	var first_bar: int = int(floor(view_px / bw))
 	var last_bar: int = mini(bars, int(ceil((view_px + _view_w()) / bw)) + 1)
 	for b in range(first_bar, last_bar + 1):
@@ -347,10 +446,34 @@ func _draw() -> void:
 			continue
 		var x: float = lw + float(b) * bw - view_px
 		var is4: bool = b % 4 == 0
-		draw_string(font, Vector2(x + 3.0 * sc, ruh - 6.0 * sc), ("小节 %d" % (b + 1)) if is4 else str(b + 1), HORIZONTAL_ALIGNMENT_LEFT, bw * 3.0, UIKit.fs(9), Color("#E6EDF3") if is4 else Color(1, 1, 1, 0.45))
+		var covered: bool = false
+		for fx in badge_xs:
+			if fx >= lw - 2.0 and fx <= w + 2.0:
+				var bc: float = clampf(fx - 9.0 * sc, lw + 1.0, w - 18.0 * sc)
+				if x + 3.0 * sc >= bc - 1.0 and x + 3.0 * sc <= bc + 18.0 * sc:
+					covered = true
+		if not covered:
+			draw_string(font, Vector2(x + 3.0 * sc, ruh - 6.0 * sc), ("第 %d 步" % (b * BAR_STEPS + 1)) if is4 else str(b * BAR_STEPS + 1), HORIZONTAL_ALIGNMENT_LEFT, bw * 3.0, UIKit.fs(9), Color("#E6EDF3") if is4 else Color(1, 1, 1, 0.45))
 		if b > 0:
 			draw_line(Vector2(x, ruh), Vector2(x, h), Color(1, 1, 1, 0.2 if is4 else 0.07), 1.5 if is4 else 1.0)
 	draw_line(Vector2(lw, ruh), Vector2(w, ruh), Color(1, 1, 1, 0.14), 1.0)
+	# ---- 循环区间 A/B（BeepBox / FamiStudio 式区间括号）：标尺高亮 + 贯穿虚线与端点标记 ----
+	if loop_enabled:
+		var lx0: float = _x_of_step(float(loop_start_step))
+		var lx1: float = _x_of_step(float(loop_end_step))
+		var lx0c: float = clampf(lx0, lw, w)
+		var lx1c: float = clampf(lx1, lw, w)
+		if lx1c > lx0c:
+			draw_rect(Rect2(lx0c, 0.0, lx1c - lx0c, ruh), Color(0.31, 0.66, 0.88, 0.20), true)
+			draw_rect(Rect2(lx0c, ruh - 3.0 * sc, lx1c - lx0c, 3.0 * sc), Color("#4FA8E0"), true)
+			draw_line(Vector2(lx0c, ruh), Vector2(lx0c, h), Color(0.31, 0.66, 0.88, 0.55), 1.0)
+			draw_line(Vector2(lx1c, ruh), Vector2(lx1c, h), Color(0.31, 0.66, 0.88, 0.55), 1.0)
+		for pair in [[lx0, "A"], [lx1, "B"]]:
+			var fx: float = float(pair[0])
+			if fx >= lw - 2.0 and fx <= w + 2.0:
+				var fx_c: float = clampf(fx - 9.0 * sc, lw + 1.0, w - 18.0 * sc)
+				draw_rect(Rect2(fx_c, 2.0 * sc, 18.0 * sc, ruh - 6.0 * sc), Color("#4FA8E0"), true)
+				draw_string(font, Vector2(fx_c, ruh - 8.0 * sc), str(pair[1]), HORIZONTAL_ALIGNMENT_CENTER, 18.0 * sc, UIKit.fs(9), Color("#03101A"))
 
 	# ---- Main 行（成品编排）----
 	var my: float = _main_y()
@@ -376,14 +499,14 @@ func _draw() -> void:
 		var dk: String = str(_drag.get("kind", ""))
 		if dk == "add":
 			var pat2: int = int(_drag.get("pat", 0))
-			var bar2: int = _bar_at(float(_drag.get("start_x", 0.0)))
-			if bar2 >= 0:
+			var stp2: int = _step_at(float(_drag.get("start_x", 0.0)))
+			if stp2 >= 0:
 				var glen: int = _pat_len(pat2)
-				var stt: int = bar2 * BAR_STEPS
-				var okc: bool = _can_place(stt, glen) and stt + glen <= bars * BAR_STEPS
+				var stt: int = stp2
+				var okc: bool = _can_place(stt, glen)
 				var gx0: float = _x_of_step(float(stt))
 				var gw: float = float(glen) / float(BAR_STEPS) * bw
-				var gcol: Color = Color("#9BE8CF") if okc else Color("#FF8F8F")
+				var gcol: Color = Color("#4FA8E0") if okc else Color("#F2B84B")
 				draw_rect(Rect2(maxf(gx0, lw), my + 4.0 * sc, minf(gw, w - maxf(gx0, lw)), mh - 8.0 * sc), Color(gcol.r, gcol.g, gcol.b, 0.14), true)
 				draw_rect(Rect2(maxf(gx0, lw), my + 4.0 * sc, minf(gw, w - maxf(gx0, lw)), mh - 8.0 * sc), gcol, false, 1.5)
 
@@ -400,26 +523,28 @@ func _draw() -> void:
 		draw_rect(br, Color("#FFFFFF") if i == sel_src else Color(pc.r, pc.g, pc.b, 0.55), false, 2.0 if i == sel_src else 1.0)
 		draw_rect(Rect2(br.position.x, br.position.y, 3.0, br.size.y), pc, true)
 		_draw_pat_ticks(br, i, 0, _pat_len(i), pc, 0.7 if i == sel_src else 0.45)
-		if br.size.x >= 40.0 * sc:
-			draw_string(font, Vector2(br.position.x + 7.0 * sc, br.position.y + 14.0 * sc), "%s · %d 小节" % [_pat_name(i), int(ceil(float(_pat_len(i)) / float(BAR_STEPS)))], HORIZONTAL_ALIGNMENT_LEFT, int(br.size.x - 12.0), UIKit.fs(10), Color("#EDF1F7"))
+		if br.size.x >= 82.0 * sc:
+			draw_string(font, Vector2(br.position.x + 7.0 * sc, br.position.y + 14.0 * sc), "%s · %d 步" % [_pat_name(i), _pat_len(i)], HORIZONTAL_ALIGNMENT_LEFT, int(br.size.x - 12.0), UIKit.fs(10), Color("#EDF1F7"))
+		elif br.size.x >= 30.0 * sc:
+			draw_string(font, Vector2(br.position.x + 7.0 * sc, br.position.y + 14.0 * sc), _pat_name(i), HORIZONTAL_ALIGNMENT_LEFT, int(br.size.x - 8.0), UIKit.fs(10), Color("#EDF1F7"))
 		draw_line(Vector2(lw, sy + sh), Vector2(w, sy + sh), Color(1, 1, 1, 0.05), 1.0)
 	# 左列（固定，最后画，盖住滚到左边的轨道内容）
 	draw_rect(Rect2(0, 0, lw, h), Color("#0E1015"), true)
 	draw_rect(Rect2(0, 0, lw, ruh), Color("#0A0B0E"), true)
 	draw_line(Vector2(lw, 0), Vector2(lw, h), Color(1, 1, 1, 0.18), 1.0)
 	draw_line(Vector2(0, ruh), Vector2(lw, ruh), Color(1, 1, 1, 0.14), 1.0)
-	draw_string(font, Vector2(8.0 * sc, my + mh * 0.5 + 4.0 * sc), "Main", HORIZONTAL_ALIGNMENT_LEFT, int(lw - 10.0 * sc), UIKit.fs(12), Color("#E6EDF3"))
+	draw_string(font, Vector2(6.0 * sc, my + mh * 0.5 + 4.0 * sc), "Main 主旋律", HORIZONTAL_ALIGNMENT_LEFT, int(lw - 8.0 * sc), UIKit.fs(11), Color("#E6EDF3"))
 	for i in range(pats.size()):
 		var sy2: float = _src_y(i)
 		if sy2 > h:
 			break
-		var nm: String = _pat_name(i)
-		draw_string(font, Vector2(8.0 * sc, sy2 + src_h() * 0.5 + 4.0 * sc), nm, HORIZONTAL_ALIGNMENT_LEFT, int(lw - 10.0 * sc), UIKit.fs(11), _pat_color(i).lightened(0.15))
+		var nm: String = "%s 旋律" % _pat_name(i)
+		draw_string(font, Vector2(6.0 * sc, sy2 + src_h() * 0.5 + 4.0 * sc), nm, HORIZONTAL_ALIGNMENT_LEFT, int(lw - 8.0 * sc), UIKit.fs(10), _pat_color(i).lightened(0.15))
 	# 播放头（跟随 Main）
-	if play_step >= 0 and play_step < bars * BAR_STEPS:
+	if play_step >= 0 and play_step < bars * BAR_STEPS + 4096:
 		var px: float = _x_of_step(float(play_step))
 		if px >= lw and px <= w:
-			draw_line(Vector2(px, ruh), Vector2(px, h), Color("#9BE8CF"), 1.5)
+			draw_line(Vector2(px, ruh), Vector2(px, h), Color("#4FA8E0"), 1.5)
 	draw_line(Vector2(lw, ruh), Vector2(w, ruh), Color(1, 1, 1, 0.14), 1.0)
 
 

@@ -53,12 +53,12 @@ var music_track_row: HBoxContainer = null
 var _music_track: int = 0
 var _music_sel_step: int = -1
 var _music_audition_player: AudioStreamPlayer = null
-const MUSIC_PREVIEW_COLORS := [Color("#9BE8CF"), Color("#9CC2FF"), Color("#D7B8FF"), Color("#FFCF7A"), Color("#FF9B9B"), Color("#7FE0D0"), Color("#B8D0FF"), Color("#E8C27A")]
+const MUSIC_PREVIEW_COLORS := [Color("#4FA8E0"), Color("#9CC2FF"), Color("#D7B8FF"), Color("#FFCF7A"), Color("#FF9B9B"), Color("#7FE0D0"), Color("#B8D0FF"), Color("#E8C27A")]
 var inline_abs: String = ""
 var inline_palette_row: HBoxContainer = null
 var inline_erase_btn: Button = null
 var inline_status: Label = null
-var inline_color: Color = Color("#9BE8CF")
+var inline_color: Color = Color("#4FA8E0")
 var inline_eraser: bool = false
 var _tool_rows: Dictionary = {}
 var _updating_sessions: bool = false
@@ -85,7 +85,7 @@ func build(p_app) -> void:
 func _build_top() -> void:
 	var row := UIKit.hbox(8)
 	session_opt = UIKit.option_button()
-	session_opt.custom_minimum_size = Vector2(220, 38)
+	session_opt.custom_minimum_size = Vector2(150, 38)
 	session_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	session_opt.clip_text = true
 	session_opt.tooltip_text = "切换历史对话"
@@ -173,12 +173,6 @@ func _build_composer() -> void:
 	btn_col.add_child(stop_btn)
 	row.add_child(btn_col)
 	v.add_child(row)
-	var hint_row := UIKit.hbox(8)
-	var hint := UIKit.label("Enter 发送 · Shift+Enter 换行 · 权限外操作会先问你", 11, UIKit.FAINT)
-	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hint.clip_text = true
-	hint_row.add_child(hint)
-	v.add_child(hint_row)
 	panel.add_child(v)
 	add_child(panel)
 

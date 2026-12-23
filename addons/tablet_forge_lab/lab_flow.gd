@@ -23,7 +23,7 @@ signal blank_clicked_at(nx: float, ny: float)
 const NODE_H_NORMAL := 54.0
 const NODE_H_SUB := 68.0
 const NODE_H_SMALL := 36.0
-const ACCENT := Color("#9BE8CF")
+const ACCENT := Color("#4FA8E0")
 const BLUE := Color("#9CC2FF")
 const EDGE := Color("#59616E")
 
@@ -278,7 +278,7 @@ func _draw_node(n: Dictionary, f: Font) -> void:
 	var sub := str(n.get("sub", ""))
 	if small:
 		var fsz: int = UIKit.fs(16)
-		draw_string(f, Vector2(r.position.x, r.position.y + r.size.y * 0.5 + fsz * 0.36), title, HORIZONTAL_ALIGNMENT_CENTER, int(r.size.x), fsz, Color("#FFCF7A"))
+		draw_string(f, Vector2(r.position.x, r.position.y + r.size.y * 0.5 + fsz * 0.36), title, HORIZONTAL_ALIGNMENT_CENTER, int(r.size.x), fsz, Color("#F2B84B"))
 	else:
 		var tsz: int = UIKit.fs(14)
 		var ssz: int = UIKit.fs(11)

@@ -9,13 +9,17 @@ extends VBoxContainer
 const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 const ConfigStore = preload("res://addons/tablet_forge_core/core/config.gd")
+const McpDocs = preload("res://addons/tablet_forge_core/core/mcp_docs.gd")
+const Version = preload("res://addons/tablet_forge_core/version.gd")
 
 signal notify(text: String)
 signal config_changed
 
 const SECTIONS := [
 	["models", "模型与计费"],
-	["background", "界面/大小"],
+	["prompt", "默认注入"],
+	["limits", "预算/上下文"],
+	["background", "界面/总控"],
 	["security", "权限与高危"],
 	["plugins", "AI 功能开关"],
 	["vcmds", "虚拟命令"],
@@ -49,6 +53,9 @@ var m_helper_ids: Array = []
 var m_helper_steps: SpinBox
 var m_currency: LineEdit
 var m_status: Label
+var prompt_edit: TextEdit
+var prompt_status: Label
+var _mcp_docs_open: bool = false
 var m_key_hint: Label
 var model_form_box: VBoxContainer
 
@@ -86,7 +93,6 @@ var imp_btn: Button
 var local_dest: LineEdit
 var local_status: Label
 var import_dialog: FileDialog
-var font_dialog: FileDialog
 var _import_busy: bool = false
 
 
@@ -95,20 +101,15 @@ func build(p_app) -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 10)
-	# 标签栏：单行横向可滚动，避免标签增多时在平板上换行把后面的标签（如界面/大小）挤到看不见。
-	var nav_scroll := ScrollContainer.new()
-	nav_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	nav_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	nav_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	nav_scroll.custom_minimum_size.y = 44
-	var nav := UIKit.hbox(6)
+	# 标签栏：自动换行的流式布局，窄停靠栏里每个设置分区都完整可见，不会被右缘裁掉。
+	var nav := UIKit.flow(5, 4)
+	nav.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for item in SECTIONS:
 		var b := UIKit.button(str(item[1]), "tab")
 		b.pressed.connect(_set_section.bind(str(item[0])))
 		nav.add_child(b)
 		section_btns[item[0]] = b
-	nav_scroll.add_child(nav)
-	add_child(nav_scroll)
+	add_child(nav)
 	scroll = ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -137,6 +138,8 @@ func _rebuild() -> void:
 	scroll.scroll_vertical = 0
 	match section:
 		"models": _build_models()
+		"prompt": _build_prompt()
+		"limits": _build_limits()
 		"security": _build_security()
 		"plugins": _build_plugins()
 		"vcmds": _build_vcmds()
@@ -162,6 +165,81 @@ func _field_row(label_text: String, field: Control, hint: String = "") -> void:
 
 
 # ===========================================================================
+# 默认注入（每轮系统提示固定追加的句子）
+# ===========================================================================
+
+func _build_prompt() -> void:
+	_section_intro("默认注入", "这里填写的句子会作为「默认注入」随每轮系统提示交给 AI，适合写长期有效的做事方式、输出格式或项目纪律。每行一条，空行会忽略；最多 40 条、每条 500 字。固定记忆与项目主要内容请分别在「记忆」页和顶栏「开发 → 项目」页维护。")
+	var cur: Array = app.config_store.config.get("prompt", {}).get("injected_sentences", [])
+	if typeof(cur) != TYPE_ARRAY:
+		cur = []
+	prompt_edit = TextEdit.new()
+	prompt_edit.placeholder_text = "每行一条默认注入句子，例如：\n每次回复先给结论，再给必要的步骤。\n改动前先读相关文件，不要凭记忆猜代码。"
+	prompt_edit.custom_minimum_size = Vector2(0, 180)
+	prompt_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	prompt_edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	prompt_edit.text = _prompt_join(cur)
+	UIKit.hook_virtual_keyboard(prompt_edit)
+	content.add_child(prompt_edit)
+	var btns := UIKit.flow(8, 6)
+	var save_btn := UIKit.button("保存默认注入", "primary", true)
+	save_btn.pressed.connect(_save_prompt)
+	btns.add_child(save_btn)
+	var reset_btn := UIKit.button("恢复内置示例", "ghost", true)
+	reset_btn.pressed.connect(func():
+		var def: Array = ConfigStore.default_config().get("prompt", {}).get("injected_sentences", [])
+		if prompt_edit != null and is_instance_valid(prompt_edit):
+			prompt_edit.text = _prompt_join(def)
+		notify.emit("已填入内置示例，点「保存默认注入」后生效")
+	)
+	btns.add_child(reset_btn)
+	var clear_btn := UIKit.button("清空", "ghost", true)
+	clear_btn.pressed.connect(func():
+		if prompt_edit != null and is_instance_valid(prompt_edit):
+			prompt_edit.text = ""
+	)
+	btns.add_child(clear_btn)
+	content.add_child(btns)
+	prompt_status = UIKit.label("当前生效 %d 条。" % cur.size(), 11, UIKit.FAINT, true)
+	content.add_child(prompt_status)
+	content.add_child(UIKit.label("注入位置：系统提示末尾的「默认注入」小节。修改保存后下一轮对话立即生效；与硬性规则冲突时以硬性规则为准。", 11, UIKit.FAINT, true))
+
+
+func _prompt_join(arr: Array) -> String:
+	var out := ""
+	for i in range(arr.size()):
+		if i > 0:
+			out += "\n"
+		out += str(arr[i])
+	return out
+
+
+func _save_prompt() -> void:
+	if prompt_edit == null or not is_instance_valid(prompt_edit):
+		return
+	var lines: Array = []
+	for raw in prompt_edit.text.split("\n"):
+		var line := str(raw).strip_edges()
+		if line == "":
+			continue
+		if line.length() > 500:
+			line = line.substr(0, 500)
+		lines.append(line)
+		if lines.size() >= 40:
+			break
+	if not app.config_store.config.has("prompt") or typeof(app.config_store.config.get("prompt")) != TYPE_DICTIONARY:
+		app.config_store.config["prompt"] = {}
+	app.config_store.config["prompt"]["injected_sentences"] = lines
+	app.save_config()
+	if prompt_status != null and is_instance_valid(prompt_status):
+		prompt_status.text = "当前生效 %d 条。" % lines.size()
+	if prompt_edit != null and is_instance_valid(prompt_edit):
+		prompt_edit.text = _prompt_join(lines)
+	notify.emit("默认注入已保存（%d 条），下一轮对话起生效" % lines.size())
+	config_changed.emit()
+
+
+# ===========================================================================
 # 模型与计费
 # ===========================================================================
 
@@ -169,10 +247,12 @@ func _build_models() -> void:
 	_section_intro("模型与计费", "OpenAI 兼容接口；省钱代理可指向本地 Ollama 或其他模型。单价仅用于本地估算，请按账单校准。")
 	var profiles: Dictionary = app.config_store.config.get("providers", {}).get("profiles", {})
 	m_profile_ids = profiles.keys()
-	var pick := UIKit.hbox(8)
+	var pick := UIKit.flow(8, 6)
 	pick.add_child(UIKit.label("编辑配置", 12, UIKit.MUTED))
+	pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	m_profile_opt = UIKit.option_button()
 	m_profile_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	m_profile_opt.custom_minimum_size = Vector2(150, 40)
 	for pid in m_profile_ids:
 		var prof: Dictionary = profiles[pid]
 		m_profile_opt.add_item("%s（%s）%s" % [str(prof.get("label", pid)), pid, " · 当前主模型" if pid == app.config_store.primary_profile_id() else ""])
@@ -194,10 +274,12 @@ func _build_models() -> void:
 	content.add_child(UIKit.label("开启后，主模型能把检索、摘要、草稿交给本地 Ollama 等第二个模型，自己只做决策与编辑。省钱代理只有项目内只读权限，不能写文件、访问项目外或调用 MCP。", 12, UIKit.MUTED, true))
 	m_helper_check = UIKit.check_box("启用省钱代理（ask_helper 工具）", bool(app.config_store.config.get("helper", {}).get("enabled", true)))
 	content.add_child(m_helper_check)
-	var hp := UIKit.hbox(8)
+	var hp := UIKit.flow(8, 6)
+	hp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hp.add_child(UIKit.label("代理模型", 12, UIKit.MUTED))
 	m_helper_opt = UIKit.option_button()
 	m_helper_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	m_helper_opt.custom_minimum_size = Vector2(150, 40)
 	m_helper_ids = profiles.keys()
 	for pid in m_helper_ids:
 		m_helper_opt.add_item("%s（%s）" % [str(profiles[pid].get("label", pid)), pid])
@@ -253,7 +335,8 @@ func _populate_model_form(pid: String) -> void:
 	m_timeout = UIKit.spin_box(10, 600, 5, float(profile.get("timeout", 120)))
 	_add_form_v(form, "请求超时（秒）", m_timeout)
 	# 价格
-	var price_row := UIKit.hbox(8)
+	var price_row := UIKit.flow(8, 6)
+	price_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	m_price_in = UIKit.spin_box(0, 10000, 0.001, float(base_rates.get("input", 0.0)))
 	m_price_in.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	m_price_in.custom_minimum_size = Vector2(100, 40)
@@ -267,9 +350,11 @@ func _populate_model_form(pid: String) -> void:
 	m_price_out.custom_minimum_size = Vector2(100, 40)
 	price_row.add_child(_labeled_control("输出 / 1M", m_price_out))
 	form.add_child(price_row)
-	var peak_row := UIKit.hbox(8)
+	var peak_row := UIKit.flow(8, 6)
+	peak_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	m_peak_opt = UIKit.option_button()
 	m_peak_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	m_peak_opt.custom_minimum_size = Vector2(132, 40)
 	m_peak_opt.add_item("固定单价")
 	m_peak_opt.add_item("峰谷计价（DeepSeek：工作日 UTC 01-04、06-10 为峰时）")
 	m_peak_opt.select(1 if str(pricing.get("mode", "flat")) == "peak" else 0)
@@ -377,6 +462,51 @@ func _save_models() -> void:
 	config_changed.emit()
 	_rebuild()
 	m_status.text = "已保存。新对话与下一轮请求立即生效。"
+
+
+# ===========================================================================
+# 预算与上下文
+# ===========================================================================
+
+func _build_limits() -> void:
+	_section_intro("预算与上下文", "控制每轮发给模型的上下文体积、会话历史与费用硬上限。费用上限填 0 表示不限制；单价仍只是本地估算，请以实际账单为准。")
+	var lim: Dictionary = app.config_store.config.get("limits", {})
+	var fields := [
+		["max_context_chars", "单轮上下文上限（字符）", 16000, 1000000, 8000, "发给模型的历史消息总字符预算；超出时从最旧的完整对话边界裁剪，并压成摘要。默认 120000。"],
+		["keep_recent_messages", "至少保留最近消息数", 4, 120, 1, "无论字符预算如何，最近 N 条消息一定保留（太大仍会撞上下文上限）。"],
+		["max_messages", "单会话最多保存消息数", 20, 4000, 10, "写入会话文件/长期保存的上限；旧消息按完整对话边界裁掉，避免 JSON 无限膨胀。"],
+		["max_tool_steps", "单轮最多工具调用次数", 1, 40, 1, "达到上限后会要求模型用文字总结，避免循环调工具烧钱。默认 16。"],
+		["max_tool_result_chars", "单条工具结果上限（字符）", 2000, 60000, 1000, "超过的工具输出会被截断后再进入上下文。默认 18000。"],
+		["max_snapshots", "保留快照份数", 1, 60, 1, "自动/手动快照合计保留份数，超出后删除最旧的。"],
+		["max_snapshot_mb", "单次快照可备份体积（MB）", 16, 4096, 16, "AI 回合增量快照按“实际被改动的文件”累计，不再整包复制项目；单个回合改动超过此上限会拒绝该次修改。手动整项目快照同样受此限制。"],
+		["max_session_cost", "本会话费用上限（0=不限）", 0, 500, 0.5, "当前会话累计估算费用达到上限后停止继续请求模型。"],
+		["max_total_cost", "累计费用上限（0=不限）", 0, 5000, 1.0, "所有会话累计估算费用达到上限后停止请求模型。"]
+	]
+	var spins: Dictionary = {}
+	for f in fields:
+		var key := str(f[0])
+		var sp := UIKit.spin_box(float(f[2]), float(f[3]), float(f[4]), float(lim.get(key, 0)))
+		sp.custom_minimum_size = Vector2(160, 38)
+		sp.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		if key.ends_with("cost"):
+			sp.step = 0.1
+		spins[key] = sp
+		_field_row(str(f[1]), sp, str(f[5]))
+	var save_btn := UIKit.button("保存预算与上下文设置", "primary")
+	save_btn.pressed.connect(func():
+		var cfg_lim: Dictionary = app.config_store.config.get("limits", {})
+		for k in spins.keys():
+			var sp2: SpinBox = spins[k]
+			if str(k).ends_with("cost"):
+				cfg_lim[k] = snappedf(float(sp2.value), 0.01)
+			else:
+				cfg_lim[k] = int(round(sp2.value))
+		app.config_store.config["limits"] = cfg_lim
+		var ok: bool = app.save_config()
+		notify.emit("预算与上下文设置已保存" if ok else "保存失败：" + str(app.config_store.last_error))
+	)
+	content.add_child(save_btn)
+	content.add_child(UIKit.label("当前生效上下文上限：%d 字符 · 至少保留最近 %d 条 · 会话上限最多 %d 条消息" % [int(lim.get("max_context_chars", 120000)), int(lim.get("keep_recent_messages", 24)), int(lim.get("max_messages", 200))], 11, UIKit.FAINT, true))
 
 
 # ===========================================================================
@@ -527,6 +657,27 @@ func _build_mcp() -> void:
 	add_btn.pressed.connect(_mcp_new_form)
 	top.add_child(add_btn)
 	content.add_child(top)
+	# 使用文档：可展开，默认收起；也可一键复制。
+	var docs_panel := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER_SOFT, 1, Vector4(12, 10, 12, 10))
+	var dv := UIKit.vbox(8)
+	docs_panel.add_child(dv)
+	var dhead := UIKit.flow(6, 4)
+	var docs_toggle := UIKit.button(("▾ " if _mcp_docs_open else "▸ ") + "MCP 工具使用文档（接入步骤 / 工具命名 / 权限 / 常见问题）", "tab")
+	docs_toggle.pressed.connect(func():
+		_mcp_docs_open = not _mcp_docs_open
+		_rebuild()
+	)
+	dhead.add_child(docs_toggle)
+	var copy_docs := UIKit.button("复制文档", "ghost", true)
+	copy_docs.pressed.connect(func():
+		DisplayServer.clipboard_set(McpDocs.text())
+		notify.emit("MCP 使用文档已复制到剪贴板")
+	)
+	dhead.add_child(copy_docs)
+	dv.add_child(dhead)
+	if _mcp_docs_open:
+		dv.add_child(UIKit.label(McpDocs.text(), 12, UIKit.TEXT2, true))
+	content.add_child(docs_panel)
 	mcp_list_box = UIKit.vbox(8)
 	content.add_child(mcp_list_box)
 	_rebuild_mcp_list()
@@ -575,16 +726,16 @@ func _rebuild_mcp_list() -> void:
 		var status := str(st.get("status", "idle"))
 		var p := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER_SOFT, 1, Vector4(14, 10, 12, 10))
 		var v := UIKit.vbox(6)
-		var head := UIKit.hbox(8)
-		head.add_child(UIKit.label(str(cfg.get("name", id)), 14, UIKit.TEXT))
+		var head := UIKit.flow(6, 5)
+		head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var name_lbl := UIKit.clip_label(UIKit.label(str(cfg.get("name", id)), 14, UIKit.TEXT))
+		name_lbl.custom_minimum_size = Vector2(64, 0)
+		head.add_child(name_lbl)
 		var status_text := {"ready": "已连接", "connecting": "连接中…", "error": "连接失败", "disabled": "已停用", "idle": "待连接"}
 		var status_col := {"ready": UIKit.SUCCESS, "connecting": UIKit.WARN, "error": UIKit.DANGER, "disabled": UIKit.MUTED, "idle": UIKit.MUTED}
 		head.add_child(UIKit.chip(str(status_text.get(status, status)), status_col.get(status, UIKit.MUTED), UIKit.CARD2, UIKit.BORDER_SOFT))
 		if status == "ready":
 			head.add_child(UIKit.chip("%d 个工具" % st.get("tools", []).size(), UIKit.TEXT2, UIKit.CARD2, UIKit.BORDER_SOFT))
-		var sp := Control.new()
-		sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		head.add_child(sp)
 		var ref_btn := UIKit.button("刷新", "ghost", true)
 		ref_btn.disabled = status == "disabled"
 		ref_btn.pressed.connect(func(): app.mcp.refresh_server(str(id)))
@@ -793,92 +944,29 @@ func _on_local_file_selected(path: String) -> void:
 # ===========================================================================
 
 func _build_background() -> void:
-	_section_intro("后台与界面", "半屏 = 停靠在 Godot 右侧（与检查器同区），全屏 = 专注浮层。配置写入 res://.tablet_forge/config.json。")
-	var keep := UIKit.check_box("保持屏幕常亮（防止熄屏停跑）", bool(app.config_store.config.get("background", {}).get("keep_screen_on", true)))
-	keep.toggled.connect(_on_keep_screen_toggled)
-	content.add_child(keep)
-	var autosave := UIKit.check_box("切到后台时自动保存会话与工程状态", bool(app.config_store.config.get("background", {}).get("autosave_on_focus_out", true)))
-	autosave.toggled.connect(_on_autosave_toggled)
-	content.add_child(autosave)
+	_section_intro("界面与总控", "界面大小、字体包、屏幕常亮、后台保存、启动主页与模块开关已统一到 FPMakers 总控插件，所有独立模块共用同一份项目配置。")
+	var open_btn := UIKit.button("打开 FPMakers 总控（模块开关 / 统一设置）", "primary", true)
+	open_btn.custom_minimum_size = Vector2(0, 44)
+	open_btn.pressed.connect(func():
+		app.ui_request.emit("open_fpmakers", {})
+		notify.emit("FPMakers 总控已在左侧停靠栏打开")
+	)
+	content.add_child(open_btn)
+	content.add_child(UIKit.label("AI 专属设置（模型与计费 / 默认注入 / 权限 / AI 功能开关 / MCP / 虚拟命令）仍在本页；跨模块统一的界面、字体、后台与启动项集中在 FPMakers 总控。", 11, UIKit.FAINT, true))
 
-	# 界面大小（字号与控件一起缩放；对 AI 面板、画板、配乐都生效）
-	var ui_row := UIKit.hbox(8)
-	ui_row.add_child(UIKit.label("界面大小", 12, UIKit.TEXT2))
-	var scale_opt := UIKit.option_button()
-	var scale_vals := [0.0, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.7, 2.0]
-	var scale_names := ["自动（触屏 130% / 桌面 100%）", "80%", "90%", "100%", "110%", "120%", "130%", "140%", "150%", "170%", "200%"]
-	for i in range(scale_vals.size()):
-		scale_opt.add_item(scale_names[i])
-		scale_opt.set_item_metadata(i, scale_vals[i])
-	var cur_scale: float = float(app.config_store.config.get("ui", {}).get("scale", 0.0))
-	var cur_idx := 0
-	for i in range(scale_vals.size()):
-		if absf(scale_vals[i] - cur_scale) < 0.01:
-			cur_idx = i
-	scale_opt.select(cur_idx)
-	scale_opt.item_selected.connect(_on_ui_scale_selected.bind(scale_opt))
-	ui_row.add_child(scale_opt)
-	content.add_child(ui_row)
-	content.add_child(UIKit.label("调大后字号、按钮与间距一起变大，适合平板/手机触屏；当前生效：%d%%（自动模式按设备决定）。" % int(round(app.ui_scale() * 100.0)), 11, UIKit.FAINT, true))
-
-	# 字体包（AI 面板 / 画板 / 配乐（含自绘卷帘、波形条、电平表）统一字体；支持系统字体包与自定义字体文件）
-	var font_row := UIKit.flow(8, 6)
-	font_row.add_child(UIKit.label("字体包", 12, UIKit.TEXT2))
-	var font_opt := UIKit.option_button()
-	font_opt.custom_minimum_size = Vector2(300, 36)
-	var cur_pack: String = app.ui_font_pack()
-	var cur_pack_idx: int = 0
-	for i in range(UIKit.FONT_PACKS.size()):
-		var pk_id: String = str(UIKit.FONT_PACKS[i][0])
-		font_opt.add_item(str(UIKit.FONT_PACKS[i][1]))
-		font_opt.set_item_metadata(i, pk_id)
-		if pk_id == cur_pack:
-			cur_pack_idx = i
-	font_opt.select(cur_pack_idx)
-	font_opt.item_selected.connect(_on_font_pack_selected.bind(font_opt))
-	font_row.add_child(font_opt)
-	var font_pick_btn := UIKit.button("选择字体文件…", "secondary", true)
-	font_pick_btn.tooltip_text = "选择 .ttf / .otf / .ttc / .woff 字体文件作为自定义字体包"
-	font_pick_btn.pressed.connect(_open_font_dialog)
-	font_row.add_child(font_pick_btn)
-	content.add_child(font_row)
-	var ffile_row := UIKit.hbox(6)
-	ffile_row.add_child(UIKit.label("字体文件", 12, UIKit.MUTED))
-	var font_edit := UIKit.line_edit("res://fonts/myfont.ttf 或磁盘上的绝对路径（.ttf / .otf / .ttc / .woff）")
-	font_edit.text = app.ui_font_file()
-	font_edit.custom_minimum_size = Vector2(240, 34)
-	font_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	font_edit.text_submitted.connect(_on_font_edit_submitted)
-	font_edit.focus_exited.connect(_on_font_edit_focus_exited.bind(font_edit))
-	ffile_row.add_child(font_edit)
-	content.add_child(ffile_row)
-	var font_state := "内置默认字体"
-	if cur_pack == "custom":
-		font_state = "自定义字体文件：%s" % (app.ui_font_file() if app.ui_font_file() != "" else "（未选择）")
-	elif cur_pack != "default":
-		font_state = UIKit.font_pack_label(cur_pack)
-	content.add_child(UIKit.label("当前字体：%s。字体包对 AI 面板、画板、配乐（含卷帘音符块、波形条、电平表等自绘区域）同时生效；自定义字体文件在项目内请用 res:// 路径，不可用时自动保留原字体。" % font_state, 11, UIKit.FAINT, true))
-	var font_sample := UIKit.panel(UIKit.CARD, 10, UIKit.BORDER, 1, Vector4(12, 8, 12, 8))
-	font_sample.add_child(UIKit.label("字体预览：像素工坊 Pixel Forge · 配乐画板对话 · C4 F#5 底鼓军鼓 · 0123456789 AaBbCc", 14, UIKit.TEXT, true))
-	content.add_child(font_sample)
-
-	var note := UIKit.panel(UIKit.WARN_BG, 12, UIKit.WARN_BORDER, 1, Vector4(14, 12, 14, 12))
-	var nv := UIKit.vbox(6)
-	nv.add_child(UIKit.label("关于「切到后台 / 熄屏也不关掉」", 13, UIKit.WARN))
-	nv.add_child(UIKit.label("插件会在运行时请求系统保持屏幕常亮，并在失去焦点时立即保存会话、记忆与沙箱状态；回到前台会恢复上次会话，AI 的权限申请也不会丢失。\n\n边界说明：这是 Godot 编辑器插件，不是独立 Android 前台服务。如果 Android 系统把整个 Godot 编辑器挂起或杀掉，纯 GDScript 无法让模型请求在熄屏后继续跑；因此默认用「保持亮屏」来防止熄屏停跑。若你需要真正的熄屏后台执行，需要另配常驻运行器/前台服务。", 12, UIKit.TEXT2, true))
-	note.add_child(nv)
-	content.add_child(note)
-
-	var mode_row := UIKit.hbox(8)
-	mode_row.add_child(UIKit.label("下次打开默认窗口", 12, UIKit.TEXT2))
+	# AI 面板默认窗口模式（仅 AI 面板自身）
+	var mode_row := UIKit.flow(8, 6)
+	mode_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mode_row.add_child(UIKit.label("AI 面板下次打开默认窗口", 12, UIKit.TEXT2))
 	var mode_opt := UIKit.option_button()
+	mode_opt.custom_minimum_size = Vector2(150, 42)
 	mode_opt.add_item("半屏（右侧停靠）")
 	mode_opt.add_item("全屏")
 	mode_opt.select(0 if str(app.config_store.config.get("ui", {}).get("mode", "half")) == "half" else 1)
 	mode_opt.item_selected.connect(func(idx):
 		app.config_store.config["ui"]["mode"] = "half" if idx == 0 else "full"
 		app.save_config()
-		notify.emit("默认窗口已保存；下次打开生效，右上角按钮可随时切换")
+		notify.emit("AI 面板默认窗口已保存；下次打开生效")
 	)
 	mode_row.add_child(mode_opt)
 	content.add_child(mode_row)
@@ -898,6 +986,10 @@ func _build_background() -> void:
 
 	content.add_child(UIKit.hline())
 	content.add_child(UIKit.label("插件信息与协议见「关于」页。", 12, UIKit.FAINT, true))
+
+
+func on_shown() -> void:
+	_rebuild()
 
 
 # ===========================================================================
@@ -931,34 +1023,30 @@ func _build_about() -> void:
 	var tv := UIKit.vbox(4)
 	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tv.add_child(UIKit.label("像素工坊 Pixel Forge", 16, UIKit.TEXT))
-	tv.add_child(UIKit.label("版本 1.0.0 · 适配 Godot 4.7.x · 纯 GDScript", 12, UIKit.MUTED))
-	tv.add_child(UIKit.label("专攻像素游戏的平板开发工作台：AI 助手停靠右侧；开发（参考图→标注→流程）、画板、配乐是编辑器顶栏的三个主屏幕。", 12, UIKit.TEXT2, true))
+	tv.add_child(UIKit.label(Version.label() + " · 适配 Godot 4.7.x · 纯 GDScript", 12, UIKit.MUTED, true))
+	tv.add_child(UIKit.label("平板端像素游戏完整开发工作台：FPMakers 总控统一管理六个独立模块——AI 助手、开发（默认主页）、画板、配乐、3D 白盒、工具链。", 12, UIKit.TEXT2, true))
 	tv.add_child(UIKit.label("开源协议：MIT License", 12, UIKit.ACCENT))
 	row.add_child(tv)
 	card.add_child(row)
 	content.add_child(card)
 
-	content.add_child(UIKit.label("版权与许可", 13, UIKit.TEXT))
-	content.add_child(UIKit.label("Copyright (c) 2026 Pixel Forge Contributors · SPDX-License-Identifier: MIT\n本许可覆盖整套插件（AI 助手 / 像素开发 / 像素画板 / 像素配乐），全部为独立原创实现，不含第三方代码或音频素材。\n允许任何人免费使用、复制、修改、合并、发布、分发、再授权和/或销售本软件副本，只需在所有副本中保留版权声明与许可声明；软件按“原样”提供，不附带任何明示或暗示的担保。完整条款见插件目录下的 LICENSE 文件。", 12, UIKit.MUTED, true))
+	content.add_child(UIKit.label("插件架构", 13, UIKit.TEXT))
+	content.add_child(UIKit.label("整套拆成 8 个独立目录：FPMakers 总控 addons/fpmakers 负责模块登记、实时开关、统一设置与跨模块约定；共享内核库 addons/tablet_forge_core 提供运行时、配置、沙箱与 UIKit；六个功能模块各自独立：AI 助手 tablet_forge、开发 tablet_forge_lab、画板 tablet_forge_art、配乐 tablet_forge_music、3D 白盒 tablet_forge_3d、工具链 tablet_forge_tools。\n只需在 项目设置 → 插件 启用「FPMakers 总控」：首次启用会自动开启内核与全部已安装模块；之后在左侧 FPMakers 停靠面板或 项目 → 工具 菜单里即可实时开关任一模块、统一调整界面 / 字体 / 后台设置。", 12, UIKit.MUTED, true))
 
 	var btns := UIKit.flow(8, 6)
+	var hub_btn := UIKit.button("打开 FPMakers 总控", "primary", true)
+	hub_btn.pressed.connect(func(): app.ui_request.emit("open_fpmakers", {}))
+	btns.add_child(hub_btn)
 	var lic_btn := UIKit.button("打开 LICENSE 文件", "secondary", true)
 	lic_btn.pressed.connect(func():
-		var p := ProjectSettings.globalize_path("res://addons/tablet_forge/LICENSE")
+		var p := ProjectSettings.globalize_path("res://addons/fpmakers/LICENSE")
 		if FileAccess.file_exists(p):
 			OS.shell_open(p)
 		else:
 			notify.emit("未找到 LICENSE 文件")
 	)
 	btns.add_child(lic_btn)
-	var icon_dir_btn := UIKit.button("打开插件目录", "ghost", true)
-	icon_dir_btn.pressed.connect(func(): OS.shell_open(ProjectSettings.globalize_path("res://addons/tablet_forge")))
-	btns.add_child(icon_dir_btn)
 	content.add_child(btns)
-
-	content.add_child(UIKit.hline())
-	content.add_child(UIKit.label("顶栏工具", 13, UIKit.TEXT))
-	content.add_child(UIKit.label("整套插件已拆成五个独立插件：共享内核 addons/tablet_forge_core（core/ 运行时 + ui_kit + 图标）与四个功能插件：AI 助手 tablet_forge、开发 tablet_forge_lab、画板 tablet_forge_art、配乐 tablet_forge_music，全部共用同一个 App、配置与沙箱。「开发」页负责参考图标注、AI 标注、开发流程与七宗罪范围守门。请先在 项目 → 项目设置 → 插件 中启用「像素工坊核心」，再启用「像素工坊 Pixel Forge」「像素开发」「像素画板」「像素配乐」。", 12, UIKit.MUTED, true))
 
 	content.add_child(UIKit.hline())
 	content.add_child(UIKit.label("数据位置", 13, UIKit.TEXT))
@@ -972,107 +1060,6 @@ func _build_about() -> void:
 	data_btns.add_child(open_data)
 	content.add_child(data_btns)
 
-
-func _on_font_pack_selected(idx: int, opt: OptionButton) -> void:
-	var pack := str(opt.get_item_metadata(idx))
-	if pack == "custom":
-		# 自定义字体包：有可用文件就直接用；没有就先弹文件选择
-		if app.ui_font_file() == "" or not UIKit.font_file_exists(app.ui_font_file()):
-			_open_font_dialog()
-			call_deferred("_rebuild")
-			return
-	if app.set_ui_font(pack, app.ui_font_file()):
-		notify.emit("字体包已切换：" + UIKit.font_pack_label(pack))
-		config_changed.emit()
-	else:
-		notify.emit("字体切换失败：" + UIKit.last_font_error)
-	call_deferred("_rebuild")
-
-
-func _open_font_dialog() -> void:
-	if font_dialog == null or not is_instance_valid(font_dialog):
-		font_dialog = FileDialog.new()
-		font_dialog.title = "选择字体文件（ttf / otf / ttc / woff）"
-		font_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-		font_dialog.access = FileDialog.ACCESS_FILESYSTEM
-		font_dialog.use_native_dialog = false
-		font_dialog.filters = PackedStringArray(["*.ttf, *.otf, *.ttc, *.woff, *.woff2 ; 字体文件"])
-		font_dialog.file_selected.connect(_on_font_file_selected)
-		add_child(font_dialog)
-	var cur_f: String = app.ui_font_file()
-	var abs_f: String = UIKit.font_file_abs(cur_f)
-	if abs_f != "":
-		font_dialog.current_dir = abs_f.get_base_dir()
-	font_dialog.popup_centered_ratio(0.6)
-
-
-func _on_font_file_selected(path: String) -> void:
-	var p: String = path
-	var loc: String = ProjectSettings.localize_path(path)
-	if loc.begins_with("res://"):
-		p = loc
-	_apply_custom_font(p)
-
-
-func _apply_custom_font(path: String) -> void:
-	var p: String = path.strip_edges()
-	if p == "":
-		call_deferred("_rebuild")
-		return
-	if app.set_ui_font("custom", p):
-		notify.emit("自定义字体包已启用：" + p.get_file())
-		config_changed.emit()
-	else:
-		notify.emit("字体加载失败：" + UIKit.last_font_error)
-	call_deferred("_rebuild")
-
-
-func _on_font_edit_submitted(text: String) -> void:
-	if text.strip_edges() == app.ui_font_file() and app.ui_font_pack() == "custom":
-		return
-	_apply_custom_font(text)
-
-
-func _on_font_edit_focus_exited(edit: LineEdit) -> void:
-	if edit == null or not is_instance_valid(edit):
-		return
-	var t: String = edit.text.strip_edges()
-	if t == app.ui_font_file():
-		return
-	if t != "":
-		_apply_custom_font(t)
-
-
-func _on_ui_scale_selected(idx: int, opt: OptionButton) -> void:
-	var v: float = float(opt.get_item_metadata(idx))
-	app.set_ui_scale(v)
-	var now: int = int(round(app.ui_scale() * 100.0))
-	notify.emit("界面大小已设为 %d%%" % now)
-	config_changed.emit()
-	# 重建当前页，让「当前生效」提示与按钮文字按新字号重新排版
-	call_deferred("_rebuild")
-
-
-func _on_keep_screen_toggled(pressed: bool) -> void:
-	app.config_store.config["background"]["keep_screen_on"] = pressed
-	app.save_config()
-	notify.emit("屏幕常亮已开启" if pressed else "屏幕常亮已关闭")
-	config_changed.emit()
-
-
-func _on_autosave_toggled(pressed: bool) -> void:
-	app.config_store.config["background"]["autosave_on_focus_out"] = pressed
-	app.save_config()
-	config_changed.emit()
-
-
-func on_shown() -> void:
-	_rebuild()
-
-
-# ===========================================================================
-# 虚拟命令：用户自定义命令（名称 / 输入文本 / 需要的权限），AI 通过 vcmd_run 调用
-# ===========================================================================
 
 func _build_vcmds() -> void:
 	_section_intro("虚拟命令", "给 AI 用的自定义命令：每条命令有一段输入文本（交给 AI 的指令，可用 {{input}} 接收补充输入）和它需要的权限；AI 调用时按声明的权限逐项确认。")

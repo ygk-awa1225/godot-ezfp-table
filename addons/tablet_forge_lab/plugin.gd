@@ -5,7 +5,8 @@
 # =============================================================================
 @tool
 extends EditorPlugin
-## 顶栏「开发」主屏幕：开发页（参考图 / 拍照选图 → AI 标注 → 开发流程 → 七宗罪守则）。
+## 顶栏「开发」主屏幕：工作台主页面。先在「项目」页定项目主要内容 / 范围 / 发布标准，
+## 再到「画布」拆节点与步骤；另有参考图标注、AI 与统计。打开编辑器默认切到本页。
 ## 支持全屏（盖住编辑器两侧面板），与 AI 助手 / 画板 / 配乐共用同一个 App。
 
 const AppScript = preload("res://addons/tablet_forge_core/core/app.gd")
@@ -39,6 +40,7 @@ func _get_plugin_icon():
 
 
 func _enter_tree() -> void:
+	AppScript.retain(self)
 	app = AppScript.shared()
 	root = PanelContainer.new()
 	root.name = "PixelForgeLabScreen"
@@ -59,10 +61,24 @@ func _enter_tree() -> void:
 	EditorInterface.get_editor_main_screen().add_child(root)
 	if app != null:
 		view.build(app)
+		app.dev_page_view = view
 		view.fullscreen_requested.connect(_on_view_fullscreen)
 		app.open_tool.connect(_on_open_tool)
 		if not app.ui_scale_changed.is_connected(_on_ui_scale_changed):
 			app.ui_scale_changed.connect(_on_ui_scale_changed)
+	# 开发页是整个工作台的主页面：编辑器打开后默认切到「开发」。
+	call_deferred("_select_lab_as_main_screen")
+
+
+func _select_lab_as_main_screen() -> void:
+	# 是否默认进「开发」由 FPMakers 统一设置 fpmakers.start_in_lab 控制（默认开启）。
+	if app != null and not bool(app.fpm_setting("start_in_lab", true)):
+		return
+	# 编辑器会在插件进入后恢复上次布局（可能切回原生 2D/3D），等布局就绪再切回开发页。
+	await get_tree().process_frame
+	await get_tree().create_timer(1.0).timeout
+	if is_inside_tree() and root != null and is_instance_valid(root):
+		EditorInterface.set_main_screen_editor("开发")
 
 
 func _make_visible(visible: bool) -> void:
@@ -82,6 +98,8 @@ func _maybe_auto_fullscreen() -> void:
 	if _auto_fs_done or _user_exited_fs or _fs_on:
 		return
 	_auto_fs_done = true
+	if app != null and not bool(app.fpm_setting("auto_fullscreen_touch", true)):
+		return
 	if OS.get_name() == "Android" or DisplayServer.is_touchscreen_available():
 		call_deferred("_set_fullscreen", true)
 
@@ -193,19 +211,24 @@ func _exit_tree() -> void:
 			app.open_tool.disconnect(_on_open_tool)
 		if app.ui_scale_changed.is_connected(_on_ui_scale_changed):
 			app.ui_scale_changed.disconnect(_on_ui_scale_changed)
-	if view != null and is_instance_valid(view) and view.get_parent() != null:
-		view.get_parent().remove_child(view)
-		view.queue_free()
+	if view != null and is_instance_valid(view):
+		if view.get_parent() != null:
+			view.get_parent().remove_child(view)
+		view.free()
 	if _fs_layer != null and is_instance_valid(_fs_layer):
 		if _fs_layer.get_parent() != null:
 			_fs_layer.get_parent().remove_child(_fs_layer)
-		_fs_layer.queue_free()
+		_fs_layer.free()
 	_fs_layer = null
 	_fs_bg = null
 	_fs_margin = null
 	if root != null and is_instance_valid(root):
 		if root.get_parent() != null:
 			root.get_parent().remove_child(root)
-		root.queue_free()
+		root.free()
 	root = null
 	view = null
+	if app != null:
+		app.dev_page_view = null
+	app = null
+	AppScript.release(self)

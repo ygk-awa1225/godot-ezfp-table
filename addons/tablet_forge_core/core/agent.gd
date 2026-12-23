@@ -8,6 +8,7 @@ extends RefCounted
 
 const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 const ConfigStore = preload("res://addons/tablet_forge_core/core/config.gd")
+const McpDocs = preload("res://addons/tablet_forge_core/core/mcp_docs.gd")
 
 signal state_changed(running: bool)
 signal message_added(message: Dictionary)
@@ -79,8 +80,34 @@ func _activate_session(s: Dictionary) -> void:
 func _save() -> void:
 	if session.is_empty():
 		return
+	_trim_history_in_place()
 	session["messages"] = messages
 	app.session_store.save_session(session)
+
+
+## 历史写盘上限：超出 max_messages 时从最旧的完整对话边界裁掉，避免会话文件无限膨胀。
+func _trim_history_in_place() -> void:
+	var max_msgs := maxi(20, int(app.config_store.config.get("limits", {}).get("max_messages", 200)))
+	if messages.size() <= max_msgs:
+		return
+	var cut := messages.size() - max_msgs
+	while cut < messages.size() and not _is_clean_boundary(messages[cut]):
+		cut += 1
+	if cut >= messages.size():
+		return
+	messages = messages.slice(cut)
+	if session.get("messages", null) != messages:
+		session["messages"] = messages
+
+
+func _is_clean_boundary(m: Variant) -> bool:
+	if typeof(m) != TYPE_DICTIONARY:
+		return false
+	var role := str(m.get("role", ""))
+	if role == "user":
+		return true
+	# 助手纯文本收尾也可以作为起点；带 tool_calls 的助手消息必须和后面的 tool 结果一起保留
+	return role == "assistant" and not m.has("tool_calls")
 
 
 func save_now() -> void:
@@ -152,9 +179,35 @@ func _build_system_prompt() -> String:
 	else:
 		guard_text = "范围守门已关闭，但仍可在明显跑题时善意提醒。\n"
 	var design: Dictionary = cfg.get("design", {})
-	var design_text := "分辨率：%s\nTile 尺寸：%s\n核心循环：%s\n像素规格：%s\n" % [str(design.get("resolution", "未定")), str(design.get("tile_size", "16")), str(design.get("core_loop", "未定")), str(design.get("style", "像素风"))]
+	var project_name := str(design.get("project_name", "")).strip_edges()
+	if project_name == "":
+		project_name = str(ProjectSettings.get_setting("application/config/name", "未命名项目"))
+	var design_text := "项目名称：%s\n类型：%s\n视角：%s\n平台：%s\n人数：%s\n核心循环：%s\n主要内容：%s\n必须包含：%s\n以后再说（明确不做）：%s\n发布标准：%s\n里程碑：%s\n分辨率：%s\nTile 尺寸：%s\n像素规格：%s\n" % [
+		project_name,
+		str(design.get("genre", "未定")),
+		str(design.get("perspective", "未定")),
+		str(design.get("platform", "未定")),
+		str(design.get("players", "未定")),
+		str(design.get("core_loop", "未定")),
+		str(design.get("main_content", "未定")),
+		str(design.get("must_have", "未定")),
+		str(design.get("non_goals", "未定")),
+		str(design.get("release_standard", "未定")),
+		str(design.get("milestones", "未定")),
+		str(design.get("resolution", "未定")),
+		str(design.get("tile_size", "16")),
+		str(design.get("style", "像素风"))
+	]
+	var injected_lines: Array = []
+	var injected_raw = cfg.get("prompt", {}).get("injected_sentences", [])
+	if typeof(injected_raw) == TYPE_ARRAY:
+		for line in injected_raw:
+			var ls := str(line).strip_edges()
+			if ls != "":
+				injected_lines.append("- " + ls)
+	var injected_text := "（用户没有配置默认注入句子）" if injected_lines.is_empty() else "\n".join(injected_lines)
 	var p := ""
-	p += "你是「像素工坊」里专攻像素游戏的 Godot 开发搭档，运行在用户的平板 Godot 编辑器内。你的目标是帮用户把游戏真正做出来：直接动手、小步快跑、完成优于完美。AI 面板只负责对话、项目设计、记忆、沙箱与设置；完整像素画板与配乐是 Godot 顶栏的主屏幕工具。\n\n"
+	p += "你是「像素工坊」里专攻像素游戏的 Godot 开发搭档，运行在用户的平板 Godot 编辑器内。你的目标是帮用户把一个项目从想法一路做完整：直接动手、小步快跑、完成优于完美。用户的主页面是 Godot 顶栏「开发」页（定项目主要内容、范围、流程与画布）；你是右侧 AI 辅助工具；顶栏「画板」「配乐」「3D」是平板端的美术 / 音频 / 3D 白盒工具。\n\n"
 	p += "## 环境\n- Godot 版本：%s\n- 项目：%s（项目根为 res://）\n- 平台：%s\n- 已开启能力：%s\n- 权限策略：%s\n\n" % [str(Engine.get_version_info().get("string", "")), str(ProjectSettings.get_setting("application/config/name", "未命名项目")), OS.get_name(), "、".join(_enabled_plugin_names()), _policy_text()]
 	p += "## 硬性规则\n"
 	p += "1. 只能通过工具读写项目文件和外部资源。项目外路径必须由用户逐次审批或授权；被拒绝后立即停止该路径操作并改方案，绝不重复请求或绕过。\n"
@@ -164,13 +217,48 @@ func _build_system_prompt() -> String:
 	p += "5. 不要声称执行过未执行的操作或测试；工具报错或被拒绝时如实说明。\n"
 	p += "6. 严禁编造 Godot API；不确定时先搜索项目或说明不确定。\n\n"
 	p += "## 成本与分工\n" + helper_line
-	p += "\n## 像素项目设计规格（用户在顶栏「开发」页或设置里维护）\n" + design_text + "做美术、场景、配乐与代码时优先遵守这些像素规格；需要变更时先明确说明。\n\n"
+	p += "\n## 项目主要内容与设计规格（用户在顶栏「开发 → 项目」页维护；所有决定以此为准）\n" + design_text + "做美术、场景、配乐、3D 与代码时优先遵守这些内容与像素规格；如果用户新需求超出「必须包含 / 发布标准」，先按范围守门提醒，需要变更时先明确说明。\n\n"
+	if app.dev_page_view != null and app.dev_page_view.has_method("api_dev_page_digest"):
+		p += "## 整个开发页数据（项目内容 + 画布节点/连线 + 想法 + 参考图标注 + 步骤 + 守则 + 统计，每轮自动读取）\n"
+		p += str(app.dev_page_view.call("api_dev_page_digest")) + "\n\n"
 	p += "## 创作工具（与用户协作）\n"
 	p += "- 需要确认造型方向、草图、界面布局、方案取舍或想听用户想法时，主动调用 ask_board 弹出快速像素画板/选项；问题要短，选项 2-4 个为宜。可以传 initial_image（项目内或插件数据目录的图片）先放一版画面，用户会直接在画面上改并提交；提交后的截图若模型支持视觉会附给你。\n"
 	p += "- 图片与像素素材：用 image_info 查看、image_edit 修改。结果会在对话区显示可编辑预览（用户能直接涂改并写回原文件），完整像素画板/整图编辑在顶栏「画板」。像素工作要按真实像素尺寸（如 16×16、32×32）绘制、整数倍最近邻缩放、避免平滑模糊；请把结果交给用户看并说明还能怎么调，不要宣称“最终定稿”。\n"
-	p += "- 配乐：先 music_get_pattern 看现状，再用 music_set_pattern 改；对话区内嵌钢琴卷帘可直接点格/拖动/右键删除，顶栏「配乐」是完整音乐工作台（类似 FL 的多 Pattern 音型库 + Playlist 歌曲编排、最多 8 轨、16/32/64/128 步、25 键两八度旋律 + 鼓组 16 件、21 种旋律音色 + 采样器、和弦类型、声像/延迟/低通/音量/主音量、每轨效果链 reverb/drive/crush/chorus/comp/hp 与主效果、摇摆/时值/力度/移调、小节复制粘贴与基础鼓点、单音试听、撤销重做、导入 MIDI）。需要文件时用 music_export_wav（44.1k 立体声、带 smpl 循环块；song=true 按编排导整首）或 music_export_midi（多轨）。编曲保持简洁、有记忆点、能无缝循环；旋律至少两小节一句，鼓组可用 kick/snare/hat/openhat/clap/tom/rim/cowbell/shaker/crash/ride/clave/woodblock/conga/zap/sub808；8bit 风格可用 pulse25/pulse12/triangle/square/lead/chipbass/noise + crush 降位效果；配乐工作台点「新建」可选标准工程或 8bit 简化工程（mode=chip，只留芯片音色与失真/降位/高通，其它功能隐藏）。\n"
+	p += "- 配乐：先 music_get_pattern 看现状，再用 music_set_pattern 改；对话区内嵌钢琴卷帘可直接点格/拖动/长按删除，顶栏「配乐」是触控轨道编辑器（Main 主旋律与乐段 1..N 旋律统一轨道行、按住拖入、长按打开卷帘、最多 8 轨、16–2048 自由步无小节机制、完整 MIDI 0–127 音域 + 音域拖动条 + 鼓组 16 件、21 种旋律音色 + 采样器、和弦类型、声像/延迟/低通/音量/主音量、每轨效果链 reverb/drive/crush/chorus/comp/hp 与主效果、摇摆/时值/力度/移调、基础鼓点、单音试听、撤销重做、导入 MIDI；属性抽屉自下向上展开不挡右侧视野）。需要文件时用 music_export_wav（44.1k 立体声、带 smpl 循环块；song=true 按编排导整首）或 music_export_midi（多轨）。编曲保持简洁、有记忆点、能无缝循环；旋律至少 32 步一句，鼓组可用 kick/snare/hat/openhat/clap/tom/rim/cowbell/shaker/crash/ride/clave/woodblock/conga/zap/sub808；8bit 风格可用 pulse25/pulse12/triangle/square/lead/chipbass/noise + crush 降位效果；配乐工作台点「新建」可选标准工程或 8bit 简化工程（mode=chip，只留芯片音色与失真/降位/高通，其它功能隐藏）。\n"
 	p += "- 用户从画板底部箭头把图片发给你时，先用 image_info 查看该文件，再按用户说明处理。\n"
-	p += "- 用「设计」页里的项目规格和提醒便签提醒自己不要跑偏，但那是参考，不是用户本轮指令。\n\n"
+	if app.config_store.get_plugin_enabled("blockout3d"):
+		p += "- 3D 白盒：需要规划 3D 关卡、场景体块或原型布局时，先 blockout3d_get 看现状，再用 blockout3d_edit 增改删对象（box / sphere / cylinder / capsule / plane / prism，含位置、角度、缩放、颜色），用户能在顶栏「3D」白盒编辑器里直接看到并拖动；白盒定稿后用 blockout3d_export 导出 .tscn 继续细化。目标若是 2D 游戏，不要无端引入 3D 白盒。\n"
+	if app.config_store.get_plugin_enabled("atlas"):
+		p += "- 素材质检与后处理（atlas 规范，见内置 skills：asset-core / sprite-gen / background2d-gen / animation2d-gen / tileset-gen / ui-icon-gen / character-consistency / model3d-gen / pbr-texture-gen / greenscreen）：拿到或生成任何图片素材后，先 asset_inspect 做质检（透明通道、主体包围盒与留白、色板、无缝平铺评分、2 的幂），按 notes 与对应 skill 的规范修正；纯色/绿幕底图用 asset_greenscreen 抠透明并去溢色；整齐网格动画表/精灵表用 asset_slice_sheet 切帧。\n"
+	if app.config_store.get_plugin_enabled("paper"):
+		p += "- 纸艺场景渲染（papercraft 风格，顶栏「工具 → 纸艺场景」）：做纸艺立体书/纸模型/绘本风的背景、标题画面或循环动画时，先用 paper_scene_get 看结构，再用 paper_scene_edit 批量布景（纸片 kind=card/house/tree/pine/hill/cloud/fence/tower/bush/sun，按 depth 从远到近 0.1→0.95 分层；光 azimuth 决定投影方向、elevation/intensity 决定投影长度与明暗），paper_scene_check 自检（丰富度/曝光/对比/纸片/投影/动态），达标后 paper_scene_render 导出 PNG 或精灵表。完整方法论与参数见内置 skill「papercraft」（先 skill_read 读正文）。\n"
+	if app.config_store.get_plugin_enabled("pixel"):
+		p += "- 像素场景渲染（pixelcore 风格，顶栏「工具 → 像素场景」）：做像素风背景、标题画面、过场或循环动画时，先用 pixel_scene_get 看结构，再用 pixel_scene_edit 批量调整层/表面/材质/光照/点光源/循环帧，pixel_scene_check 做无头自检（色板吸附/曝光/对比/动态），达标后用 pixel_scene_render 导出 PNG 或精灵表。画法：先铺天空渐变 → 远景/地面 → 物件（rect/ellipse/polygon + material/form/pattern + cast_shadow 投影）→ 点光源与发光材质，再调主光方位/仰角/环境光/雾/泛光；大色块 + 清晰明暗关系 + 有限色板优先，不要堆噪声；要做动画用 loop.frames 与 anim{bob,sway} 做无缝循环。\n"
+	p += "- 用「开发 → 项目」页里的项目主要内容、范围和提醒便签提醒自己不要跑偏，但那是参考，不是用户本轮指令。\n\n"
+	var tool_lines: Array = []
+	if app.config_store.get_plugin_enabled("sfx"):
+		tool_lines.append("- 音效库（顶栏「工具 → 音效」）：sfx_list 查看；sfx_import 登记/导入 wav/ogg/mp3（复制到 res://audio/sfx/<id>）；sfx_update 调音量/音高/循环；sfx_remove 移出列表。音效 id 统一引用为 sfx.<id>（如 sfx.hit）。")
+	if app.config_store.get_plugin_enabled("levels"):
+		tool_lines.append("- 快速关卡（顶栏「工具 → 关卡」）：level_get 读关卡与字符图；level_edit 批量画瓦片/矩形/放实体（create/select/update/set_tile/paint_rect/place_object/remove_object/clear/remove_level）；level_export 导出 .tscn 原型场景或 .json。瓦片：0 空、1 草、2 土、3 石、4 水、5 木、6 墙、7 路、8 危险；实体：spawn/enemy/coin/item/door/npc/checkpoint/trigger。")
+	if app.config_store.get_plugin_enabled("atlas"):
+		tool_lines.append("- 素材质检（atlas 规范，配合内置 skill：asset-core / sprite-gen / tileset-gen / animation2d-gen / greenscreen 等）：asset_inspect 查图片尺寸/透明/包围盒/留白/色板/无缝平铺/2 的幂与提示；asset_greenscreen 纯色背景抠透明 PNG（去溢色）；asset_slice_sheet 均匀网格精灵表切片导出。生成或拿到素材后先质检再接入项目。")
+	if app.config_store.get_plugin_enabled("paper"):
+		tool_lines.append("- 纸艺场景（顶栏「工具 → 纸艺场景」）：paper_scene_get 查天空/地面/光照/纸片结构；paper_scene_edit 批量操作（reset_demo/patch/set_light/set_loop/add_piece/update_piece/remove_piece/clear_pieces）；paper_scene_check 无头自检（丰富度/曝光/对比/高光/暗部/纸片/投影/循环动态）；paper_scene_render 导出 PNG 或精灵表。适合纸艺立体书/折纸/绘本风场景与循环过场。")
+	if app.config_store.get_plugin_enabled("pixel"):
+		tool_lines.append("- 像素场景（顶栏「工具 → 像素场景」）：pixel_scene_get 查层/表面/光照/灯结构；pixel_scene_edit 批量操作（reset_demo/set_env/set_loop/set_size/set_palette/set_lights/add_layer/remove_layer/add_surface/update_surface/remove_surface）；pixel_scene_check 无头自检（色板吸附/丰富度/曝光/对比/高光/暗部/循环动态）；pixel_scene_render 导出 PNG 或精灵表。适合像素风场景背景、标题画面、循环过场。")
+	if app.config_store.get_plugin_enabled("nameids"):
+		tool_lines.append("- 命名空间（顶栏「工具 → 命名空间」）：namespace_list 查统一 id（sfx.* / level.* / 自定义 ui.* 等）；namespace_set 新增/更新/删除自定义键并重新生成 res://scripts/pf_namespace.gd（PFNamespace.resolve(id)）与 res://scripts/pf_audio.gd（PFAudio.play(self, \"sfx.xxx\")）。写游戏代码引用音效/关卡时优先用这些命名空间 id。")
+	if not tool_lines.is_empty():
+		p += "## 平板端开发工具链（顶栏「工具」页；覆盖从美术/配乐/音效/关卡到 3D 白盒的快速原型流程）\n" + "\n".join(tool_lines) + "\n\n"
+	if app.skills != null and app.config_store.get_plugin_enabled("skills"):
+		var skill_cat: String = str(app.skills.catalog_text())
+		if skill_cat != "":
+			p += "## 内置 AI Skills（专家技能手册；做对应任务先 skill_read 再动手）\n"
+			p += "下面是随插件内置的开源 Agent Skills 目录（pixelcore = 像素画，papercraft = 纸艺立体书，atlas = 游戏素材生成规范）。做这些任务前，必须先调用 skill_read(id=\"…\") 读取完整正文（长文按返回的 next_offset 继续翻页直到 done=true；参考文件用 part=\"references/xxx.md\" 或 skill_search 按关键词找），再按 skill 里的工作流、数值、自检清单执行，并配合下方工具落地（像素场景 / 纸艺场景 / 素材质检）。不要只看目录就凭印象做。\n"
+			p += skill_cat + "\n\n"
+	if app.config_store.get_plugin_enabled("mcp"):
+		p += "## MCP 工具（Settings → MCP 配置；完整说明见 docs/MCP_TOOLS.md）\n" + McpDocs.prompt_hint() + "\n\n"
+	p += "## 默认注入（用户配置，每轮持续生效；与硬性规则冲突时以硬性规则为准）\n" + injected_text + "\n\n"
 	if app.get("vcmd") != null:
 		var vlines: Array = []
 		for c in app.vcmd.all():
@@ -188,13 +276,128 @@ func _build_system_prompt() -> String:
 # 主循环
 # ===========================================================================
 
+## 构造本轮发送给模型的上下文：
+## 1) 单条消息按角色限长（工具结果最容易被误当成“永久上下文”）；
+## 2) 按 limits.max_context_chars 做滑动窗口，始终保留最近 keep_recent_messages 条；
+## 3) 被裁掉的更早对话压成一条紧凑摘要，避免模型完全失忆；
+## 4) 窗口起点必须是干净的对话边界（user / 纯文本 assistant），不拆散 tool_calls 与 tool 结果。
 func _build_api_messages() -> Array:
-	var out: Array = [{"role": "system", "content": _build_system_prompt()}]
+	var sys_prompt := _build_system_prompt()
+	var sys_msg := {"role": "system", "content": sys_prompt}
+	var lim: Dictionary = app.config_store.config.get("limits", {})
+	var budget := maxi(8000, int(lim.get("max_context_chars", 120000)))
+	var recent_keep := clampi(int(lim.get("keep_recent_messages", 24)), 4, 120)
+	var tool_cap := clampi(int(lim.get("max_tool_result_chars", 18000)), 2000, 40000)
+	var plain_cap := maxi(4000, mini(24000, int(budget * 0.25)))
+	var source: Array = []
 	for m in messages:
-		if typeof(m) == TYPE_DICTIONARY and str(m.get("role", "")) in ["user", "assistant", "tool"]:
-			out.append(m)
+		if typeof(m) != TYPE_DICTIONARY:
+			continue
+		var role := str(m.get("role", ""))
+		if not (role in ["user", "assistant", "tool"]):
+			continue
+		var copy: Dictionary = m.duplicate(true)
+		var cap := tool_cap if role == "tool" else plain_cap
+		var c = copy.get("content", "")
+		if typeof(c) == TYPE_STRING:
+			copy["content"] = Util.truncate(str(c), cap)
+		source.append(copy)
+	var avail := maxi(2000, budget - sys_prompt.length() - 2400)
+	var picked: Array = []
+	var used := 0
+	for i in range(source.size() - 1, -1, -1):
+		var m2: Dictionary = source[i]
+		var cost := 0
+		var c2 = m2.get("content", "")
+		cost += (str(c2).length() if typeof(c2) == TYPE_STRING else 600)
+		if m2.has("tool_calls"):
+			cost += 400
+		cost += 48
+		if picked.size() >= recent_keep and used + cost > avail:
+			break
+		picked.push_front(m2)
+		used += cost
+	while not picked.is_empty() and not _is_clean_boundary(picked[0]):
+		picked.pop_front()
+	if picked.is_empty() and not source.is_empty():
+		# 极端情况下至少带上最后一条用户消息，保证模型不丢当前指令
+		for j in range(source.size() - 1, -1, -1):
+			if str(source[j].get("role", "")) == "user":
+				var only: Dictionary = source[j].duplicate(true)
+				if typeof(only.get("content", "")) == TYPE_STRING:
+					only["content"] = Util.truncate(str(only["content"]), maxi(2000, budget / 2))
+				picked = [only]
+				break
+	var dropped := source.size() - picked.size()
+	var out: Array = [sys_msg]
+	if dropped > 0:
+		var summary := _summarize_dropped(source.slice(0, dropped))
+		if summary != "":
+			out.append({"role": "system", "content": "以下为更早对话的压缩摘要（原始消息已裁剪以控制上下文与费用；需要细节时请让用户补充或重新读取文件）：\n" + summary})
+	for m3 in picked:
+		out.append(m3)
 	out.append_array(turn_extra_messages)
 	return out
+
+
+func _msg_brief(m: Dictionary) -> String:
+	var role := str(m.get("role", ""))
+	var c = m.get("content", "")
+	var text := str(c).strip_edges() if typeof(c) == TYPE_STRING else ""
+	if role == "user":
+		return "用户：" + Util.truncate(text.replace("\n", " "), 120)
+	if role == "assistant":
+		var names: Array = []
+		if typeof(m.get("tool_calls", null)) == TYPE_ARRAY:
+			for tc in m["tool_calls"]:
+				if typeof(tc) == TYPE_DICTIONARY:
+					names.append(str((tc.get("function", {}) as Dictionary).get("name", "")))
+		var line := "助手：" + Util.truncate(text.replace("\n", " "), 120) if text != "" else "助手："
+		if not names.is_empty():
+			line += "（调用 " + "、".join(names) + "）"
+		return line
+	if role == "tool":
+		return "工具结果：%d 字符" % text.length()
+	return ""
+
+
+func _summarize_dropped(dropped: Array) -> String:
+	var lines: Array = []
+	for m in dropped:
+		if typeof(m) != TYPE_DICTIONARY:
+			continue
+		var line := _msg_brief(m)
+		if line == "" or line.ends_with("："):
+			continue
+		lines.append("- " + line)
+	if lines.is_empty():
+		return ""
+	var max_chars := 1800
+	var out_lines: Array = []
+	var total := 0
+	# 从最近往前取，保留离当前更近的摘要，最后正序输出
+	for i in range(lines.size() - 1, -1, -1):
+		var l := str(lines[i])
+		if total + l.length() + 1 > max_chars:
+			break
+		out_lines.push_front(l)
+		total += l.length() + 1
+	var header := "（共省略 %d 条更早消息）" % dropped.size()
+	return header + "\n" + "\n".join(out_lines)
+
+
+func _budget_block_reason() -> String:
+	var lim: Dictionary = app.config_store.config.get("limits", {})
+	var cur := str(app.config_store.currency())
+	var max_session := float(lim.get("max_session_cost", 0.0))
+	var max_total := float(lim.get("max_total_cost", 0.0))
+	var session_cost := float(session.get("cost", 0.0))
+	var total_cost := float(app.ledger.data.get("total_cost", 0.0))
+	if max_session > 0.0 and session_cost >= max_session:
+		return "已达到本会话费用上限 %s（当前 %s）。请在「设置 → 预算与上下文」调高上限，或新建会话。" % [Util.format_money(max_session, cur), Util.format_money(session_cost, cur)]
+	if max_total > 0.0 and total_cost >= max_total:
+		return "已达到累计费用上限 %s（当前 %s）。请在「设置 → 预算与上下文」调高上限后再继续。" % [Util.format_money(max_total, cur), Util.format_money(total_cost, cur)]
+	return ""
 
 
 func _normalize_assistant(msg: Dictionary) -> Dictionary:
@@ -249,6 +452,10 @@ func run_turn(user_text: String) -> void:
 	while true:
 		if cancelled:
 			break
+		var budget_block := _budget_block_reason()
+		if budget_block != "":
+			error_text = budget_block
+			break
 		var tools: Array = app.tools.get_openai_tools()
 		var max_tokens := int(app.config_store.config.get("limits", {}).get("max_tokens", 4096))
 		var res: Dictionary = await app.providers.chat(app.config_store.primary_profile_id(), _build_api_messages(), tools, max_tokens)
@@ -298,16 +505,18 @@ func run_turn(user_text: String) -> void:
 				result = {"ok": false, "content": parse_err, "summary": parse_err, "meta": {}}
 				skip_execute = true
 			else:
-				# 任何可能改动本地文件/项目的工具，先保证本轮有一份自动快照
+				# 任何可能改动本地文件/项目的工具，先保证本轮有一份“按需增量快照”（只备份真正被改动的路径）。
 				if app.tools.is_mutating(fname) and turn_snapshot_id == "":
-					var snap: Dictionary = app.sandbox.ensure_auto_snapshot("回合开始自动快照")
+					var snap: Dictionary = app.sandbox.begin_turn("回合开始自动快照", true)
 					if not bool(snap.get("ok", false)):
 						result = {"ok": false, "content": "无法创建回合快照，已拒绝执行修改：" + str(snap.get("error", "未知错误")), "summary": "快照失败，修改被拒绝", "meta": {}}
 						skip_execute = true
 					else:
 						turn_snapshot_id = str(snap.get("snapshot", {}).get("id", ""))
 			if not skip_execute:
-				result = await app.tools.execute(fname, args, ctx)
+				var call_ctx: Dictionary = ctx.duplicate()
+				call_ctx["snapshot_id"] = turn_snapshot_id
+				result = await app.tools.execute(fname, args, call_ctx)
 			_save()
 			var ms := Time.get_ticks_msec() - t0
 			var content := str(result.get("content", ""))
@@ -334,6 +543,8 @@ func run_turn(user_text: String) -> void:
 		error_occurred.emit(error_text)
 	if cancelled and not ok:
 		error_text = ""
+	if turn_snapshot_id != "":
+		app.sandbox.commit_turn(turn_snapshot_id)
 	_save()
 	running = false
 	turn_extra_messages.clear()
@@ -461,6 +672,9 @@ func _run_helper_tool(args: Dictionary) -> Dictionary:
 	for step in range(max_steps + 1):
 		if cancelled:
 			return {"ok": false, "content": "任务已取消，省钱代理停止。", "summary": "已取消", "meta": {}}
+		var h_block := _budget_block_reason()
+		if h_block != "":
+			return {"ok": false, "content": h_block, "summary": "已达费用上限", "meta": {"helper": true, "budget": true}}
 		var res: Dictionary = await app.providers.chat(helper_id, helper_msgs, helper_tools if step < max_steps else [], max_tokens, "helper")
 		if not bool(res.get("ok", false)):
 			return {"ok": false, "content": "省钱代理调用失败：%s\n提示：确认本地 Ollama 已启动并已 pull 对应模型，或在「设置 → 模型」检查省钱代理配置/暂时关闭它。" % str(res.get("error", "未知错误")), "summary": "省钱代理失败", "meta": {"helper": true, "error": true}}

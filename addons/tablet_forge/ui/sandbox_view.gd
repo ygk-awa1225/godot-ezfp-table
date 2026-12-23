@@ -24,8 +24,6 @@ func build(p_app) -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 10)
-	add_child(UIKit.label("AI 每次可能改动项目的回合会先自动快照，写入、场景、项目设置、下载、导出都包括在内。恢复前会再自动备份当前状态，随时可以反悔。", 12, UIKit.MUTED, true))
-
 	var actions := UIKit.flow(8, 6)
 	var snap_btn := UIKit.button("创建快照", "primary", true)
 	snap_btn.pressed.connect(_on_create)
@@ -54,7 +52,6 @@ func build(p_app) -> void:
 	var al := UIKit.label("最近权限记录", 12, UIKit.TEXT2)
 	al.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	audit_head.add_child(al)
-	audit_head.add_child(UIKit.label("所有允许与拒绝都会留痕", 11, UIKit.FAINT))
 	add_child(audit_head)
 	var audit_scroll := ScrollContainer.new()
 	audit_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -97,7 +94,7 @@ func _rebuild() -> void:
 	summary_lbl.text = "%d 份快照 · %s" % [snaps.size(), Util.format_bytes(total_bytes)]
 	if snaps.is_empty():
 		var empty := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER_SOFT, 1, Vector4(16, 16, 16, 16))
-		empty.add_child(UIKit.label("还没有快照。AI 第一次尝试修改项目时会自动创建；也可以现在手动创建一份基线。", 12, UIKit.MUTED, true))
+		empty.add_child(UIKit.label("暂无快照", 12, UIKit.FAINT))
 		list_box.add_child(empty)
 	else:
 		for s in snaps:
@@ -108,23 +105,26 @@ func _rebuild() -> void:
 func _snapshot_card(s: Dictionary) -> PanelContainer:
 	var p := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER_SOFT, 1, Vector4(14, 10, 10, 10))
 	var v := UIKit.vbox(6)
-	var head := UIKit.hbox(8)
+	var head := UIKit.hbox(6)
 	var title := str(s.get("label", "快照"))
-	head.add_child(UIKit.label(title, 14, UIKit.TEXT))
+	var title_lbl := UIKit.clip_label(UIKit.label(title, 14, UIKit.TEXT))
+	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title_lbl)
 	var auto := bool(s.get("auto", false))
 	head.add_child(UIKit.chip("自动" if auto else "手动", UIKit.MUTED if auto else UIKit.ACCENT, UIKit.CARD2, UIKit.BORDER_SOFT))
-	var sp := Control.new()
-	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(sp)
-	var restore_btn := UIKit.button("恢复此快照", "danger", true)
-	restore_btn.pressed.connect(_ask_restore.bind(s))
-	head.add_child(restore_btn)
 	var del_btn := UIKit.button("删除", "ghost", true)
 	del_btn.pressed.connect(_delete_snapshot.bind(str(s.get("id", ""))))
 	head.add_child(del_btn)
 	v.add_child(head)
-	var meta := "%s · %d 个文件 · %s · %s" % [Util.human_time(str(s.get("created_at", ""))), int(s.get("file_count", 0)), Util.format_bytes(int(s.get("total_bytes", 0))), str(s.get("id", ""))]
-	v.add_child(UIKit.label(meta, 12, UIKit.MUTED))
+	var meta := "%s · %d 个文件 · %s" % [Util.human_time(str(s.get("created_at", ""))), int(s.get("file_count", 0)), Util.format_bytes(int(s.get("total_bytes", 0)))]
+	var meta_lbl := UIKit.clip_label(UIKit.label(meta, 11, UIKit.MUTED))
+	meta_lbl.tooltip_text = meta + "\nID: " + str(s.get("id", ""))
+	v.add_child(meta_lbl)
+	var act_row := UIKit.hbox(0)
+	var restore_btn := UIKit.button("恢复此快照", "danger", true)
+	restore_btn.pressed.connect(_ask_restore.bind(s))
+	act_row.add_child(restore_btn)
+	v.add_child(act_row)
 	p.add_child(v)
 	return p
 

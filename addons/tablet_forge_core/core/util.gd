@@ -234,4 +234,7 @@ static func sanitize_filename(name: String) -> String:
 
 
 static func expand_user_path(raw: String) -> String:
-	return raw
+	var s := raw.strip_edges()
+	if s.begins_with("res://") or s.begins_with("user://"):
+		return ProjectSettings.globalize_path(s)
+	return s

@@ -32,7 +32,7 @@ var submit_btn: Button
 var cancel_btn: Button
 var _result: Dictionary = {}
 var _eraser_on: bool = false
-var _draw_color: Color = Color("#9BE8CF")
+var _draw_color: Color = Color("#4FA8E0")
 var _allow_draw: bool = true
 var _allow_text: bool = true
 var _has_initial: bool = false

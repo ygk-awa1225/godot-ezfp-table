@@ -26,6 +26,7 @@ var _keep_on_active: bool = false
 
 
 func _enter_tree() -> void:
+	AppScript.retain(self)
 	add_tool_menu_item(MENU_DOCK, _open_dock_from_menu)
 	add_tool_menu_item(MENU_FULL, _open_full_from_menu)
 	call_deferred("_deferred_setup")
@@ -260,8 +261,10 @@ func _exit_tree() -> void:
 			_in_dock = false
 		if panel.get_parent() != null:
 			panel.get_parent().remove_child(panel)
-		panel.queue_free()
+		panel.free()
 	panel = null
 	if overlay != null and is_instance_valid(overlay):
-		overlay.queue_free()
+		overlay.free()
 	overlay = null
+	app = null
+	AppScript.release(self)

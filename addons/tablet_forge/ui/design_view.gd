@@ -38,8 +38,6 @@ func build(p_app) -> void:
 	var guide := UIKit.panel(UIKit.CARD, 11, UIKit.BORDER, 1, Vector4(12, 10, 12, 10))
 	var gv := UIKit.vbox(6)
 	guide.add_child(gv)
-	gv.add_child(UIKit.label("项目规格 · 参考图标注 · 开发流程 · 七宗罪守则", 12, UIKit.TEXT2, true))
-	gv.add_child(UIKit.label("这些已搬到顶栏「开发」页：拍照或选图 → 图上标点 / AI 标注 → AI 整理流程。这里只留最常用的一句话提醒。", 11, UIKit.MUTED, true))
 	var grow := UIKit.hbox(6)
 	open_lab_btn = UIKit.button("打开顶栏「开发」页", "secondary", true)
 	open_lab_btn.tooltip_text = "切换到编辑器顶栏的「开发」主屏幕"
@@ -50,7 +48,7 @@ func build(p_app) -> void:
 
 	# 给 AI 的文字提醒
 	content.add_child(UIKit.label("给 AI 的文字提醒", 14, UIKit.TEXT))
-	content.add_child(UIKit.label("最多 20 条 · 每轮对话自动注入系统提示；适合写「本周只做核心循环」这类硬约束", 11, UIKit.FAINT, true))
+	content.add_child(UIKit.label("最多 20 条", 11, UIKit.FAINT))
 	notes_scroll = ScrollContainer.new()
 	notes_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	notes_scroll.custom_minimum_size = Vector2(0, 120)
@@ -104,7 +102,7 @@ func _rebuild_notes() -> void:
 	UIKit.clear_children(notes_box)
 	var notes: Array = _board().get("notes", [])
 	if notes.is_empty():
-		empty_lbl = UIKit.label("暂无文字提醒：在下面输入一句话，回车或点「添加」。", 12, UIKit.FAINT, true)
+		empty_lbl = UIKit.label("暂无文字提醒", 12, UIKit.FAINT, true)
 		notes_box.add_child(empty_lbl)
 		return
 	for i in range(notes.size()):

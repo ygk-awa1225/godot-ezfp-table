@@ -17,6 +17,13 @@ const McpClient = preload("res://addons/tablet_forge_core/core/mcp.gd")
 const Providers = preload("res://addons/tablet_forge_core/core/providers.gd")
 const MusicStudio = preload("res://addons/tablet_forge_core/core/music_studio.gd")
 const VirtualCmd = preload("res://addons/tablet_forge_core/core/vcmd.gd")
+const Blockout3D = preload("res://addons/tablet_forge_core/core/blockout3d.gd")
+const PixelScene = preload("res://addons/tablet_forge_core/core/pixel_scene.gd")
+const PaperScene = preload("res://addons/tablet_forge_core/core/paper_scene.gd")
+const SkillsLibrary = preload("res://addons/tablet_forge_core/core/skills_library.gd")
+const SfxLibrary = preload("res://addons/tablet_forge_core/core/sfx_library.gd")
+const LevelStore = preload("res://addons/tablet_forge_core/core/level_store.gd")
+const NamespaceRegistry = preload("res://addons/tablet_forge_core/core/namespace_registry.gd")
 const ToolRegistry = preload("res://addons/tablet_forge_core/core/tools.gd")
 const AgentLoop = preload("res://addons/tablet_forge_core/core/agent.gd")
 const EditorBridge = preload("res://addons/tablet_forge_core/core/editor_bridge.gd")
@@ -43,8 +50,16 @@ var mcp
 var providers
 var music
 var vcmd
+var blockout3d
+var sfx
+var levels
+var namespaces
+var pixel_scene
+var paper_scene
+var skills
 var tools
 var agent
+var dev_page_view = null ## 顶栏「开发」主屏幕实例，供 AI 每轮读取整个开发页数据
 var ui_handler: Callable = Callable()
 
 var _scan_cb: Callable = Callable()
@@ -52,6 +67,7 @@ var _reload_scene_cb: Callable = Callable()
 var _settings_changed_cb: Callable = Callable()
 
 static var _shared = null
+static var _users: Array = []
 
 
 static func shared():
@@ -67,6 +83,60 @@ static func shared():
 	_shared = new(bridge)
 	bridge.bind_app(_shared)
 	return _shared
+
+
+## 每个启用插件进入时登记自己；最后一个插件退出时统一释放共享运行时，避免静态持有造成退出泄漏。
+static func retain(plugin: Object) -> void:
+	if plugin != null and not _users.has(plugin):
+		_users.append(plugin)
+
+
+static func release(plugin: Object) -> void:
+	_users.erase(plugin)
+	if _users.is_empty() and _shared != null:
+		var dead = _shared
+		_shared = null
+		if dead != null and is_instance_valid(dead):
+			dead.dispose()
+		UIKit.cleanup_static()
+
+
+func dispose() -> void:
+	# 断开 RefCounted 之间的循环引用（App <-> Agent / Tools）并释放节点与回调。
+	if agent != null:
+		agent.cancel()
+		agent.save_now()
+		agent.app = null
+		agent = null
+	if tools != null:
+		tools.app = null
+		tools = null
+	ui_handler = Callable()
+	_scan_cb = Callable()
+	_reload_scene_cb = Callable()
+	_settings_changed_cb = Callable()
+	if host != null and is_instance_valid(host):
+		if host.get_parent() != null:
+			host.get_parent().remove_child(host)
+		host.free()
+	host = null
+	config_store = null
+	security = null
+	sandbox = null
+	ledger = null
+	memory = null
+	session_store = null
+	mcp = null
+	providers = null
+	music = null
+	vcmd = null
+	blockout3d = null
+	sfx = null
+	levels = null
+	namespaces = null
+	pixel_scene = null
+	paper_scene = null
+	skills = null
 
 
 func _init(p_host: Node) -> void:
@@ -91,6 +161,13 @@ func _init(p_host: Node) -> void:
 	providers = Providers.new(config_store, host, ledger)
 	music = MusicStudio.new(data_dir)
 	vcmd = VirtualCmd.new(data_dir)
+	sfx = SfxLibrary.new(project_root)
+	levels = LevelStore.new(project_root)
+	namespaces = NamespaceRegistry.new(project_root)
+	blockout3d = Blockout3D.new(project_root)
+	pixel_scene = PixelScene.new(project_root)
+	paper_scene = PaperScene.new(project_root)
+	skills = SkillsLibrary.new(project_root)
 	tools = ToolRegistry.new(self)
 	agent = AgentLoop.new(self)
 	agent.load_or_create()
@@ -120,6 +197,12 @@ func notify_project_settings_changed() -> void:
 
 func save_config() -> bool:
 	return config_store.save()
+
+
+## FPMakers 统一设置读取（跨模块启动 / 全屏等行为由总控面板写入 config 的 fpmakers 段）。
+func fpm_setting(key: String, fallback = null):
+	var seg: Dictionary = config_store.config.get("fpmakers", {})
+	return seg.get(key, fallback)
 
 
 ## 界面缩放：配置值 0 = 自动（Android / 触屏 130%，桌面 100%）；范围 70%–200%。

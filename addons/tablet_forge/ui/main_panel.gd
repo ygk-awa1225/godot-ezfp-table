@@ -36,8 +36,6 @@ var header_title: Label
 var model_btn: Button
 var cost_btn: Button
 var mcp_btn: Button
-var guard_btn: Button
-var size_btn: Button
 var mode_btn: Button
 var close_btn: Button
 var tab_btns: Dictionary = {}
@@ -56,12 +54,18 @@ var current_tab: String = "chat"
 var is_full: bool = false
 var _toast_seq: int = 0
 var _max_checked_approval: int = -1
+var _fit_scale: float = -1.0
+
+
+## 右侧停靠栏的基准设计宽度：面板内容按 320px 宽排版；实际停靠栏更窄或全局缩放调大时，
+## 面板按自身宽度取「全局缩放」与「能放下的缩放」的较小值，保证不裁切、不横向溢出。
+const DOCK_FIT_WIDTH := 330.0
 
 
 func build(p_app) -> void:
 	app = p_app
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	clip_contents = false
+	clip_contents = true
 	custom_minimum_size = Vector2(320, 260)
 	_build_background()
 	_build_header()
@@ -77,10 +81,36 @@ func build(p_app) -> void:
 	UIKit.auto_scale(self)
 	UIKit.apply_tree(self)
 	UIKit.refresh_font(self)
+	call_deferred("_apply_responsive_scale")
 
 
 func _ready() -> void:
 	call_deferred("_refresh_chrome")
+	if not visibility_changed.is_connected(_on_visibility_changed):
+		visibility_changed.connect(_on_visibility_changed)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED:
+		_apply_responsive_scale.call_deferred()
+
+
+func _on_visibility_changed() -> void:
+	if is_visible_in_tree():
+		_apply_responsive_scale.call_deferred()
+
+
+func _apply_responsive_scale() -> void:
+	if not is_inside_tree():
+		return
+	var w: float = size.x
+	if w <= 0.0:
+		return
+	var target: float = minf(UIKit.ui_scale, maxf(0.78, w / DOCK_FIT_WIDTH))
+	if absf(target - _fit_scale) < 0.004:
+		return
+	_fit_scale = target
+	UIKit.apply_tree(self, target)
 
 
 func _build_background() -> void:
@@ -96,21 +126,21 @@ func _build_header() -> void:
 	var root_v: VBoxContainer = bg_panel.get_child(0)
 	var row := UIKit.hbox(10)
 	var mark := PanelContainer.new()
-	mark.add_theme_stylebox_override("panel", UIKit.style(UIKit.TEXT, 9, Color(0, 0, 0, 0), 0, Vector4(0, 0, 0, 0)))
+	mark.add_theme_stylebox_override("panel", UIKit.style(UIKit.ACCENT, 9, Color(0, 0, 0, 0), 0, Vector4(0, 0, 0, 0)))
 	mark.custom_minimum_size = Vector2(32, 32)
 	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var ml := UIKit.label("PF", 11, UIKit.BG)
+	var ml := UIKit.label("像", 16, UIKit.ON_ACCENT)
 	ml.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ml.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	ml.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mark.add_child(ml)
 	row.add_child(mark)
 	var tv := UIKit.vbox(0)
-	tv.add_child(UIKit.label("像素工坊", 16, UIKit.TEXT))
-	tv.add_child(UIKit.label("像素游戏开发工作台 · 顶栏：开发 · 画板 · 配乐", 11, UIKit.MUTED))
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var title_lbl := UIKit.clip_label(UIKit.label("像素工坊", 16, UIKit.TEXT))
+	title_lbl.tooltip_text = "像素工坊 Pixel Forge：顶栏「开发 · 画板 · 配乐 · 3D · 工具」+ 右侧 AI 助手"
+	tv.add_child(title_lbl)
 	row.add_child(tv)
-	var sp := Control.new()
-	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(sp)
 	mode_btn = UIKit.button("全屏", "secondary", true)
 	mode_btn.tooltip_text = "全屏专注；再点回到右侧停靠"
 	mode_btn.pressed.connect(_toggle_mode)
@@ -135,23 +165,18 @@ func _build_header() -> void:
 	mcp_btn.tooltip_text = "已连接 MCP 服务器数与可用工具数；点击管理"
 	mcp_btn.pressed.connect(func(): _open_settings("mcp"))
 	chips.add_child(mcp_btn)
-	guard_btn = UIKit.button("亮屏守护 开", "chip")
-	guard_btn.tooltip_text = "保持屏幕常亮，防止熄屏停跑；点击打开后台设置"
-	guard_btn.pressed.connect(func(): _open_settings("background"))
-	chips.add_child(guard_btn)
-	size_btn = UIKit.button("界面大小 130%", "chip")
-	size_btn.tooltip_text = "字号、按钮与间距一起缩放（平板/手机触屏可调）；点击打开界面大小设置"
-	size_btn.pressed.connect(func(): _open_settings("background"))
-	chips.add_child(size_btn)
 	root_v.add_child(chips)
 
 
 func _build_tabs() -> void:
 	var root_v: VBoxContainer = bg_panel.get_child(0)
-	var nav := UIKit.flow(4, 4)
+	# 五个页签固定一行均分宽度（图标 + 文字在窄停靠栏里不换行）。
+	var nav := UIKit.hbox(2)
+	nav.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for item in TAB_DEFS:
 		var key := str(item[0])
 		var b := UIKit.button(str(item[1]), "tab")
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(set_tab.bind(key))
 		nav.add_child(b)
 		tab_btns[key] = b
@@ -248,7 +273,8 @@ func _connect_signals() -> void:
 
 
 func _on_ui_scale_changed() -> void:
-	UIKit.apply_tree(self)
+	_fit_scale = -1.0
+	_apply_responsive_scale()
 	UIKit.auto_scale(self)
 	_refresh_chrome()
 	config_changed.emit()
@@ -310,6 +336,9 @@ func _on_ui_request(action: String, payload: Dictionary) -> void:
 		set_tab("chat")
 		chat.show_artifact(kind, data)
 		show_toast("AI 更新了%s，对话区预览可直接修改" % ("图片" if kind == "image" else "配乐"))
+	elif action == "ai_settings":
+		_open_settings(str(payload.get("section", "models")))
+		app.focus_panel_requested.emit("settings")
 	elif action == "art_to_ai":
 		app.focus_panel_requested.emit("chat")
 		set_tab("chat")
@@ -356,19 +385,16 @@ func _refresh_chrome() -> void:
 	model_btn.tooltip_text = "当前主模型：" + model_txt + "\n点击打开模型与计费设置"
 	var session_cost := float(app.agent.session.get("cost", 0.0))
 	cost_btn.text = "本会话 " + Util.format_money(session_cost, cur)
+	for cn in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		cost_btn.add_theme_color_override(cn, UIKit.WARN)
+	for cn in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+		cost_btn.add_theme_color_override(cn, UIKit.WARN)
 	var total_cost := float(app.ledger.data.get("total_cost", 0.0))
 	var tokens: Dictionary = app.ledger.data.get("tokens", {})
 	var hcalls := int(app.ledger.data.get("helper_calls", 0))
 	cost_btn.tooltip_text = "本会话：%s\n累计：%s\n累计 tokens：输入 %d / 输出 %d（缓存命中 %d）\n省钱代理已处理 %d 次调用，花费 %s\n按设置中的单价估算，请以账单为准。" % [Util.format_money(session_cost, cur), Util.format_money(total_cost, cur), int(tokens.get("input", 0)), int(tokens.get("output", 0)), int(tokens.get("cached", 0)), hcalls, Util.format_money(float(app.ledger.data.get("helper_cost", 0.0)), cur)]
 	var mcp_s: Dictionary = app.mcp.status_summary()
 	mcp_btn.text = "MCP %d/%d · %d 工具" % [int(mcp_s.get("ready", 0)), int(mcp_s.get("enabled", 0)), int(mcp_s.get("tools", 0))]
-	var keep := bool(app.config_store.config.get("background", {}).get("keep_screen_on", true))
-	guard_btn.text = "亮屏守护 " + ("开" if keep else "关")
-	for cname in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		guard_btn.add_theme_color_override(cname, UIKit.ACCENT if keep else UIKit.MUTED)
-	if size_btn != null:
-		size_btn.text = "界面大小 %d%%" % int(round(app.ui_scale() * 100.0))
-		size_btn.tooltip_text = "当前生效 %d%%；字号、按钮与间距一起缩放（平板/手机触屏可调）。\n点击打开「后台与界面」里的界面大小设置。" % int(round(app.ui_scale() * 100.0))
 	if tab_btns.has("memory"):
 		tab_btns["memory"].text = "记忆 %d" % app.memory.count()
 

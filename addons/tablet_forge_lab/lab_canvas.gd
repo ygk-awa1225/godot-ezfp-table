@@ -16,7 +16,7 @@ var texture: Texture2D = null
 var annotations: Array = []
 var selected: int = -1
 var add_mode: bool = false
-var accent: Color = Color("#9BE8CF")
+var accent: Color = Color("#4FA8E0")
 var hint_text: String = "还没有参考图：点上方「选择图片 / 拍照」，或粘贴图片路径后回车。"
 
 

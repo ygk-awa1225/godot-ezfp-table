@@ -20,7 +20,8 @@ const LabFlow = preload("res://addons/tablet_forge_lab/lab_flow.gd")
 signal notify(text: String)
 signal fullscreen_requested(on: bool)
 
-const DEV_TABS := [["default", "画布"], ["ai", "AI"], ["stats", "统计"]]
+## 固定主页「项目」就是节点画布（原「画布」改名），保存/重载统一放在页面最下端。
+const DEV_TABS := [["default", "项目"], ["ai", "AI"], ["stats", "统计"]]
 # v3：所有页面默认空白，不再预置示例节点。
 const SAMPLE_NODES := []
 const SAMPLE_EDGES := []
@@ -35,6 +36,24 @@ const SPEC_FIELDS := [
 	["tile_size", "Tile 尺寸", "16 / 32 px"],
 	["core_loop", "核心循环", "如：探索→战斗→拾取→升级"],
 	["style", "像素规格", "色板、缩放、对齐约定"]
+]
+
+## 「项目」主标签：定义项目主要内容 / 范围 / 发布标准（保存到 config.design，AI 每轮读取）。
+const SCOPE_FIELDS := [
+	["project_name", "项目名称", "留空则使用 project.godot 里的项目名", false],
+	["genre", "类型 / 题材", "如：像素动作冒险 / 平台跳跃 / 肉鸽 / 解谜 / 经营", false],
+	["perspective", "视角 / 维度", "2D 俯视角 / 2D 横版 / 3D 越肩 / 3D 俯视 …", false],
+	["platform", "目标平台", "PC + Android 平板 / 手机（触屏） / 手柄 …", false],
+	["players", "人数", "单人 / 本地双人 / 联机（联机请写进必须包含与里程碑）", false],
+	["core_loop", "核心循环（一句话）", "如：探索 → 战斗 → 拾取 → 成长 → 结算", false],
+	["main_content", "主要内容（这一版做什么）", "关卡数量、敌人种类、武器/道具、模式、Boss、流程长度……只写这一版真正要做进去的内容。", true],
+	["must_have", "必须包含（发布底线）", "缺了就不算做完的关键手感、系统、界面、音效与内容。", true],
+	["non_goals", "以后再说（明确不做）", "新点子先记在这里，不立刻加进当前范围：联机、剧情分支、成就、模组……", true],
+	["release_standard", "发布标准（怎么算做完）", "如：60 秒内能上手；核心循环完整可跑通且无阻断性错误；键鼠与触屏都能操作。", true],
+	["milestones", "里程碑顺序", "1) 可动原型 2) 核心循环闭环 3) 美术与配乐替换 4) 发布检查", true],
+	["resolution", "像素分辨率", "如 320×180 / 480×270", false],
+	["tile_size", "Tile 尺寸", "16 / 32 px", false],
+	["style", "像素规格 / 美术约定", "色板数量、整数倍最近邻缩放、对齐像素网格、字体约定", false]
 ]
 
 const AI_SYSTEM := """你是像素游戏的开发顾问，熟悉《游戏开发的七宗罪》的范围守门原则：先做丑陋但可玩的原型；一次只做一个引擎/技术栈；先定可发布标准再决定打磨什么；新点子先写进「以后再说」；每加一个功能前先问它是否直接服务核心循环。
@@ -67,6 +86,8 @@ var steps_hint: Label
 var spec_box: VBoxContainer
 var spec_toggle_btn: Button
 var spec_edits: Dictionary = {}
+var scope_edits: Dictionary = {}
+var scope_status: Label
 var rules_box: HFlowContainer
 var rule_chips: Dictionary = {}
 var guard_check: CheckBox
@@ -154,6 +175,7 @@ var _stat_marks: Dictionary = {}
 var _cnt_vals: Dictionary = {}
 var _stats_steps_panel: PanelContainer
 var _stats_rules_panel: PanelContainer
+var _scope_sheet: PanelContainer
 
 var img_dialog: FileDialog
 var plan_dialog: FileDialog
@@ -179,15 +201,7 @@ func build(p_app) -> void:
 		tabs_box.add_child(b)
 		_tab_btns[key] = b
 	top.add_child(tabs_box)
-	# v3：移除「有表单 / 无表单」切换；所有页面默认空白，不再分两种形态。
-	# 保留按钮实例只为兼容既有刷新代码，不从界面显示。
-	var seg_box := HBoxContainer.new()
-	seg_box.visible = false
-	_form_on_btn = UIKit.button("有表单", "tab")
-	_form_off_btn = UIKit.button("无表单", "tab")
-	seg_box.add_child(_form_on_btn)
-	seg_box.add_child(_form_off_btn)
-	top.add_child(seg_box)
+	# 旧的「有表单 / 无表单」分段已移除，画布即编辑画布。
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(sp)
@@ -213,6 +227,7 @@ func build(p_app) -> void:
 
 	_build_tab_default(body)
 	_build_tab_edit(_tab_panels["default"])
+	_build_scope_sheet(_tab_panels["default"])
 	_build_tab_ai(body)
 	_build_tab_stats(body)
 
@@ -258,6 +273,115 @@ func build(p_app) -> void:
 			app.ui_scale_changed.connect(_on_ui_scale_changed)
 		if not app.ui_font_changed.is_connected(_on_ui_font_changed):
 			app.ui_font_changed.connect(_on_ui_font_changed)
+
+
+# ===========================================================================
+# 项目内容抽屉：挂在主页「项目」之上，保存 / 重新载入统一放在表单最下端
+# ===========================================================================
+
+func _build_scope_sheet(wrap: Control) -> void:
+	_scope_sheet = PanelContainer.new()
+	_scope_sheet.add_theme_stylebox_override("panel", UIKit.style(Color("#0D0F13"), 12, UIKit.BORDER, 1, Vector4(12, 10, 12, 10)))
+	_scope_sheet.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_scope_sheet.offset_left = 10.0
+	_scope_sheet.offset_right = -10.0
+	_scope_sheet.offset_top = 10.0
+	_scope_sheet.offset_bottom = -10.0
+	_scope_sheet.visible = false
+	wrap.add_child(_scope_sheet)
+	var sv := UIKit.vbox(8)
+	_scope_sheet.add_child(sv)
+	var shead := UIKit.hbox(8)
+	shead.add_child(UIKit.label("项目内容（AI 每轮读取整个开发页）", 16, UIKit.TEXT))
+	var sp_s := Control.new()
+	sp_s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	shead.add_child(sp_s)
+	var close_btn := UIKit.button("返回画布", "secondary", true)
+	close_btn.custom_minimum_size = Vector2(0, 40)
+	close_btn.pressed.connect(func(): _toggle_scope_sheet(false))
+	shead.add_child(close_btn)
+	sv.add_child(shead)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sv.add_child(scroll)
+	var content_v := UIKit.vbox(10)
+	content_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(content_v)
+
+	var form_card := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER_SOFT, 1, Vector4(14, 12, 14, 12))
+	var fv := UIKit.vbox(10)
+	form_card.add_child(fv)
+	content_v.add_child(form_card)
+	for f in SCOPE_FIELDS:
+		var key := str(f[0])
+		var multi := bool(f[3])
+		var col := UIKit.vbox(3)
+		var lbl := UIKit.label(str(f[1]), 12, UIKit.TEXT2)
+		col.add_child(lbl)
+		if multi:
+			var te := TextEdit.new()
+			te.placeholder_text = str(f[2])
+			te.custom_minimum_size = Vector2(0, 64)
+			te.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+			te.add_theme_font_size_override("font_size", 13)
+			UIKit.hook_virtual_keyboard(te)
+			col.add_child(te)
+			scope_edits[key] = te
+		else:
+			var le := UIKit.line_edit(str(f[2]))
+			le.max_length = 220
+			le.custom_minimum_size = Vector2(0, 40)
+			le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			col.add_child(le)
+			scope_edits[key] = le
+		fv.add_child(col)
+
+	# 保存与重载留在表单最下端，不在页面顶部贴大按钮
+	var foot_card := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER, 1, Vector4(14, 12, 14, 12))
+	var foot_v := UIKit.vbox(8)
+	foot_card.add_child(foot_v)
+	var hbtns := UIKit.flow(8, 6)
+	var save_btn := UIKit.button("保存项目内容", "primary", true)
+	save_btn.custom_minimum_size = Vector2(0, 44)
+	save_btn.pressed.connect(_save_spec)
+	hbtns.add_child(save_btn)
+	var reload_btn := UIKit.button("重新载入", "secondary", true)
+	reload_btn.custom_minimum_size = Vector2(0, 44)
+	reload_btn.pressed.connect(func():
+		_load_spec()
+		if scope_status != null and is_instance_valid(scope_status):
+			scope_status.text = "已从配置重新载入。"
+	)
+	hbtns.add_child(reload_btn)
+	foot_v.add_child(hbtns)
+	scope_status = UIKit.label("", 11, UIKit.FAINT, true)
+	foot_v.add_child(scope_status)
+	content_v.add_child(foot_card)
+
+
+func _toggle_scope_sheet(on: bool = true) -> void:
+	if _scope_sheet == null or not is_instance_valid(_scope_sheet):
+		return
+	_scope_sheet.visible = on
+	if on:
+		_load_spec()
+		if _idea_panel != null and is_instance_valid(_idea_panel):
+			_idea_panel.visible = false
+		_set_more_open(false)
+
+
+func _scope_context() -> String:
+	var d: Dictionary = app.config_store.config.get("design", {}) if app != null else {}
+	return "项目：%s；类型 %s；视角 %s；平台 %s；人数 %s；核心循环 %s；主要内容 %s；必须包含 %s；以后再说 %s；发布标准 %s；里程碑 %s；分辨率 %s；Tile %s；像素规格 %s" % [
+		str(d.get("project_name", "")) if str(d.get("project_name", "")) != "" else str(ProjectSettings.get_setting("application/config/name", "")),
+		str(d.get("genre", "")), str(d.get("perspective", "")), str(d.get("platform", "")), str(d.get("players", "")),
+		str(d.get("core_loop", "")), str(d.get("main_content", "")), str(d.get("must_have", "")), str(d.get("non_goals", "")),
+		str(d.get("release_standard", "")), str(d.get("milestones", "")), str(d.get("resolution", "")), str(d.get("tile_size", "")), str(d.get("style", ""))
+	]
 
 
 # ===========================================================================
@@ -367,7 +491,7 @@ func _build_tab_default(body: VBoxContainer) -> void:
 	erow.add_child(open_btn)
 	var new_btn := UIKit.button("新建一个", "primary", true)
 	new_btn.custom_minimum_size = Vector2(120, 44)
-	new_btn.tooltip_text = "从示例节点开始（有表单）"
+	new_btn.tooltip_text = "新建空白计划"
 	new_btn.pressed.connect(_action_new_plan)
 	erow.add_child(new_btn)
 	var esmall := UIKit.label("还没有方案：打开已有开发计划，或从空白新建", 11, UIKit.FAINT)
@@ -384,42 +508,32 @@ func _build_tab_edit(wrap: Control) -> void:
 	# 所有编辑浮层（工具栏 / 记事本 / 输入条）直接挂到默认画布上，点画布即可编辑。
 	_flow_edit = _flow_default
 
-	# 悬浮「编辑」按钮：点一下才弹出工具栏，平时画布保持干净
+	# 编辑工具栏常驻画布上方（不再藏在「编辑」按钮后面），进入开发页即可直接使用。
 	_edit_fab = UIKit.button("✎ 编辑", "primary", true)
-	_edit_fab.custom_minimum_size = Vector2(96, 42)
-	_edit_fab.anchor_left = 1.0
-	_edit_fab.anchor_right = 1.0
-	_edit_fab.anchor_top = 1.0
-	_edit_fab.anchor_bottom = 1.0
-	_edit_fab.offset_left = -110.0
-	_edit_fab.offset_right = -14.0
-	_edit_fab.offset_top = -58.0
-	_edit_fab.offset_bottom = -14.0
-	_edit_fab.pressed.connect(_toggle_edit_toolbar)
+	_edit_fab.visible = false
 	wrap.add_child(_edit_fab)
 
-	# 弹出工具栏（默认隐藏）：箭头 / 创建条目 / 想法 / 更多
 	_edit_toolbar = PanelContainer.new()
-	_edit_toolbar.add_theme_stylebox_override("panel", UIKit.style(Color("#16181B"), 10, UIKit.BORDER, 1, Vector4(10, 8, 10, 8)))
+	_edit_toolbar.add_theme_stylebox_override("panel", UIKit.style(UIKit.CARD, 10, UIKit.BORDER, 1, Vector4(10, 7, 10, 7)))
 	_edit_toolbar.anchor_left = 0.0
 	_edit_toolbar.anchor_right = 1.0
-	_edit_toolbar.anchor_top = 1.0
-	_edit_toolbar.anchor_bottom = 1.0
-	_edit_toolbar.offset_left = 14.0
-	_edit_toolbar.offset_right = -14.0
-	_edit_toolbar.offset_top = -108.0
-	_edit_toolbar.offset_bottom = -66.0
-	_edit_toolbar.visible = false
+	_edit_toolbar.anchor_top = 0.0
+	_edit_toolbar.anchor_bottom = 0.0
+	_edit_toolbar.offset_left = 10.0
+	_edit_toolbar.offset_right = -110.0
+	_edit_toolbar.offset_top = 10.0
+	_edit_toolbar.offset_bottom = 68.0
+	_edit_toolbar.visible = true
 	wrap.add_child(_edit_toolbar)
 	var tools := HFlowContainer.new()
 	tools.add_theme_constant_override("h_separation", 6)
 	tools.add_theme_constant_override("v_separation", 4)
 	_edit_toolbar.add_child(tools)
-	var defs := [["arrow", "↗ 箭头"], ["create", "＋ 创建条目"], ["idea", "✎ 想法"], ["more", "参考图"], ["ai", "AI"]]
+	var defs := [["arrow", "箭头"], ["create", "＋ 条目"], ["idea", "想法"], ["scope", "项目内容"], ["more", "参考图"], ["ai", "AI"]]
 	for d in defs:
 		var k := str(d[0])
 		var b := UIKit.button(str(d[1]), "secondary", true)
-		b.custom_minimum_size = Vector2(0, 40)
+		b.custom_minimum_size = Vector2(0, 44)
 		if k == "arrow":
 			# 箭头即一切：点选 / 连两点成线 / 按住拖动
 			b.pressed.connect(_on_tool_pressed.bind("arrow"))
@@ -427,6 +541,8 @@ func _build_tab_edit(wrap: Control) -> void:
 			b.pressed.connect(_on_tool_pressed.bind("create"))
 		elif k == "idea":
 			b.pressed.connect(_toggle_idea)
+		elif k == "scope":
+			b.pressed.connect(func(): _toggle_scope_sheet(true))
 		elif k == "more":
 			b.pressed.connect(_toggle_more)
 		else:
@@ -492,16 +608,17 @@ func _build_tab_edit(wrap: Control) -> void:
 	UIKit.hook_virtual_keyboard(_idea_notepad)
 	iv.add_child(_idea_notepad)
 
-	_blank_hint = UIKit.label("", 11, UIKit.FAINT)
+	_blank_hint = UIKit.label("", 13, UIKit.MUTED, true)
 	_blank_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_blank_hint.anchor_left = 0.0
-	_blank_hint.anchor_right = 1.0
-	_blank_hint.anchor_top = 0.0
-	_blank_hint.anchor_bottom = 0.0
-	_blank_hint.offset_left = 14.0
-	_blank_hint.offset_right = -14.0
-	_blank_hint.offset_top = 12.0
-	_blank_hint.offset_bottom = 34.0
+	_blank_hint.anchor_left = 0.15
+	_blank_hint.anchor_right = 0.85
+	_blank_hint.anchor_top = 0.44
+	_blank_hint.anchor_bottom = 0.44
+	_blank_hint.offset_left = 0.0
+	_blank_hint.offset_right = 0.0
+	_blank_hint.offset_top = -30.0
+	_blank_hint.offset_bottom = 50.0
+	_blank_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_blank_hint.visible = false
 	wrap.add_child(_blank_hint)
 
@@ -690,7 +807,7 @@ func _build_tab_ai(body: VBoxContainer) -> void:
 	_chat_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_chat_box.add_theme_constant_override("separation", 10)
 	scroll.add_child(_chat_box)
-	_chat_empty = UIKit.label("无表单 · 还没有对话\n直接在下面输入想法，AI 会帮你拆成流程节点", 12, UIKit.MUTED)
+	_chat_empty = UIKit.label("还没有对话\n在下面输入想法，AI 会结合画布节点与项目规格帮你拆解流程", 12, UIKit.MUTED)
 	_chat_empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_chat_empty.visible = false
 	v.add_child(_chat_empty)
@@ -875,7 +992,7 @@ func _build_tab_stats(body: VBoxContainer) -> void:
 	var nbig := UIKit.label("无表单 · 暂无统计", 15, UIKit.MUTED)
 	nbig.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	nv.add_child(nbig)
-	var nsmall := UIKit.label("切回「有表单」（有方案）后，这里记录步骤 / 标注 / 守则进度与过程计数", 11, UIKit.FAINT, true)
+	var nsmall := UIKit.label("在画布上添加节点、完成步骤后，这里会记录步骤 / 标注 / 守则进度与过程计数", 11, UIKit.FAINT, true)
 	nsmall.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	nv.add_child(nsmall)
 
@@ -903,8 +1020,10 @@ func _set_dev_tab(tab: String) -> void:
 				UIKit.set_tab_active(b)
 			else:
 				UIKit.set_tab_inactive(b)
-	if tab != "edit":
+	if tab != "default":
 		_set_more_open(false)
+		if _scope_sheet != null and is_instance_valid(_scope_sheet):
+			_scope_sheet.visible = false
 	_refresh_all()
 
 
@@ -977,9 +1096,6 @@ func _on_tool_pressed(k: String) -> void:
 	_edit_tool = k
 	_link_from = ""
 	_refresh_all()
-	# 选完工具即收起工具栏，画布保持干净
-	if _edit_toolbar != null and is_instance_valid(_edit_toolbar):
-		_edit_toolbar.visible = false
 
 
 func _toggle_edit_toolbar() -> void:
@@ -989,7 +1105,7 @@ func _toggle_edit_toolbar() -> void:
 	if _idea_panel != null and is_instance_valid(_idea_panel):
 		_idea_panel.visible = false
 	_set_more_open(false)
-	_edit_toolbar.visible = not _edit_toolbar.visible
+	_edit_toolbar.visible = true
 	_refresh_edit_chrome()
 
 
@@ -1387,11 +1503,10 @@ func _refresh_thumb() -> void:
 
 
 func _refresh_edit_chrome() -> void:
-	# v5：画布即编辑画布，常驻可编辑；工具栏 / 记事本由用户点右下按钮弹出，不再切 tab。
-	# 画布无节点时给一句极轻的空白提示
+	# 画布即编辑画布：工具栏常驻在顶部，空画布时给引导提示（不再提已删除的「表单」）。
 	if _blank_hint != null and is_instance_valid(_blank_hint):
-		_blank_hint.visible = nodes.is_empty() and (_edit_toolbar == null or not _edit_toolbar.visible)
-		_blank_hint.text = "空白画布 · 点下方「编辑」弹出工具栏" if nodes.is_empty() else ""
+		_blank_hint.visible = nodes.is_empty()
+		_blank_hint.text = "画布还是空的\n点上方「＋ 创建条目」添加节点；「↗ 箭头」可拖动节点、点两个节点连成箭头\n「✎ 想法」记录随手灵感，「参考图」放草图并做标注"
 	# 编辑浮层只在「画布」页显示（切到 AI / 统计时收起）
 	if _dev_tab != "default":
 		if _edit_toolbar != null and is_instance_valid(_edit_toolbar):
@@ -1400,8 +1515,10 @@ func _refresh_edit_chrome() -> void:
 			_idea_panel.visible = false
 		if _node_input_panel != null and is_instance_valid(_node_input_panel):
 			_node_input_panel.visible = false
+	elif _edit_toolbar != null and is_instance_valid(_edit_toolbar) and (_idea_panel == null or not is_instance_valid(_idea_panel) or not _idea_panel.visible):
+		_edit_toolbar.visible = true
 	if _edit_fab != null and is_instance_valid(_edit_fab):
-		_edit_fab.visible = _dev_tab == "default"
+		_edit_fab.visible = false
 	# 工具高亮：箭头 / 创建条目
 	for k in ["arrow", "create"]:
 		var b: Button = _tool_btns.get(k)
@@ -1478,16 +1595,6 @@ func _refresh_all() -> void:
 				UIKit.set_tab_active(b)
 			else:
 				UIKit.set_tab_inactive(b)
-	if _form_on_btn != null and is_instance_valid(_form_on_btn):
-		if _with_form:
-			UIKit.set_tab_active(_form_on_btn)
-		else:
-			UIKit.set_tab_inactive(_form_on_btn)
-	if _form_off_btn != null and is_instance_valid(_form_off_btn):
-		if _with_form:
-			UIKit.set_tab_inactive(_form_off_btn)
-		else:
-			UIKit.set_tab_active(_form_off_btn)
 	# 面板显隐
 	for k in _tab_panels.keys():
 		var p = _tab_panels[k]
@@ -1511,8 +1618,6 @@ func _refresh_all() -> void:
 		_stats_none.visible = not _with_form and _dev_tab == "stats"
 	_refresh_stats()
 	_refresh_thumb()
-	if _blank_hint != null:
-		_blank_hint.text = "空白画布 · 没有工具栏（切回「有表单」再编辑）" if nodes.is_empty() else "空白画布（切回「有表单」再编辑）"
 
 
 # ===========================================================================
@@ -1588,41 +1693,78 @@ func _set_chat_busy(on: bool) -> void:
 		status_lbl.text = "AI 正在回复…"
 
 
-func _build_chat_messages() -> Array:
-	var ctx: PackedStringArray = []
-	var design: Dictionary = app.config_store.config.get("design", {}) if app != null else {}
-	ctx.append("当前项目规格：分辨率 %s；Tile %s；核心循环 %s；像素规格 %s" % [str(design.get("resolution", "")), str(design.get("tile_size", "")), str(design.get("core_loop", "")), str(design.get("style", ""))])
-	if summary != "":
-		ctx.append("目标：" + summary)
-	if desc_text != "":
-		ctx.append("用户补充描述：" + desc_text)
-	if nodes.is_empty():
-		ctx.append("节点图：（空）")
+## 整个开发页的实时数据（项目内容 / 画布节点连线 / 想法 / 标注 / 步骤 / 守则 / 统计）。
+## AI 每轮通过系统提示与 dev_page_get 工具读取这一份数据，不受当前停在哪个页签影响。
+func api_dev_page_data() -> Dictionary:
+	return {
+		"design": (app.config_store.config.get("design", {}) if app != null else {}).duplicate(true),
+		"nodes": nodes.duplicate(true),
+		"edges": edges.duplicate(true),
+		"desc": desc_text,
+		"summary": summary,
+		"image_path": image_path,
+		"annotations": annotations.duplicate(true),
+		"steps": steps.duplicate(true),
+		"rules": _rules_list().duplicate(true),
+		"guard_mode": bool(app.config_store.config.get("board", {}).get("guard_mode", true)) if app != null else true,
+		"stats": stats.duplicate(true),
+		"active_tab": _dev_tab
+	}
+
+
+func api_dev_page_digest() -> String:
+	var lines: PackedStringArray = []
+	var d: Dictionary = api_dev_page_data().get("design", {})
+	lines.append("【开发页 · 项目内容】")
+	for f in SCOPE_FIELDS:
+		var k := str(f[0])
+		var v := str(d.get(k, "")).strip_edges()
+		if v != "":
+			lines.append("%s：%s" % [str(f[1]), v])
+	var ns: Array = nodes
+	if ns.is_empty():
+		lines.append("画布节点：（空）")
 	else:
 		var parts: PackedStringArray = []
-		for n in nodes:
+		for n in ns:
 			if typeof(n) != TYPE_DICTIONARY:
 				continue
-			parts.append("%s%s%s" % [str(n.get("title", "")), ("（" + str(n.get("sub", "")) + "）") if str(n.get("sub", "")) != "" else "", "［示例］" if bool(n.get("sample", false)) else ""])
-		ctx.append("节点图（%d 个节点）：%s" % [nodes.size(), "、".join(parts)])
-		if not edges.is_empty():
-			var ep: PackedStringArray = []
-			for e in edges:
-				if typeof(e) == TYPE_ARRAY and (e as Array).size() >= 2:
-					var a: Dictionary = _find_node(str(e[0]))
-					var b: Dictionary = _find_node(str(e[1]))
-					ep.append("%s→%s" % [str(a.get("title", str(e[0]))), str(b.get("title", str(e[1])))])
-			ctx.append("连线：" + " · ".join(ep))
+			parts.append("%s%s" % [str(n.get("title", "")), ("（" + str(n.get("sub", "")) + "）") if str(n.get("sub", "")) != "" else ""])
+		lines.append("画布节点（%d 个）：%s" % [ns.size(), "、".join(parts)])
+	if not edges.is_empty():
+		var ep: PackedStringArray = []
+		for e in edges:
+			if typeof(e) == TYPE_ARRAY and (e as Array).size() >= 2:
+				var a: Dictionary = _find_node(str(e[0]))
+				var b: Dictionary = _find_node(str(e[1]))
+				ep.append("%s→%s" % [str(a.get("title", str(e[0]))), str(b.get("title", str(e[1])))])
+		lines.append("画布连线：" + " · ".join(ep))
+	if desc_text != "":
+		lines.append("想法 / 补充描述：" + desc_text)
+	if summary != "":
+		lines.append("目标：" + summary)
 	if not annotations.is_empty():
 		var ap: PackedStringArray = []
 		for i in range(annotations.size()):
 			var a2: Dictionary = annotations[i]
 			ap.append("%d. %s%s" % [i + 1, str(a2.get("label", "")), (" — " + str(a2.get("note", ""))) if str(a2.get("note", "")) != "" else ""])
-		ctx.append("参考图标注：" + "；".join(ap))
-	var notes: Array = _rules_list()
-	if not notes.is_empty():
-		ctx.append("范围守则（七宗罪）：" + "；".join(notes.map(func(x): return str(x))))
-	var messages: Array = [{"role": "system", "content": AI_CHAT_SYSTEM + "\n\n【当前方案】\n" + "\n".join(ctx)}]
+		lines.append("参考图（%s）标注：" % (image_path.get_file() if image_path != "" else "未载入") + "；".join(ap))
+	if not steps.is_empty():
+		var sp: PackedStringArray = []
+		for i in range(steps.size()):
+			var s: Dictionary = steps[i]
+			sp.append("%d.%s%s%s" % [i + 1, "✓" if bool(s.get("done", false)) else "○", str(s.get("title", "")), ("：" + str(s.get("detail", ""))) if str(s.get("detail", "")) != "" else ""])
+		lines.append("步骤清单：" + "；".join(sp))
+	var rules: Array = _rules_list()
+	if not rules.is_empty():
+		lines.append("范围守则（七宗罪）：" + "；".join(rules.map(func(x): return str(x))))
+	lines.append("过程统计：%s" % str(stats))
+	return "\n".join(lines)
+
+
+func _build_chat_messages() -> Array:
+	var ctx: PackedStringArray = [api_dev_page_digest()]
+	var messages: Array = [{"role": "system", "content": AI_CHAT_SYSTEM + "\n\n【整个开发页数据】\n" + "\n".join(ctx)}]
 	var start: int = maxi(0, ai_msgs.size() - 14)
 	for i in range(start, ai_msgs.size()):
 		var m: Dictionary = ai_msgs[i]
@@ -1725,10 +1867,14 @@ func _shortcut_input(event: InputEvent) -> void:
 				_on_add_pin_toggled(false)
 				get_viewport().set_input_as_handled()
 				return
-			if _more_open:
-				_set_more_open(false)
-				get_viewport().set_input_as_handled()
-				return
+		if _more_open:
+			_set_more_open(false)
+			get_viewport().set_input_as_handled()
+			return
+		if _scope_sheet != null and is_instance_valid(_scope_sheet) and _scope_sheet.visible:
+			_scope_sheet.visible = false
+			get_viewport().set_input_as_handled()
+			return
 			if _dev_tab == "default":
 				if _idea_panel != null and is_instance_valid(_idea_panel) and _idea_panel.visible:
 					_idea_panel.visible = false
@@ -2345,7 +2491,7 @@ func _toggle_spec() -> void:
 
 
 func _load_spec() -> void:
-	if app == null or spec_edits.is_empty():
+	if app == null or (spec_edits.is_empty() and scope_edits.is_empty()):
 		return
 	var design: Dictionary = app.config_store.config.get("design", {})
 	_building = true
@@ -2353,6 +2499,15 @@ func _load_spec() -> void:
 		var key := str(f[0])
 		if spec_edits.has(key) and spec_edits[key] != null and is_instance_valid(spec_edits[key]):
 			(spec_edits[key] as LineEdit).text = str(design.get(key, ""))
+	for f2 in SCOPE_FIELDS:
+		var k2 := str(f2[0])
+		if not scope_edits.has(k2) or scope_edits[k2] == null or not is_instance_valid(scope_edits[k2]):
+			continue
+		var ctrl = scope_edits[k2]
+		if ctrl is TextEdit:
+			(ctrl as TextEdit).text = str(design.get(k2, ""))
+		elif ctrl is LineEdit:
+			(ctrl as LineEdit).text = str(design.get(k2, ""))
 	if guard_check != null and is_instance_valid(guard_check):
 		guard_check.set_pressed_no_signal(bool(app.config_store.config.get("board", {}).get("guard_mode", true)))
 	_building = false
@@ -2367,8 +2522,22 @@ func _save_spec() -> void:
 		var key := str(f[0])
 		if spec_edits.has(key) and spec_edits[key] != null and is_instance_valid(spec_edits[key]):
 			app.config_store.config["design"][key] = (spec_edits[key] as LineEdit).text.strip_edges()
+	for f2 in SCOPE_FIELDS:
+		var k2 := str(f2[0])
+		if not scope_edits.has(k2) or scope_edits[k2] == null or not is_instance_valid(scope_edits[k2]):
+			continue
+		var ctrl = scope_edits[k2]
+		var txt := ""
+		if ctrl is TextEdit:
+			txt = (ctrl as TextEdit).text.strip_edges().substr(0, 2000)
+		elif ctrl is LineEdit:
+			txt = (ctrl as LineEdit).text.strip_edges().substr(0, 220)
+		app.config_store.config["design"][k2] = txt
 	app.save_config()
-	status_lbl.text = "项目规格已保存"
+	if status_lbl != null and is_instance_valid(status_lbl):
+		status_lbl.text = "项目内容已保存"
+	if scope_status != null and is_instance_valid(scope_status):
+		scope_status.text = "已保存到项目配置 · AI 下一轮对话起按新的项目内容工作。"
 
 
 func _on_guard_toggled(on: bool) -> void:
@@ -2475,7 +2644,7 @@ func _build_ai_messages(kind: String) -> Array:
 	var design: Dictionary = app.config_store.config.get("design", {})
 	var lines: PackedStringArray = []
 	lines.append("任务：" + ("看参考图并标注关键位置，整理出开发步骤。" if kind == "annotate" else "整理流程：结合已有标注、描述与现有步骤，合并重复并给出按依赖排序的开发步骤。"))
-	lines.append("项目规格：分辨率 %s；Tile %s；核心循环 %s；像素规格 %s" % [str(design.get("resolution", "")), str(design.get("tile_size", "")), str(design.get("core_loop", "")), str(design.get("style", ""))])
+	lines.append("项目内容：" + _scope_context())
 	var desc := desc_edit.text.strip_edges()
 	if desc != "":
 		lines.append("用户描述：" + desc)

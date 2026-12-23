@@ -38,6 +38,7 @@ func _get_plugin_icon():
 
 
 func _enter_tree() -> void:
+	AppScript.retain(self)
 	app = AppScript.shared()
 	root = PanelContainer.new()
 	root.name = "PixelForgeMusicScreen"
@@ -79,10 +80,12 @@ func _make_visible(visible: bool) -> void:
 
 
 func _maybe_auto_fullscreen() -> void:
-	# 手机 / 平板上（Android 编辑器或触屏设备）第一次打开顶栏工具时默认全屏，把编辑器两侧面板让出来。
+	# 手机 / 平板上第一次打开顶栏工具时默认全屏（可在 FPMakers 总控统一设置里关闭）。
 	if _auto_fs_done or _user_exited_fs or _fs_on:
 		return
 	_auto_fs_done = true
+	if app != null and not bool(app.fpm_setting("auto_fullscreen_touch", true)):
+		return
 	if OS.get_name() == "Android" or DisplayServer.is_touchscreen_available():
 		call_deferred("_set_fullscreen", true)
 
@@ -200,19 +203,22 @@ func _exit_tree() -> void:
 			app.ui_request.disconnect(_on_ui_request)
 		if app.ui_scale_changed.is_connected(_on_ui_scale_changed):
 			app.ui_scale_changed.disconnect(_on_ui_scale_changed)
-	if view != null and is_instance_valid(view) and view.get_parent() != null:
-		view.get_parent().remove_child(view)
-		view.queue_free()
+	if view != null and is_instance_valid(view):
+		if view.get_parent() != null:
+			view.get_parent().remove_child(view)
+		view.free()
 	if _fs_layer != null and is_instance_valid(_fs_layer):
 		if _fs_layer.get_parent() != null:
 			_fs_layer.get_parent().remove_child(_fs_layer)
-		_fs_layer.queue_free()
+		_fs_layer.free()
 	_fs_layer = null
 	_fs_bg = null
 	_fs_margin = null
 	if root != null and is_instance_valid(root):
 		if root.get_parent() != null:
 			root.get_parent().remove_child(root)
-		root.queue_free()
+		root.free()
 	root = null
 	view = null
+	app = null
+	AppScript.release(self)

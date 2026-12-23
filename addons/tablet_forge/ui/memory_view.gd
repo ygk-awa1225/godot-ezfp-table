@@ -22,8 +22,6 @@ func build(p_app) -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 10)
-	add_child(UIKit.label("固定记忆每轮注入 AI 上下文；遗忘后立即移除。", 12, UIKit.MUTED, true))
-
 	var add_panel := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER, 1, Vector4(10, 10, 10, 10))
 	var row := UIKit.hbox(8)
 	input = UIKit.line_edit("固定一条事实或偏好，例如：主角是青色史莱姆")
@@ -41,7 +39,6 @@ func build(p_app) -> void:
 	count_lbl = UIKit.label("已固定 0 条", 12, UIKit.TEXT2)
 	count_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(count_lbl)
-	head.add_child(UIKit.label("AI 可调用 remember / forget", 11, UIKit.FAINT))
 	add_child(head)
 
 	var scroll := ScrollContainer.new()
@@ -85,7 +82,7 @@ func _rebuild() -> void:
 		var empty := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER_SOFT, 1, Vector4(16, 16, 16, 16))
 		var v := UIKit.vbox(6)
 		v.add_child(UIKit.label("还没有固定记忆", 14, UIKit.TEXT2))
-		v.add_child(UIKit.label("在对话里点消息右上角的「固定」，或直接在上方输入框添加。AI 认为重要的事实也会用 remember 工具记下来，你随时可以在这里删掉。", 12, UIKit.MUTED, true))
+		v.add_child(UIKit.label("在对话里点「固定」，或用上方输入框添加。", 12, UIKit.MUTED, true))
 		empty.add_child(v)
 		list_box.add_child(empty)
 		return

@@ -23,6 +23,15 @@ const PALETTE := [
 	Color("#A8B0BF"), Color("#6B7385"), Color("#3B4252"), Color("#1B1E27"), Color("#0B0C10")
 ]
 const TOOLS := ["pen", "eraser", "fill", "line", "rect", "ellipse", "picker", "hand", "select", "move", "gradient"]
+const BLENDS := ["normal", "multiply", "screen", "overlay", "add"]
+const BLEND_LABELS := {"normal": "正常", "multiply": "正片叠底", "screen": "滤色", "overlay": "叠加", "add": "相加"}
+const PALETTE_PRESETS := {
+	"默认": [Color("#F4F4F5"), Color("#9BE8CF"), Color("#2BB39A"), Color("#9CC2FF"), Color("#3B82F6"), Color("#FFCF7A"), Color("#F59E0B"), Color("#FF8080"), Color("#D9465F"), Color("#D7B8FF"), Color("#A8B0BF"), Color("#6B7385"), Color("#3B4252"), Color("#1B1E27"), Color("#0B0C10")],
+	"PICO-8": [Color("#000000"), Color("#1D2B53"), Color("#7E2553"), Color("#008751"), Color("#AB5236"), Color("#5F574F"), Color("#C2C3C7"), Color("#FFF1E8"), Color("#FF004D"), Color("#FFA300"), Color("#FFEC27"), Color("#00E436"), Color("#29ADFF"), Color("#83769C"), Color("#FF77A8"), Color("#FFCCAA")],
+	"Game Boy": [Color("#0F380F"), Color("#306230"), Color("#8BAC0F"), Color("#9BBC0F")],
+	"Sweetie 16": [Color("#1a1c2c"), Color("#5d275d"), Color("#b13e53"), Color("#ef7d57"), Color("#ffcd75"), Color("#a7f070"), Color("#38b764"), Color("#257179"), Color("#29366f"), Color("#3b5dc9"), Color("#41a6f6"), Color("#73eff7"), Color("#f4f4f4"), Color("#94b0c2"), Color("#566c86"), Color("#333c57")],
+}
+const PRESET_ORDER := ["默认", "PICO-8", "Game Boy", "Sweetie 16"]
 const MAX_DIM := 512
 const MAX_UNDO := 40
 const MAX_LAYERS := 8
@@ -53,6 +62,9 @@ var allow_zoom_pan: bool = true
 var symmetry_x: bool = false
 var symmetry_y: bool = false
 var onion_skin: bool = false
+var onion_prev_tint: Color = Color("#F59E0B")
+var onion_next_tint: Color = Color("#3B82F6")
+var fps: float = 8.0
 var view_zoom: float = 0.0   # 0 = 自动适应
 var view_pan: Vector2 = Vector2.ZERO
 
@@ -68,7 +80,9 @@ var _drawing: bool = false
 var _panning: bool = false
 var _pan_last: Vector2 = Vector2.ZERO
 var _onion_texture: ImageTexture = null
+var _onion_next_texture: ImageTexture = null
 var _onion_dirty: bool = true
+var _space_down: bool = false
 var _checker_tex: ImageTexture = null
 var _last_px: Vector2i = Vector2i(-1, -1)
 var _shape_start: Vector2i = Vector2i(-1, -1)
@@ -92,6 +106,16 @@ var _drag_happened: bool = false
 var _dirty_opacity_idx: int = -1
 var _opacity_drag_before = null
 
+# 移动端原生触控：单指绘制 / 长按取色（替代右键）/ 双指捏合缩放与平移
+var _touch_points: Dictionary = {}
+var _touch_start_pos: Vector2 = Vector2.ZERO
+var _touch_start_ms: int = 0
+var _touch_before_undo: int = 0
+var _touch_hold_done: bool = false
+var _touch_pinch_dist: float = 0.0
+var _touch_pinch_mid: Vector2 = Vector2.ZERO
+var _last_touch_ms: int = -10000
+
 
 func _init(p_w: int = 64, p_h: int = 64) -> void:
 	pixel_width = clampi(p_w, 1, MAX_DIM)
@@ -114,6 +138,11 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
 		queue_redraw()
+		# 自动适应模式下，画布尺寸变化后缩放倍数会变，通知界面刷新缩放标签
+		if view_zoom <= 0.0:
+			view_changed.emit()
+	elif what == NOTIFICATION_FOCUS_EXIT:
+		_space_down = false
 
 
 # ---------------------------------------------------------------------------
@@ -127,15 +156,14 @@ func _src_blank() -> Image:
 
 
 func _init_blank_doc() -> void:
-	layers = [{"name": "图层 1", "visible": true, "opacity": 1.0, "frames": [_src_blank()]}]
+	layers = [{"name": "图层 1", "visible": true, "opacity": 1.0, "blend": "normal", "frames": [_src_blank()]}]
 	current_layer = 0
 	current_frame = 0
 	has_sel = false
 	sel_rect = Rect2i()
 	_refresh_image_ref()
 	_refresh_composite()
-	_onion_texture = null
-	_onion_dirty = true
+	_invalidate_onion()
 
 
 func _reset_image(w: int, h: int) -> void:
@@ -163,7 +191,7 @@ func set_size_px(w: int, h: int, preserve: bool = false) -> void:
 				if cw > 0 and ch > 0:
 					img.blit_rect(f, Rect2i(0, 0, cw, ch), Vector2i.ZERO)
 				fr.append(img)
-			new_layers.append({"name": lay["name"], "visible": lay["visible"], "opacity": lay["opacity"], "frames": fr})
+			new_layers.append({"name": lay["name"], "visible": lay["visible"], "opacity": lay["opacity"], "blend": str(lay.get("blend", "normal")), "frames": fr})
 		layers = new_layers
 		current_layer = clampi(current_layer, 0, layers.size() - 1)
 		current_frame = clampi(current_frame, 0, frame_count() - 1)
@@ -219,7 +247,7 @@ func load_from_image(img: Image, fit_max: int = 0) -> void:
 		src.resize(maxi(1, int(round(src.get_width() * sc2))), maxi(1, int(round(src.get_height() * sc2))), Image.INTERPOLATE_NEAREST)
 	pixel_width = src.get_width()
 	pixel_height = src.get_height()
-	layers = [{"name": "图层 1", "visible": true, "opacity": 1.0, "frames": [src]}]
+	layers = [{"name": "图层 1", "visible": true, "opacity": 1.0, "blend": "normal", "frames": [src]}]
 	current_layer = 0
 	current_frame = 0
 	undo_stack.clear()
@@ -231,8 +259,7 @@ func load_from_image(img: Image, fit_max: int = 0) -> void:
 	_clear_preview()
 	_refresh_image_ref()
 	texture = ImageTexture.create_from_image(src)
-	_onion_texture = null
-	_onion_dirty = true
+	_invalidate_onion()
 	queue_redraw()
 	frames_changed.emit()
 	layers_changed.emit()
@@ -297,6 +324,7 @@ func serialize_state() -> Dictionary:
 			"name": str(lay.get("name", "图层")),
 			"visible": bool(lay.get("visible", true)),
 			"opacity": float(lay.get("opacity", 1.0)),
+			"blend": str(lay.get("blend", "normal")),
 			"frames": fdata
 		})
 	var pal: Array = []
@@ -307,6 +335,7 @@ func serialize_state() -> Dictionary:
 		"layers": ldata, "current_layer": current_layer,
 		"current_frame": current_frame,
 		"palette": pal,
+		"fps": fps,
 		# 兼容旧版读取：当前合成图
 		"rgba": Marshalls.raw_to_base64(_composite_at(current_frame).get_data())
 	}
@@ -336,10 +365,14 @@ func load_state(d) -> bool:
 						fr.append(Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, raw))
 			if fr.is_empty():
 				continue
+			var bm0: String = str(lay.get("blend", "normal"))
+			if not (bm0 in BLENDS):
+				bm0 = "normal"
 			new_layers.append({
 				"name": str(lay.get("name", "图层 %d" % (new_layers.size() + 1))),
 				"visible": bool(lay.get("visible", true)),
 				"opacity": clampf(float(lay.get("opacity", 1.0)), 0.0, 1.0),
+				"blend": bm0,
 				"frames": fr
 			})
 	if new_layers.is_empty():
@@ -356,7 +389,7 @@ func load_state(d) -> bool:
 			if raw2.size() != w * h * 4:
 				return false
 			legacy_frames.append(Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, raw2))
-		new_layers.append({"name": "图层 1", "visible": true, "opacity": 1.0, "frames": legacy_frames})
+		new_layers.append({"name": "图层 1", "visible": true, "opacity": 1.0, "blend": "normal", "frames": legacy_frames})
 	# 对齐所有图层的帧数
 	var max_frames: int = 1
 	for lay in new_layers:
@@ -382,6 +415,7 @@ func load_state(d) -> bool:
 			palette = np
 	if palette.is_empty():
 		palette = PALETTE.duplicate()
+	fps = clampf(float(d.get("fps", 8.0)), 1.0, 24.0)
 	undo_stack.clear()
 	redo_stack.clear()
 	_active_rec = null
@@ -393,12 +427,17 @@ func load_state(d) -> bool:
 	view_pan = Vector2.ZERO
 	_refresh_image_ref()
 	_refresh_composite()
-	_onion_texture = null
-	_onion_dirty = true
+	_invalidate_onion()
 	queue_redraw()
 	frames_changed.emit()
 	layers_changed.emit()
 	return true
+
+
+func _invalidate_onion() -> void:
+	_onion_texture = null
+	_onion_next_texture = null
+	_onion_dirty = true
 
 
 func _sync_frame() -> void:
@@ -439,23 +478,80 @@ func _scale_alpha(img: Image, k: float) -> void:
 	img.set_data(img.get_width(), img.get_height(), false, Image.FORMAT_RGBA8, data)
 
 
-func _blend_layer_onto(out: Image, lay: Dictionary, fidx: int) -> void:
+func _apply_blend(out: Image, src: Image, op: float, mode: String) -> void:
+	var full := Rect2i(0, 0, pixel_width, pixel_height)
+	if mode == "normal" and op >= 0.999:
+		out.blend_rect(src, full, Vector2i.ZERO)
+		return
+	if op <= 0.002:
+		return
+	var d: PackedByteArray = out.get_data()
+	var sd: PackedByteArray = src.get_data()
+	var total: int = pixel_width * pixel_height * 4
+	if sd.size() < total or d.size() < total:
+		return
+	var i: int = 0
+	while i < total:
+		var sa: float = float(sd[i + 3]) / 255.0 * op
+		if sa <= 0.0005:
+			i += 4
+			continue
+		var da: float = float(d[i + 3]) / 255.0
+		var sr: float = float(sd[i]) / 255.0
+		var sg: float = float(sd[i + 1]) / 255.0
+		var sb: float = float(sd[i + 2]) / 255.0
+		var dr: float = float(d[i]) / 255.0
+		var dg: float = float(d[i + 1]) / 255.0
+		var db: float = float(d[i + 2]) / 255.0
+		var br: float = sr
+		var bgc: float = sg
+		var bb: float = sb
+		match mode:
+			"multiply":
+				br = dr * sr
+				bgc = dg * sg
+				bb = db * sb
+			"screen":
+				br = 1.0 - (1.0 - dr) * (1.0 - sr)
+				bgc = 1.0 - (1.0 - dg) * (1.0 - sg)
+				bb = 1.0 - (1.0 - db) * (1.0 - sb)
+			"overlay":
+				br = (2.0 * dr * sr) if dr < 0.5 else (1.0 - 2.0 * (1.0 - dr) * (1.0 - sr))
+				bgc = (2.0 * dg * sg) if dg < 0.5 else (1.0 - 2.0 * (1.0 - dg) * (1.0 - sg))
+				bb = (2.0 * db * sb) if db < 0.5 else (1.0 - 2.0 * (1.0 - db) * (1.0 - sb))
+			"add":
+				br = minf(1.0, dr + sr)
+				bgc = minf(1.0, dg + sg)
+				bb = minf(1.0, db + sb)
+		var oa: float = sa + da * (1.0 - sa)
+		if oa <= 0.0005:
+			i += 4
+			continue
+		var inv_da: float = 1.0 - da
+		var cr: float = (sa * (inv_da * sr + da * br) + da * dr * (1.0 - sa)) / oa
+		var cg: float = (sa * (inv_da * sg + da * bgc) + da * dg * (1.0 - sa)) / oa
+		var cb: float = (sa * (inv_da * sb + da * bb) + da * db * (1.0 - sa)) / oa
+		d[i] = int(clampf(round(cr * 255.0), 0.0, 255.0))
+		d[i + 1] = int(clampf(round(cg * 255.0), 0.0, 255.0))
+		d[i + 2] = int(clampf(round(cb * 255.0), 0.0, 255.0))
+		d[i + 3] = int(clampf(round(oa * 255.0), 0.0, 255.0))
+		i += 4
+	out.set_data(pixel_width, pixel_height, false, Image.FORMAT_RGBA8, d)
+
+
+func _blend_layer_onto(out: Image, lay: Dictionary, fidx: int, override_img: Image = null) -> void:
 	if not bool(lay.get("visible", true)):
 		return
-	var fr: Array = lay.get("frames", [])
-	if fidx < 0 or fidx >= fr.size():
-		return
+	var src: Image = override_img
+	if src == null:
+		var fr: Array = lay.get("frames", [])
+		if fidx < 0 or fidx >= fr.size():
+			return
+		src = fr[fidx]
 	var op: float = float(lay.get("opacity", 1.0))
 	if op <= 0.002:
 		return
-	var src: Image = fr[fidx]
-	var full := Rect2i(0, 0, pixel_width, pixel_height)
-	if op >= 0.999:
-		out.blend_rect(src, full, Vector2i.ZERO)
-	else:
-		var tmp: Image = src.duplicate()
-		_scale_alpha(tmp, op)
-		out.blend_rect(tmp, full, Vector2i.ZERO)
+	_apply_blend(out, src, op, str(lay.get("blend", "normal")))
 
 
 func _composite_at(fidx: int) -> Image:
@@ -471,17 +567,9 @@ func _composite_with_override(override_img: Image) -> Image:
 	out.fill(Color(0, 0, 0, 0))
 	for i in range(layers.size()):
 		if i == current_layer:
-			continue
-		_blend_layer_onto(out, layers[i], current_frame)
-	var cur_lay: Dictionary = layers[current_layer]
-	if bool(cur_lay.get("visible", true)):
-		var op: float = float(cur_lay.get("opacity", 1.0))
-		if op >= 0.999:
-			out.blend_rect(override_img, Rect2i(0, 0, pixel_width, pixel_height), Vector2i.ZERO)
-		elif op > 0.002:
-			var tmp: Image = override_img.duplicate()
-			_scale_alpha(tmp, op)
-			out.blend_rect(tmp, Rect2i(0, 0, pixel_width, pixel_height), Vector2i.ZERO)
+			_blend_layer_onto(out, layers[i], current_frame, override_img)
+		else:
+			_blend_layer_onto(out, layers[i], current_frame)
 	return out
 
 
@@ -515,6 +603,28 @@ func frame_thumbnail(fidx: int, px: int, bg: Color) -> Image:
 	return out
 
 
+func layer_thumbnail(idx: int, px: int, bg: Color) -> Image:
+	idx = clampi(idx, 0, maxi(0, layers.size() - 1))
+	var out := Image.create(px, px, false, Image.FORMAT_RGBA8)
+	out.fill(bg)
+	if layers.is_empty():
+		return out
+	var fr: Array = layers[idx].get("frames", [])
+	if current_frame < 0 or current_frame >= fr.size():
+		return out
+	var src: Image = fr[current_frame]
+	var cw: int = src.get_width()
+	var ch: int = src.get_height()
+	var sc: float = minf(float(px) / float(maxi(cw, 1)), float(px) / float(maxi(ch, 1)))
+	var tw: int = maxi(1, int(round(cw * sc)))
+	var th: int = maxi(1, int(round(ch * sc)))
+	var small: Image = src.duplicate()
+	if tw != cw or th != ch:
+		small.resize(tw, th, Image.INTERPOLATE_NEAREST)
+	out.blend_rect(small, Rect2i(0, 0, tw, th), Vector2i((px - tw) / 2, (px - th) / 2))
+	return out
+
+
 # ---------------------------------------------------------------------------
 # 历史（撤销 / 重做）
 # ---------------------------------------------------------------------------
@@ -525,7 +635,7 @@ func _doc_snapshot() -> Dictionary:
 		var fr: Array = []
 		for f in lay["frames"]:
 			fr.append((f as Image).duplicate())
-		ls.append({"name": lay["name"], "visible": lay["visible"], "opacity": lay["opacity"], "frames": fr})
+		ls.append({"name": lay["name"], "visible": lay["visible"], "opacity": lay["opacity"], "blend": str(lay.get("blend", "normal")), "frames": fr})
 	return {
 		"layers": ls, "current_layer": current_layer, "current_frame": current_frame,
 		"w": pixel_width, "h": pixel_height, "palette": palette.duplicate()
@@ -541,7 +651,10 @@ func _apply_doc(doc: Dictionary) -> void:
 				fr.append((f as Image).duplicate())
 		if fr.is_empty():
 			continue
-		ls.append({"name": str(lay.get("name", "图层")), "visible": bool(lay.get("visible", true)), "opacity": clampf(float(lay.get("opacity", 1.0)), 0.0, 1.0), "frames": fr})
+		var bm: String = str(lay.get("blend", "normal"))
+		if not (bm in BLENDS):
+			bm = "normal"
+		ls.append({"name": str(lay.get("name", "图层")), "visible": bool(lay.get("visible", true)), "opacity": clampf(float(lay.get("opacity", 1.0)), 0.0, 1.0), "blend": bm, "frames": fr})
 	if ls.is_empty():
 		return
 	layers = ls
@@ -739,7 +852,7 @@ func add_layer(p_name: String = "") -> bool:
 	for i in range(n_frames):
 		fr.append(_src_blank())
 	var nm := p_name if p_name != "" else "图层 %d" % (layers.size() + 1)
-	layers.insert(clampi(current_layer + 1, 0, layers.size()), {"name": nm, "visible": true, "opacity": 1.0, "frames": fr})
+	layers.insert(clampi(current_layer + 1, 0, layers.size()), {"name": nm, "visible": true, "opacity": 1.0, "blend": "normal", "frames": fr})
 	current_layer = clampi(current_layer + 1, 0, layers.size() - 1)
 	_commit_doc_edit(before)
 	_refresh_image_ref()
@@ -789,7 +902,7 @@ func duplicate_layer(idx: int = -1) -> bool:
 	var fr: Array = []
 	for f in src["frames"]:
 		fr.append((f as Image).duplicate())
-	layers.insert(target + 1, {"name": str(src.get("name", "图层")) + " 副本", "visible": bool(src.get("visible", true)), "opacity": float(src.get("opacity", 1.0)), "frames": fr})
+	layers.insert(target + 1, {"name": str(src.get("name", "图层")) + " 副本", "visible": bool(src.get("visible", true)), "opacity": float(src.get("opacity", 1.0)), "blend": str(src.get("blend", "normal")), "frames": fr})
 	current_layer = clampi(target + 1, 0, layers.size() - 1)
 	_commit_doc_edit(before)
 	_refresh_image_ref()
@@ -841,15 +954,11 @@ func merge_down(idx: int = -1) -> bool:
 	var upper_frames: Array = upper["frames"]
 	var lower_frames: Array = lower["frames"]
 	var op: float = float(upper.get("opacity", 1.0))
+	var bmode: String = str(upper.get("blend", "normal"))
 	for f in range(lower_frames.size()):
 		var di: Image = lower_frames[f]
 		var si: Image = upper_frames[f]
-		if op >= 0.999:
-			di.blend_rect(si, Rect2i(0, 0, pixel_width, pixel_height), Vector2i.ZERO)
-		elif op > 0.002:
-			var tmp: Image = si.duplicate()
-			_scale_alpha(tmp, op)
-			di.blend_rect(tmp, Rect2i(0, 0, pixel_width, pixel_height), Vector2i.ZERO)
+		_apply_blend(di, si, op, bmode)
 	layers.remove_at(target)
 	current_layer = target - 1
 	_commit_doc_edit(before)
@@ -917,6 +1026,23 @@ func end_layer_opacity_drag() -> void:
 	stroke_ended.emit()
 
 
+func set_layer_blend(idx: int, mode: String) -> void:
+	if idx < 0 or idx >= layers.size() or not (mode in BLENDS):
+		return
+	_finish_active_if_needed()
+	if str(layers[idx].get("blend", "normal")) == mode:
+		return
+	var before := _begin_doc_edit()
+	layers[idx]["blend"] = mode
+	_commit_doc_edit(before)
+	_refresh_composite()
+	_onion_dirty = true
+	queue_redraw()
+	layers_changed.emit()
+	changed.emit()
+	stroke_ended.emit()
+
+
 func rename_layer(idx: int, p_name: String) -> void:
 	if idx < 0 or idx >= layers.size():
 		return
@@ -950,8 +1076,7 @@ func set_frame_index(idx: int) -> void:
 	_clear_preview()
 	_refresh_image_ref()
 	_refresh_composite()
-	_onion_texture = null
-	_onion_dirty = true
+	_invalidate_onion()
 	queue_redraw()
 	frames_changed.emit()
 	changed.emit()
@@ -976,12 +1101,38 @@ func add_frame(duplicate_current: bool = true) -> void:
 	_refresh_image_ref()
 	_refresh_composite()
 	_clear_preview()
-	_onion_texture = null
-	_onion_dirty = true
+	_invalidate_onion()
 	queue_redraw()
 	frames_changed.emit()
 	changed.emit()
 	stroke_ended.emit()
+
+
+func move_frame(idx: int, delta: int) -> bool:
+	_finish_active_if_needed()
+	var n: int = frame_count()
+	if idx < 0 or idx >= n:
+		return false
+	var target: int = idx + delta
+	if target < 0 or target >= n or target == idx:
+		return false
+	var before := _begin_doc_edit()
+	for lay in layers:
+		var fr: Array = lay["frames"]
+		var tmp = fr[idx]
+		fr[idx] = fr[target]
+		fr[target] = tmp
+	current_frame = target
+	_commit_doc_edit(before)
+	_refresh_image_ref()
+	_refresh_composite()
+	_clear_preview()
+	_invalidate_onion()
+	queue_redraw()
+	frames_changed.emit()
+	changed.emit()
+	stroke_ended.emit()
+	return true
 
 
 func delete_frame(idx: int = -1) -> bool:
@@ -999,8 +1150,7 @@ func delete_frame(idx: int = -1) -> bool:
 	_refresh_image_ref()
 	_refresh_composite()
 	_clear_preview()
-	_onion_texture = null
-	_onion_dirty = true
+	_invalidate_onion()
 	queue_redraw()
 	frames_changed.emit()
 	changed.emit()
@@ -1035,6 +1185,22 @@ func reset_palette() -> void:
 	stroke_ended.emit()
 
 
+func set_palette_preset(preset: String) -> bool:
+	if not PALETTE_PRESETS.has(preset):
+		return false
+	var src: Array = PALETTE_PRESETS[preset]
+	palette = []
+	for c in src:
+		palette.append(c)
+	stroke_ended.emit()
+	return true
+
+
+func set_fps(v: float) -> void:
+	fps = clampf(v, 1.0, 24.0)
+	stroke_ended.emit()
+
+
 func set_symmetry_x(on: bool) -> void:
 	symmetry_x = on
 
@@ -1051,12 +1217,32 @@ func set_onion_skin(on: bool) -> void:
 
 func _ensure_onion() -> void:
 	_onion_dirty = false
-	if not onion_skin or current_frame <= 0:
-		_onion_texture = null
+	_onion_texture = null
+	_onion_next_texture = null
+	if not onion_skin:
 		return
-	var prev: Image = _composite_at(current_frame - 1)
-	_scale_alpha(prev, 0.38)
-	_onion_texture = ImageTexture.create_from_image(prev)
+	var n: int = frame_count()
+	if current_frame > 0:
+		var prev: Image = _tint_onion(_composite_at(current_frame - 1), onion_prev_tint)
+		_onion_texture = ImageTexture.create_from_image(prev)
+	if current_frame < n - 1:
+		var nxt: Image = _tint_onion(_composite_at(current_frame + 1), onion_next_tint)
+		_onion_next_texture = ImageTexture.create_from_image(nxt)
+
+
+func _tint_onion(img: Image, tint: Color) -> Image:
+	var data: PackedByteArray = img.get_data()
+	var i: int = 0
+	var total: int = data.size()
+	while i < total:
+		if data[i + 3] != 0:
+			data[i] = int(clampf(round(float(data[i]) * 0.3 + tint.r * 255.0 * 0.7), 0.0, 255.0))
+			data[i + 1] = int(clampf(round(float(data[i + 1]) * 0.3 + tint.g * 255.0 * 0.7), 0.0, 255.0))
+			data[i + 2] = int(clampf(round(float(data[i + 2]) * 0.3 + tint.b * 255.0 * 0.7), 0.0, 255.0))
+			data[i + 3] = int(clampf(round(float(data[i + 3]) * 0.45), 0.0, 255.0))
+		i += 4
+	img.set_data(img.get_width(), img.get_height(), false, Image.FORMAT_RGBA8, data)
+	return img
 
 
 func zoom_level() -> float:
@@ -1419,11 +1605,13 @@ func _draw() -> void:
 					cimg.fill_rect(Rect2i(cx * 8, cy * 8, 8, 8), Color("#1A1D24"))
 		_checker_tex = ImageTexture.create_from_image(cimg)
 	draw_texture_rect(_checker_tex, dest, true)
-	if onion_skin and current_frame > 0:
+	if onion_skin and frame_count() > 1:
 		if _onion_dirty:
 			_ensure_onion()
 		if _onion_texture != null:
 			draw_texture_rect(_onion_texture, dest, false)
+		if _onion_next_texture != null:
+			draw_texture_rect(_onion_next_texture, dest, false)
 	if texture != null:
 		draw_texture_rect(texture, dest, false)
 	if _drawing and _preview_texture != null and _preview_image != null:
@@ -1442,10 +1630,37 @@ func _draw() -> void:
 			var strong_y: bool = y % 8 == 0
 			draw_line(Vector2(dest.position.x, dest.position.y + y * sc), Vector2(dest.end.x, dest.position.y + y * sc), Color(1, 1, 1, 0.11 if strong_y else 0.05), 1.0)
 	draw_rect(dest, Color(1, 1, 1, 0.16), false, 1.0)
+	if symmetry_x:
+		var sx: float = dest.position.x + dest.size.x * 0.5
+		_dashed_line(Vector2(sx, dest.position.y), Vector2(sx, dest.end.y), Color(0.96, 0.62, 0.05, 0.85), 6.0)
+	if symmetry_y:
+		var sy: float = dest.position.y + dest.size.y * 0.5
+		_dashed_line(Vector2(dest.position.x, sy), Vector2(dest.end.x, sy), Color(0.96, 0.62, 0.05, 0.85), 6.0)
 	if has_sel:
 		var sr: Rect2 = _px_rect_to_screen(sel_rect)
 		_dashed_rect(sr, Color(0, 0, 0, 0.85), 4.0)
 		_dashed_rect(sr.grow(-1.0), Color(1, 1, 1, 0.95), 4.0)
+	if not _drawing and not _moving and not _panning and _in_bounds(_hover_px) and tool in ["pen", "eraser", "line", "rect", "ellipse", "picker"]:
+		var bn: int = 1 if tool == "picker" else maxi(1, brush_size)
+		var boff: int = -int(bn / 2)
+		var hr := Rect2(origin + Vector2(_hover_px.x + boff, _hover_px.y + boff) * sc, Vector2(bn, bn) * sc)
+		draw_rect(hr.grow(1.0), Color(0, 0, 0, 0.65), false, 2.0)
+		draw_rect(hr, Color(1, 1, 1, 0.9), false, 1.0)
+
+
+func _dashed_line(a: Vector2, b: Vector2, col: Color, dash: float) -> void:
+	var length: float = a.distance_to(b)
+	if length <= 0.01:
+		return
+	var dir: Vector2 = (b - a) / length
+	var t: float = 0.0
+	var on: bool = true
+	while t < length:
+		var seg: float = minf(dash, length - t)
+		if on:
+			draw_line(a + dir * t, a + dir * (t + seg), col, 1.5)
+		t += seg
+		on = not on
 
 
 func _dashed_rect(r: Rect2, col: Color, dash: float) -> void:
@@ -1692,9 +1907,146 @@ func _commit_move() -> void:
 # 输入
 # ---------------------------------------------------------------------------
 
+func _process(_delta: float) -> void:
+	# 静止长按也能触发取色（无需依赖 drag 事件）
+	if _touch_points.size() == 1 and not _touch_hold_done and not _panning and _touch_start_ms > 0:
+		if Time.get_ticks_msec() - _touch_start_ms >= 450:
+			var pos: Vector2 = _touch_points.values()[0]
+			if pos.distance_to(_touch_start_pos) <= 12.0:
+				_touch_hold_done = true
+				_touch_pick_at(pos)
+
+
+func _touch_pair_dist() -> float:
+	var pts: Array = _touch_points.values()
+	if pts.size() < 2:
+		return 0.0
+	return maxf(float((pts[0] as Vector2).distance_to(pts[1] as Vector2)), 0.001)
+
+
+func _touch_pair_mid() -> Vector2:
+	var pts: Array = _touch_points.values()
+	if pts.size() < 2:
+		return Vector2.ZERO
+	return ((pts[0] as Vector2) + (pts[1] as Vector2)) * 0.5
+
+
+func _end_touch_stroke() -> void:
+	if _drawing:
+		var pos: Vector2 = _touch_start_pos
+		if not _touch_points.is_empty():
+			pos = _touch_points.values()[0]
+		_on_release(pos)
+
+
+func _touch_pick_at(pos: Vector2) -> void:
+	_end_touch_stroke()
+	if undo_stack.size() > _touch_before_undo:
+		undo()
+	var p: Vector2i = _pos_to_px(pos)
+	if _in_bounds(p):
+		var comp: Image = _composite_at(current_frame)
+		var pc: Color = comp.get_pixel(p.x, p.y)
+		if pc.a > 0.001:
+			color = pc
+			color_picked.emit(pc)
+	queue_redraw()
+
+
+func _handle_touch(st: InputEventScreenTouch) -> void:
+	if st.pressed:
+		_touch_points[st.index] = st.position
+		if _touch_points.size() == 1:
+			_touch_start_pos = st.position
+			_touch_start_ms = Time.get_ticks_msec()
+			_touch_hold_done = false
+			_touch_before_undo = undo_stack.size()
+			_pan_last = st.position
+			if tool == "hand":
+				_panning = true
+				if allow_zoom_pan and view_zoom <= 0.0:
+					view_zoom = zoom_level()
+			else:
+				_on_press(st.position, false, false)
+		else:
+			_end_touch_stroke()
+			# 双指手势第一指落下造成的单点误画要撤销，缩放/平移不污染画布
+			if undo_stack.size() > _touch_before_undo:
+				undo()
+			_touch_before_undo = undo_stack.size()
+			_panning = false
+			_touch_hold_done = true
+			_touch_pinch_dist = _touch_pair_dist()
+			_touch_pinch_mid = _touch_pair_mid()
+	else:
+		_touch_points.erase(st.index)
+		if _touch_points.is_empty():
+			_end_touch_stroke()
+			_panning = false
+			_touch_hold_done = false
+			_touch_start_ms = 0
+		else:
+			_touch_pinch_dist = _touch_pair_dist()
+			_touch_pinch_mid = _touch_pair_mid()
+
+
+func _handle_touch_drag(sd: InputEventScreenDrag) -> void:
+	if not _touch_points.has(sd.index):
+		_touch_points[sd.index] = sd.position
+	else:
+		_touch_points[sd.index] = sd.position
+	if _touch_points.size() == 1 and not _touch_hold_done:
+		if sd.position.distance_to(_touch_start_pos) > 12.0:
+			_touch_hold_done = true
+	if _touch_points.size() >= 2:
+		_end_touch_stroke()
+		_panning = false
+		var d: float = _touch_pair_dist()
+		var m: Vector2 = _touch_pair_mid()
+		if allow_zoom_pan:
+			if _touch_pinch_dist > 1.0 and d > 1.0:
+				_zoom_at(d / _touch_pinch_dist, m)
+			if _touch_pinch_mid != Vector2.ZERO:
+				view_pan += m - _touch_pinch_mid
+				_clamp_pan()
+				queue_redraw()
+				view_changed.emit()
+		_touch_pinch_dist = d
+		_touch_pinch_mid = m
+		return
+	if _panning or _touch_hold_done:
+		if allow_zoom_pan:
+			if view_zoom <= 0.0:
+				view_zoom = zoom_level()
+			view_pan += sd.position - _pan_last
+			_pan_last = sd.position
+			_clamp_pan()
+			queue_redraw()
+			view_changed.emit()
+		return
+	_on_drag(sd.position)
+
+
 func _gui_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		_last_touch_ms = Time.get_ticks_msec()
+		_handle_touch(event as InputEventScreenTouch)
+		accept_event()
+		return
+	if event is InputEventScreenDrag:
+		_last_touch_ms = Time.get_ticks_msec()
+		_handle_touch_drag(event as InputEventScreenDrag)
+		accept_event()
+		return
+	# 忽略由触屏模拟出的重复鼠标事件，避免双份落笔
+	if Time.get_ticks_msec() - _last_touch_ms < 350:
+		return
 	if event is InputEventKey:
 		var key := event as InputEventKey
+		if key.keycode == KEY_SPACE:
+			_space_down = key.pressed
+			accept_event()
+			return
 		if key.pressed and not key.echo and _handle_key(key):
 			accept_event()
 		return
@@ -1735,6 +2087,14 @@ func _gui_input(event: InputEvent) -> void:
 					view_zoom = zoom_level()
 				accept_event()
 			return
+		if (mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT) and _space_down:
+			if allow_zoom_pan:
+				_panning = mb.pressed
+				_pan_last = mb.position
+				if mb.pressed and view_zoom <= 0.0:
+					view_zoom = zoom_level()
+				accept_event()
+			return
 		if mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT:
 			var secondary: bool = mb.button_index == MOUSE_BUTTON_RIGHT
 			if tool == "hand" or (secondary and tool == "hand"):
@@ -1749,7 +2109,7 @@ func _gui_input(event: InputEvent) -> void:
 				return
 			if mb.pressed:
 				grab_focus()
-				_on_press(mb.position, secondary)
+				_on_press(mb.position, secondary, mb.alt_pressed)
 			else:
 				_on_release(mb.position)
 			accept_event()
@@ -1860,6 +2220,15 @@ func _handle_key(key: InputEventKey) -> bool:
 		KEY_BRACKETRIGHT:
 			set_brush_size(brush_size + 1)
 			return true
+		KEY_0:
+			zoom_to_fit()
+			return true
+		KEY_EQUAL, KEY_KP_ADD:
+			zoom_in()
+			return true
+		KEY_MINUS, KEY_KP_SUBTRACT:
+			zoom_out()
+			return true
 	return false
 
 
@@ -1868,6 +2237,7 @@ func _emit_hover(pos: Vector2) -> void:
 	if p == _hover_px:
 		return
 	_hover_px = p
+	queue_redraw()
 	if _in_bounds(p):
 		var c: Color = image.get_pixel(p.x, p.y)
 		var alpha: int = int(round(c.a * 255.0))
@@ -1881,11 +2251,19 @@ func _emit_hover(pos: Vector2) -> void:
 		cursor_info.emit("")
 
 
-func _on_press(pos: Vector2, secondary: bool = false) -> void:
+func _on_press(pos: Vector2, secondary: bool = false, alt: bool = false) -> void:
 	if _drawing:
 		return
 	var p: Vector2i = _pos_to_px(pos)
 	if not _in_bounds(p):
+		return
+	if alt and tool != "picker":
+		# 按住 Alt 临时取色，不切换当前工具
+		var comp_a: Image = _composite_at(current_frame)
+		var pc_a: Color = comp_a.get_pixel(p.x, p.y)
+		if pc_a.a > 0.001:
+			color = pc_a
+			color_picked.emit(pc_a)
 		return
 	_stroke_color = secondary_color if secondary else color
 	_stroke_color2 = color if secondary else secondary_color

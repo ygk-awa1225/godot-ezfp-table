@@ -13,7 +13,7 @@ const MusicStudio = preload("res://addons/tablet_forge_core/core/music_studio.gd
 
 var inst: String = "square"
 var duty_pct: float = 0.0
-var accent: Color = Color("#9BE8CF")
+var accent: Color = Color("#4FA8E0")
 
 
 func _ready() -> void:
@@ -21,7 +21,7 @@ func _ready() -> void:
 	clip_contents = true
 
 
-func set_inst(p_inst: String, p_duty: float = 0.0, p_accent: Color = Color("#9BE8CF")) -> void:
+func set_inst(p_inst: String, p_duty: float = 0.0, p_accent: Color = Color("#4FA8E0")) -> void:
 	inst = p_inst
 	duty_pct = p_duty
 	accent = p_accent

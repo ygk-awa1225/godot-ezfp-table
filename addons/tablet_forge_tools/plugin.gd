@@ -1,0 +1,194 @@
+# =============================================================================
+# 像素工坊 Pixel Forge — Copyright (c) 2026 Pixel Forge Contributors
+# SPDX-License-Identifier: MIT  (详见本插件目录下的 LICENSE 文件)
+# 本文件为独立原创实现，不依赖任何第三方代码或音频素材。
+# =============================================================================
+@tool
+extends EditorPlugin
+## 顶栏「工具」主屏幕：平板端开发工具链（音效库 / 快速关卡 / 命名空间 / 像素场景）。支持全屏，共用同一个 App。
+
+const AppScript = preload("res://addons/tablet_forge_core/core/app.gd")
+const ToolsView = preload("res://addons/tablet_forge_tools/ui/tools_view.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
+
+var app
+var root: PanelContainer
+var view
+var _fs_layer: CanvasLayer
+var _fs_bg: PanelContainer
+var _fs_margin: MarginContainer
+var _fs_on: bool = false
+var _orig_parent: Node
+var _orig_index: int = 0
+var _auto_fs_done: bool = false
+var _user_exited_fs: bool = false
+
+
+func _has_main_screen() -> bool:
+	return true
+
+
+func _get_plugin_name() -> String:
+	return "工具"
+
+
+func _get_plugin_icon():
+	return null
+
+
+func _enter_tree() -> void:
+	AppScript.retain(self)
+	app = AppScript.shared()
+	root = PanelContainer.new()
+	root.name = "PixelForgeToolsScreen"
+	root.add_theme_stylebox_override("panel", UIKit.style(UIKit.BG, 0, Color(0, 0, 0, 0), 0, Vector4(0, 0, 0, 0)))
+	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root.visible = false
+	var margin := MarginContainer.new()
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 8)
+	margin.add_theme_constant_override("margin_bottom", 6)
+	root.add_child(margin)
+	view = ToolsView.new()
+	margin.add_child(view)
+	EditorInterface.get_editor_main_screen().add_child(root)
+	if app != null:
+		view.build(app)
+		view.fullscreen_requested.connect(_on_view_fullscreen)
+		if not app.ui_scale_changed.is_connected(_on_ui_scale_changed):
+			app.ui_scale_changed.connect(_on_ui_scale_changed)
+
+
+func _make_visible(visible: bool) -> void:
+	if root == null or not is_instance_valid(root):
+		return
+	root.visible = visible
+	if not visible:
+		if _fs_on:
+			_set_fullscreen(false)
+		_auto_fs_done = false
+	if visible and view != null:
+		view.on_shown()
+		_maybe_auto_fullscreen()
+
+
+func _maybe_auto_fullscreen() -> void:
+	if _auto_fs_done or _user_exited_fs or _fs_on:
+		return
+	_auto_fs_done = true
+	if app != null and not bool(app.fpm_setting("auto_fullscreen_touch", true)):
+		return
+	if OS.get_name() == "Android" or DisplayServer.is_touchscreen_available():
+		call_deferred("_set_fullscreen", true)
+
+
+func _on_ui_scale_changed() -> void:
+	if root != null and is_instance_valid(root):
+		UIKit.apply_tree(root)
+	if view != null and is_instance_valid(view):
+		UIKit.apply_tree(view)
+
+
+func _ensure_fs() -> void:
+	if _fs_layer != null and is_instance_valid(_fs_layer):
+		return
+	var base: Control = EditorInterface.get_base_control()
+	if base == null:
+		return
+	_fs_layer = CanvasLayer.new()
+	_fs_layer.name = "PixelForgeToolsFullscreen"
+	_fs_layer.layer = 130
+	base.add_child(_fs_layer)
+	_fs_bg = PanelContainer.new()
+	_fs_bg.add_theme_stylebox_override("panel", UIKit.style(UIKit.BG, 0, Color(0, 0, 0, 0), 0, Vector4(0, 0, 0, 0)))
+	_fs_bg.mouse_filter = Control.MOUSE_FILTER_STOP
+	_fs_layer.add_child(_fs_bg)
+	_fs_margin = MarginContainer.new()
+	_fs_margin.add_theme_constant_override("margin_left", 10)
+	_fs_margin.add_theme_constant_override("margin_right", 10)
+	_fs_margin.add_theme_constant_override("margin_top", 8)
+	_fs_margin.add_theme_constant_override("margin_bottom", 8)
+	_fs_bg.add_child(_fs_margin)
+	_fs_layer.visible = false
+	if not get_viewport().size_changed.is_connected(_sync_fs_size):
+		get_viewport().size_changed.connect(_sync_fs_size)
+
+
+func _sync_fs_size() -> void:
+	if _fs_bg == null or not is_instance_valid(_fs_bg) or _fs_layer == null or not is_instance_valid(_fs_layer):
+		return
+	var base: Control = EditorInterface.get_base_control()
+	if base == null:
+		return
+	_fs_bg.position = Vector2.ZERO
+	_fs_bg.size = base.size
+	_fs_margin.position = Vector2.ZERO
+	_fs_margin.size = base.size
+
+
+func _on_view_fullscreen(on: bool) -> void:
+	if not on:
+		_user_exited_fs = true
+	_set_fullscreen(on)
+
+
+func _set_fullscreen(on: bool) -> void:
+	_ensure_fs()
+	if _fs_layer == null or view == null or not is_instance_valid(view):
+		return
+	if on == _fs_on:
+		return
+	if on:
+		if root == null or not is_instance_valid(root):
+			return
+		_orig_parent = root.get_parent()
+		_orig_index = root.get_index()
+		if root.get_parent() != null:
+			root.get_parent().remove_child(root)
+		root.visible = true
+		_fs_margin.add_child(root)
+		_fs_layer.visible = true
+		_sync_fs_size()
+		_fs_on = true
+	else:
+		_fs_layer.visible = false
+		if root != null and is_instance_valid(root):
+			if root.get_parent() == _fs_margin:
+				_fs_margin.remove_child(root)
+			var target: Node = _orig_parent if (_orig_parent != null and is_instance_valid(_orig_parent)) else EditorInterface.get_editor_main_screen()
+			if root.get_parent() != target:
+				target.add_child(root)
+				target.move_child(root, clampi(_orig_index, 0, target.get_child_count() - 1))
+		_fs_on = false
+	if view != null:
+		view.set_fullscreen_state(_fs_on)
+	UIKit.apply_tree(root)
+
+
+func _exit_tree() -> void:
+	if app != null:
+		if app.ui_scale_changed.is_connected(_on_ui_scale_changed):
+			app.ui_scale_changed.disconnect(_on_ui_scale_changed)
+	if view != null and is_instance_valid(view):
+		if view.get_parent() != null:
+			view.get_parent().remove_child(view)
+		view.free()
+	if _fs_layer != null and is_instance_valid(_fs_layer):
+		if _fs_layer.get_parent() != null:
+			_fs_layer.get_parent().remove_child(_fs_layer)
+		_fs_layer.free()
+	_fs_layer = null
+	_fs_bg = null
+	_fs_margin = null
+	if root != null and is_instance_valid(root):
+		if root.get_parent() != null:
+			root.get_parent().remove_child(root)
+		root.free()
+	root = null
+	view = null
+	app = null
+	AppScript.release(self)

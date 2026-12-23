@@ -7,7 +7,7 @@ extends Control
 ## 整段双声道波形条（上 L / 下 R），v3：时间轴与下方卷帘/编排完全对齐。
 ## - set_window(start_step, span_steps, left_pad)：只画当前可视时间窗（步单位），
 ##   左侧留出与卷帘键盘列相同的宽度，网格区的横坐标与下方卷帘逐像素对应；
-##   卷帘横向滚动 / 加长时由 music_view 同步调用，小节线与拍线与卷帘标尺重合。
+##   卷帘横向滚动 / 加长时由 music_view 同步调用，拍组线与拍线与卷帘标尺重合。
 ## - 未调用 set_window 时退化为画完整 0..total_steps。
 ## - 8bit 模式用琥珀色显示，标准模式用薄荷色；播放时已播放段提亮并走播放头。
 
@@ -19,7 +19,7 @@ var peaks_r: PackedFloat32Array = PackedFloat32Array()
 var has_playhead: bool = false
 var play_frac: float = 0.0
 var wave_key: String = ""
-var accent: Color = Color("#9BE8CF")
+var accent: Color = Color("#4FA8E0")
 var hint_text: String = "波形将在后台生成…"
 var total_steps: int = 16
 var steps_per_bar: int = 16
@@ -129,7 +129,7 @@ func _draw() -> void:
 	var half: float = maxf((py1 - py0) * 0.5 - 1.5, 3.0)
 	if lw > 12.0 * sc:
 		draw_string(font, Vector2(4.0 * sc, mid + 4.0 * sc), "波形", HORIZONTAL_ALIGNMENT_LEFT, int(lw - 8.0 * sc), UIKit.fs(10), Color(1, 1, 1, 0.4))
-	# 与卷帘一致的时间刻度：小节交替底、小节线（x 与下方网格同一映射）
+	# 与卷帘一致的时间刻度：每 16 步交替底与步组线（x 与下方网格同一映射）
 	var first_bar: int = int(floor(start / float(spb)))
 	var last_step: float = start + span
 	for b in range(first_bar, int(ceil(last_step / float(spb))) + 1):
@@ -144,7 +144,7 @@ func _draw() -> void:
 		if bs >= start:
 			draw_line(Vector2(bx0, py0), Vector2(bx0, py1), Color(1, 1, 1, 0.2), 1.0)
 			if (bx1 - bx0) >= 14.0 * sc:
-				draw_string(font, Vector2(bx0 + 3.0 * sc, py0 + 10.0 * sc), str(b + 1), HORIZONTAL_ALIGNMENT_LEFT, int(maxf(bx1 - bx0 - 4.0, 12.0)), UIKit.fs(9), Color(1, 1, 1, 0.55))
+				draw_string(font, Vector2(bx0 + 3.0 * sc, py0 + 10.0 * sc), "第 %d 步" % (int(bs) + 1), HORIZONTAL_ALIGNMENT_LEFT, int(maxf(bx1 - bx0 - 4.0, 12.0)), UIKit.fs(9), Color(1, 1, 1, 0.55))
 		# 拍线（每 4 步）
 		var beat_step: int = maxi(spb / 4, 1)
 		var q: int = int(ceil(maxf(bs, start) / float(beat_step))) * beat_step
