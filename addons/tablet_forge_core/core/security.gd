@@ -4,8 +4,9 @@
 # 本文件为独立原创实现，不依赖任何第三方代码或音频素材。
 # =============================================================================
 extends RefCounted
-## 权限网关：路径边界、高危操作分级、项目外路径授权与审计。
-## 默认全部拒绝或询问；不存在“静默放行项目外访问”的配置项。
+## 权限网关：路径边界、高危操作分级、项目外路径授权、AI 权限档位（完全 / 默认 / 无）与审计。
+## 默认档位：项目内放行、项目外逐次申请；受保护目录（凭据 / 配置 / 缓存）永远禁止 AI 直接访问。
+## 插件自身代码默认禁止 AI 写入，可在 设置 → 权限与高危 → AI 修改插件 中按插件单独开放。
 
 const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 
@@ -32,6 +33,20 @@ const OP_RISK := {
 	"shell": "high"
 }
 
+const AI_PERMISSIONS := ["full", "default", "none"]
+
+## 允许单独开放给 AI 修改的插件目录清单（目录名即 addons/ 下的文件夹名）。
+const PLUGIN_EDIT_CATALOG := [
+	{"id": "fpmakers", "name": "FPMakers 总控", "desc": "顶栏总控页与模块开关注册表"},
+	{"id": "tablet_forge_core", "name": "共享内核", "desc": "运行时 / 权限网关 / 配置 / UIKit（改动风险最高）"},
+	{"id": "tablet_forge", "name": "AI 助手", "desc": "右侧面板、设置、对话、MCP"},
+	{"id": "tablet_forge_lab", "name": "开发", "desc": "顶栏「开发」主屏幕"},
+	{"id": "tablet_forge_art", "name": "画板", "desc": "顶栏「画板」主屏幕"},
+	{"id": "tablet_forge_music", "name": "配乐", "desc": "顶栏「配乐」主屏幕"},
+	{"id": "tablet_forge_3d", "name": "3D 白盒", "desc": "顶栏「3D」主屏幕"},
+	{"id": "tablet_forge_tools", "name": "工具链", "desc": "顶栏「工具」主屏幕（音效库 / 关卡 / 命名空间 / 像素场景 / 纸艺场景）"}
+]
+
 var config_store
 var project_root: String = ""
 var project_cfg_dir: String = ""
@@ -52,7 +67,7 @@ func _init(p_config_store, p_app_data_dir: String) -> void:
 	project_root = Util.norm_for_compare(config_store.project_root)
 	project_cfg_dir = project_root.path_join(".tablet_forge")
 	project_godot_dir = project_root.path_join(".godot")
-	for _d in ["tablet_forge", "tablet_forge_core", "tablet_forge_lab", "tablet_forge_art", "tablet_forge_music"]:
+	for _d in ["fpmakers", "tablet_forge_core", "tablet_forge", "tablet_forge_lab", "tablet_forge_art", "tablet_forge_music", "tablet_forge_3d", "tablet_forge_tools"]:
 		addon_dirs.append(project_root.path_join("addons").path_join(_d))
 	app_data_dir = Util.canonical_path(p_app_data_dir)
 	secrets_path = Util.canonical_path(config_store.secrets_path)
@@ -60,10 +75,57 @@ func _init(p_config_store, p_app_data_dir: String) -> void:
 
 
 # ---------------------------------------------------------------------------
+# AI 权限档位与插件修改开放清单
+# ---------------------------------------------------------------------------
+
+## 当前 AI 权限档位：full（完全）/ default（默认）/ none（无）。
+func ai_permission() -> String:
+	var sec = config_store.config.get("security", {})
+	var v := "default"
+	if typeof(sec) == TYPE_DICTIONARY:
+		v = str(sec.get("ai_permission", "default"))
+	return v if v in AI_PERMISSIONS else "default"
+
+
+static func plugin_edit_catalog() -> Array:
+	return PLUGIN_EDIT_CATALOG
+
+
+## 该插件目录是否已对 AI 开放写入（需同时打开总开关并勾选该插件）。
+func plugin_edit_allowed(plugin_id: String) -> bool:
+	if plugin_id == "":
+		return false
+	var sec = config_store.config.get("security", {})
+	if typeof(sec) != TYPE_DICTIONARY:
+		return false
+	var pe = sec.get("plugin_edit", {})
+	if typeof(pe) != TYPE_DICTIONARY or not bool(pe.get("enabled", false)):
+		return false
+	var allowed = pe.get("plugins", {})
+	if typeof(allowed) == TYPE_DICTIONARY:
+		return bool(allowed.get(plugin_id, false))
+	if typeof(allowed) == TYPE_ARRAY:
+		return plugin_id in allowed
+	return false
+
+
+func _plugin_id_for_path(abs_path: String) -> String:
+	for _ad in addon_dirs:
+		if Util.is_inside(abs_path, _ad):
+			return str(_ad).get_file()
+	return ""
+
+
+func plugin_edit_allowed_for_path(abs_path: String) -> bool:
+	return plugin_edit_allowed(_plugin_id_for_path(abs_path))
+
+
+# ---------------------------------------------------------------------------
 # 路径授权
 # ---------------------------------------------------------------------------
 
-func _internal_deny_reason(abs_path: String, access: String) -> String:
+## for_ai=false 用于人类操作（导入等）：始终不开放插件目录；AI 写入才检查插件开放清单。
+func _internal_deny_reason(abs_path: String, access: String, for_ai: bool = true) -> String:
 	if Util.is_inside(abs_path, app_data_dir) or abs_path == secrets_path:
 		return "该路径属于插件内部数据或凭据，AI 不能直接访问"
 	if Util.is_inside(abs_path, project_cfg_dir):
@@ -73,12 +135,15 @@ func _internal_deny_reason(abs_path: String, access: String) -> String:
 	if access == "write":
 		for _ad in addon_dirs:
 			if Util.is_inside(abs_path, _ad):
-				return "res://addons/tablet_forge* 是插件自身代码，禁止 AI 修改（防止绕过权限）"
+				var pid := str(_ad).get_file()
+				if for_ai and plugin_edit_allowed(pid):
+					return ""
+				return "res://addons/tablet_forge* 是插件自身代码，禁止 AI 修改（可在 设置 → 权限与高危 → AI 修改插件 中单独开放该插件）"
 	return ""
 
 
-func is_protected_for_write(abs_path: String) -> bool:
-	return _internal_deny_reason(abs_path, "write") != ""
+func is_protected_for_write(abs_path: String, for_ai: bool = false) -> bool:
+	return _internal_deny_reason(abs_path, "write", for_ai) != ""
 
 
 func resolve_path(raw: String) -> String:
@@ -89,14 +154,22 @@ func authorize_path(raw: String, access: String, tool: String, ctx: Dictionary =
 	var abs_path := resolve_path(raw)
 	if raw.strip_edges() == "":
 		return {"ok": false, "error": "路径不能为空", "abs": abs_path}
-	var deny_reason := _internal_deny_reason(abs_path, access)
+	var is_helper := bool(ctx.get("helper", false))
+	var perm := ai_permission() if not is_helper else "default"
+	if perm == "none":
+		_record_audit({"event": "deny", "tool": tool, "op": access, "summary": _show_path(abs_path), "decision": "policy:ai_none"})
+		return {"ok": false, "error": "当前 AI 权限为「无」：禁止读取或修改任何文件，也不能调用工具（可在 设置 → 权限与高危 → AI 权限 调整）", "abs": abs_path}
+	var deny_reason := _internal_deny_reason(abs_path, access, not is_helper)
 	if deny_reason != "":
 		return {"ok": false, "error": deny_reason, "abs": abs_path}
 	if Util.is_inside(abs_path, project_root):
 		return {"ok": true, "abs": abs_path}
 	# 以下全部是项目外的路径
-	if ctx.get("helper", false):
+	if is_helper:
 		return {"ok": false, "error": "省钱代理只有项目内只读权限，不能访问项目外路径", "abs": abs_path}
+	if perm == "full":
+		_record_audit({"event": "allow", "tool": tool, "op": "outside_" + access, "summary": _show_path(abs_path), "decision": "policy:ai_full"})
+		return {"ok": true, "abs": abs_path}
 	var policy := str(config_store.config.get("security", {}).get("outside_project", "ask"))
 	if policy == "deny":
 		_record_audit({"event": "deny", "tool": tool, "op": "outside_" + access, "summary": _show_path(abs_path), "decision": "policy:deny"})
@@ -130,9 +203,16 @@ func require_operation(op: String, summary: String, details: String, ctx: Dictio
 	if ctx.get("helper", false):
 		_record_audit({"event": "deny", "tool": str(ctx.get("tool", "helper")), "op": op, "summary": summary, "decision": "helper_readonly"})
 		return false
+	var perm := ai_permission()
+	if perm == "none":
+		_record_audit({"event": "deny", "tool": str(ctx.get("tool", "")), "op": op, "summary": summary, "decision": "policy:ai_none"})
+		return false
 	var hr: Dictionary = config_store.config.get("security", {}).get("high_risk", {})
 	var policy := str(hr.get(op, "ask" if op == "shell" else "allow"))
-	if op == "shell" and policy == "allow":
+	if perm == "full":
+		# 完全权限：自动允许全部操作；终端命令可绕过所有路径限制，仍保持每次确认。
+		policy = "ask" if op == "shell" else "allow"
+	elif op == "shell" and policy == "allow":
 		# 终端命令可以绕过一切路径限制，因此即使配置被手工改成 allow，也强制确认。
 		policy = "ask"
 	if policy == "allow":

@@ -4,13 +4,14 @@
 # 本文件为独立原创实现，不依赖任何第三方代码或音频素材。
 # =============================================================================
 extends VBoxContainer
-## 设置页：模型与计费、权限与高危、AI 功能开关、MCP、资源导入、后台与界面。
+## 设置页：模型与计费、全部插件（模块开关 + 界面 / 字体 / 后台）、权限与高危（AI 权限档位 + 插件修改开放）、AI 功能开关、MCP、资源导入。
 
 const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 const ConfigStore = preload("res://addons/tablet_forge_core/core/config.gd")
 const McpDocs = preload("res://addons/tablet_forge_core/core/mcp_docs.gd")
 const Version = preload("res://addons/tablet_forge_core/version.gd")
+const Security = preload("res://addons/tablet_forge_core/core/security.gd")
 
 signal notify(text: String)
 signal config_changed
@@ -19,7 +20,7 @@ const SECTIONS := [
 	["models", "模型与计费"],
 	["prompt", "默认注入"],
 	["limits", "预算/上下文"],
-	["background", "界面/后台"],
+	["background", "全部插件"],
 	["security", "权限与高危"],
 	["plugins", "AI 功能开关"],
 	["vcmds", "虚拟命令"],
@@ -61,6 +62,10 @@ var model_form_box: VBoxContainer
 
 # 权限
 var sec_outside_opt: OptionButton
+var sec_ai_perm_opt: OptionButton
+var sec_ai_perm_desc: Label
+var sec_plugin_edit_check: CheckBox
+var sec_plugin_checks: Dictionary = {}
 var sec_hr: Dictionary = {}
 var sec_ttl: SpinBox
 
@@ -514,7 +519,93 @@ func _build_limits() -> void:
 # ===========================================================================
 
 func _build_security() -> void:
-	_section_intro("权限与高危操作", "项目内默认放行；项目外路径必须逐次申请，或本次运行内记住（默认 30 分钟，重启即清空）。绝对不存在“静默允许项目外访问”的开关。")
+	_section_intro("权限与高危操作", "先选 AI 权限档位（完全 / 默认 / 无），再按需微调项目外路径与高危操作；还可单独开放指定插件的代码修改权限。保存后立即生效。")
+	content.add_child(UIKit.hline(UIKit.BORDER))
+
+	# ---- AI 权限档位：完全 / 默认 / 无 ----
+	var ai_h := UIKit.vbox(2)
+	ai_h.add_child(UIKit.label("AI 权限", 14, UIKit.TEXT))
+	ai_h.add_child(UIKit.label("一键设定 AI 可执行的操作范围：完全 / 默认 / 无。", 11, UIKit.MUTED, true))
+	content.add_child(ai_h)
+	sec_ai_perm_opt = UIKit.option_button()
+	sec_ai_perm_opt.custom_minimum_size = Vector2(0, 42)
+	sec_ai_perm_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sec_ai_perm_opt.add_item("完全（自动放行）")
+	sec_ai_perm_opt.set_item_metadata(0, "full")
+	sec_ai_perm_opt.add_item("默认（项目内放行，高危按策略）")
+	sec_ai_perm_opt.set_item_metadata(1, "default")
+	sec_ai_perm_opt.add_item("无（禁止一切工具与文件访问）")
+	sec_ai_perm_opt.set_item_metadata(2, "none")
+	var cur_perm := "default"
+	if app.security != null:
+		cur_perm = app.security.ai_permission()
+	else:
+		cur_perm = str(app.config_store.config.get("security", {}).get("ai_permission", "default"))
+	var perm_idx := 1
+	if cur_perm == "full":
+		perm_idx = 0
+	elif cur_perm == "none":
+		perm_idx = 2
+	sec_ai_perm_opt.select(perm_idx)
+	sec_ai_perm_opt.item_selected.connect(func(_i: int): _update_ai_perm_desc())
+	content.add_child(sec_ai_perm_opt)
+	sec_ai_perm_desc = UIKit.label("", 11, UIKit.MUTED, true)
+	content.add_child(sec_ai_perm_desc)
+	_update_ai_perm_desc()
+
+	# ---- AI 修改插件（按插件单独开放写入）----
+	content.add_child(UIKit.hline(UIKit.BORDER))
+	var pe_h := UIKit.vbox(2)
+	pe_h.add_child(UIKit.label("AI 修改插件", 14, UIKit.TEXT))
+	pe_h.add_child(UIKit.label("默认禁止 AI 写入任何插件自身代码（addons/ 下的插件目录）。打开总开关并勾选某个插件后，AI 才能修改该插件目录内的文件；写入仍受上面的权限档位与下方高危策略约束，并会记录回合快照。", 11, UIKit.MUTED, true))
+	content.add_child(pe_h)
+	var pe_cfg: Dictionary = {}
+	var pe_raw = app.config_store.config.get("security", {}).get("plugin_edit", null)
+	if typeof(pe_raw) == TYPE_DICTIONARY:
+		pe_cfg = pe_raw
+	sec_plugin_edit_check = UIKit.check_box("允许 AI 修改已勾选的插件（总开关）", bool(pe_cfg.get("enabled", false)))
+	sec_plugin_edit_check.tooltip_text = "关闭时无论下面是否勾选，AI 都不能修改任何插件代码"
+	content.add_child(sec_plugin_edit_check)
+	sec_plugin_checks.clear()
+	var pe_box := UIKit.vbox(0)
+	pe_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var allowed_raw = pe_cfg.get("plugins", {})
+	for item in Security.plugin_edit_catalog():
+		var pid := str(item.get("id", ""))
+		var pname := str(item.get("name", pid))
+		var p_on := false
+		if typeof(allowed_raw) == TYPE_DICTIONARY:
+			p_on = bool(allowed_raw.get(pid, false))
+		elif typeof(allowed_raw) == TYPE_ARRAY:
+			p_on = pid in allowed_raw
+		var pcb := UIKit.check_box(pname, p_on)
+		pcb.tooltip_text = "路径：addons/%s/ · %s" % [pid, str(item.get("desc", ""))]
+		pe_box.add_child(pcb)
+		sec_plugin_checks[pid] = pcb
+	content.add_child(pe_box)
+	var pe_actions := UIKit.flow(6, 6)
+	var pe_all := UIKit.button("全选插件", "ghost", true)
+	pe_all.pressed.connect(func():
+		for pid in sec_plugin_checks.keys():
+			var cb = sec_plugin_checks[pid]
+			if cb != null and is_instance_valid(cb):
+				cb.button_pressed = true
+		if sec_plugin_edit_check != null and is_instance_valid(sec_plugin_edit_check):
+			sec_plugin_edit_check.button_pressed = true
+	)
+	pe_actions.add_child(pe_all)
+	var pe_none := UIKit.button("全不选", "ghost", true)
+	pe_none.pressed.connect(func():
+		for pid in sec_plugin_checks.keys():
+			var cb = sec_plugin_checks[pid]
+			if cb != null and is_instance_valid(cb):
+				cb.button_pressed = false
+		if sec_plugin_edit_check != null and is_instance_valid(sec_plugin_edit_check):
+			sec_plugin_edit_check.button_pressed = false
+	)
+	pe_actions.add_child(pe_none)
+	content.add_child(pe_actions)
+
 	content.add_child(UIKit.hline(UIKit.BORDER))
 
 	# 项目外路径
@@ -587,11 +678,36 @@ func _build_security() -> void:
 	var save_btn := UIKit.button("保存权限设置", "primary")
 	save_btn.pressed.connect(_save_security)
 	content.add_child(save_btn)
-	content.add_child(UIKit.label("受保护位置（AI 工具永远不能直接读写）：res://.tablet_forge、res://.godot、user://tablet_ai_forge；res://addons/tablet_forge* 禁止写入；project.godot 只能通过 project_setting_set 修改。终端命令是唯一能绕过这些限制的例外，因此默认关闭且每次必问。", 11, UIKit.FAINT, true))
+	content.add_child(UIKit.label("受保护位置（AI 工具永远不能直接读写）：res://.tablet_forge、res://.godot、user://tablet_ai_forge；addons/ 下插件代码默认禁止写入（仅上面「AI 修改插件」开放总开关并勾选的插件可写）；project.godot 只能通过 project_setting_set 修改。终端命令可绕过路径限制，因此无论权限档位如何都每次确认。", 11, UIKit.FAINT, true))
+
+
+func _update_ai_perm_desc() -> void:
+	if sec_ai_perm_desc == null or not is_instance_valid(sec_ai_perm_desc) or sec_ai_perm_opt == null:
+		return
+	var v := str(sec_ai_perm_opt.get_item_metadata(maxi(0, sec_ai_perm_opt.selected)))
+	match v:
+		"full":
+			sec_ai_perm_desc.text = "完全：AI 可读写项目内外任意文件，覆盖 / 删除 / 改场景 / 项目设置 / 下载 / MCP 等高危操作全部自动允许（终端命令仍每次确认）；受保护目录与下方「AI 修改插件」限制仍然有效。"
+		"none":
+			sec_ai_perm_desc.text = "无：AI 不能读取或写入任何文件，也不能调用任何工具，只能纯对话；不产生任何项目改动。"
+		_:
+			sec_ai_perm_desc.text = "默认：项目内文件读写放行；项目外路径逐次申请；高危操作按下方策略逐项确认；插件代码仅在下方单独开放后可写。"
 
 
 func _save_security() -> void:
 	var sec: Dictionary = app.config_store.config["security"]
+	if sec_ai_perm_opt != null and is_instance_valid(sec_ai_perm_opt):
+		sec["ai_permission"] = str(sec_ai_perm_opt.get_item_metadata(maxi(0, sec_ai_perm_opt.selected)))
+	else:
+		sec["ai_permission"] = "default"
+	var pe_plugins: Dictionary = {}
+	for pid in sec_plugin_checks.keys():
+		var pcb = sec_plugin_checks[pid]
+		pe_plugins[str(pid)] = bool(pcb != null and is_instance_valid(pcb) and pcb.button_pressed)
+	sec["plugin_edit"] = {
+		"enabled": bool(sec_plugin_edit_check != null and is_instance_valid(sec_plugin_edit_check) and sec_plugin_edit_check.button_pressed),
+		"plugins": pe_plugins
+	}
 	sec["outside_project"] = "ask" if sec_outside_opt.selected == 0 else "deny"
 	var hr: Dictionary = sec.get("high_risk", {})
 	for op in sec_hr.keys():
@@ -601,7 +717,9 @@ func _save_security() -> void:
 	sec["high_risk"] = hr
 	sec["grant_ttl_minutes"] = int(sec_ttl.value)
 	app.save_config()
-	notify.emit("权限设置已保存，立即生效")
+	if app.security != null:
+		app.security.clear_grants()
+	notify.emit("权限设置已保存，立即生效（AI 权限：%s）" % {"full": "完全", "default": "默认", "none": "无"}.get(str(sec["ai_permission"]), str(sec["ai_permission"])))
 	config_changed.emit()
 
 
@@ -971,8 +1089,68 @@ func _open_font_file_dialog(on_pick: Callable) -> void:
 	_font_dialog.popup_centered_ratio(0.6)
 
 
+func _build_module_switches() -> void:
+	var hub_path := "res://addons/fpmakers/hub.gd"
+	if not ResourceLoader.exists(hub_path):
+		content.add_child(UIKit.label("未找到 FPMakers 模块注册表（addons/fpmakers/hub.gd），无法显示模块开关。", 12, UIKit.DANGER, true))
+		return
+	var hub = load(hub_path)
+	if hub == null:
+		return
+	content.add_child(UIKit.label("模块开关", 14, UIKit.TEXT))
+	content.add_child(UIKit.label("独立插件实时启停 · 立即生效并写回 project.godot", 11, UIKit.MUTED, true))
+	var card := UIKit.panel(UIKit.CARD, 10, UIKit.BORDER, 1, Vector4(10, 6, 10, 6))
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var v := UIKit.vbox(0)
+	card.add_child(v)
+	content.add_child(card)
+	if bool(hub.cfg_exists(hub.CORE_CFG)):
+		v.add_child(_plugin_switch_row(hub, "共享内核 tablet_forge_core", "公共运行时 / 权限 / 配置 / UIKit（必需，常开）", bool(hub.plugin_enabled(hub.CORE_CFG)), false, ""))
+	for m in hub.available_modules():
+		var cfg := str(m.get("cfg", ""))
+		v.add_child(UIKit.hline())
+		v.add_child(_plugin_switch_row(hub, str(m.get("name", "")), str(m.get("desc", "")), bool(hub.plugin_enabled(cfg)), true, str(m.get("id", ""))))
+
+
+func _plugin_switch_row(hub, title: String, desc: String, on: bool, can_toggle: bool, module_id: String) -> Control:
+	var row := UIKit.vbox(3)
+	var top := UIKit.hbox(8)
+	var tv := UIKit.vbox(2)
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tv.add_child(UIKit.label(title, 13, UIKit.TEXT))
+	var dl := UIKit.label(desc, 10, UIKit.MUTED, true)
+	dl.clip_text = true
+	tv.add_child(dl)
+	top.add_child(tv)
+	if can_toggle:
+		var btn := UIKit.button("停用" if on else "启用", "secondary" if on else "primary", true)
+		btn.custom_minimum_size = Vector2(62, 38)
+		btn.tooltip_text = ("停用「%s」" if on else "启用「%s」") % title
+		btn.pressed.connect(func():
+			var now: bool = bool(hub.set_module_enabled(module_id, not on))
+			notify.emit("「%s」已%s" % [title, "启用" if now else "停用"])
+			call_deferred("_refresh_after_plugin_toggle")
+		)
+		top.add_child(btn)
+	else:
+		var chip := UIKit.chip("常开", UIKit.MUTED, UIKit.BG, UIKit.BORDER_SOFT)
+		chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		top.add_child(chip)
+	row.add_child(top)
+	return row
+
+
+func _refresh_after_plugin_toggle() -> void:
+	if not is_inside_tree():
+		return
+	_rebuild()
+
+
 func _build_background() -> void:
-	_section_intro("界面与后台", "界面大小、字体包、后台与启动项是全模块共用的统一设置，直接在这里配置；模块开关在顶栏「总控」页。")
+	_section_intro("全部插件", "在一个页面配置所有插件：上方模块开关实时启停各独立插件；下方界面大小、字体包、后台与启动项是全模块共用的统一设置，改完立即应用。")
+	_build_module_switches()
+	content.add_child(UIKit.hline(UIKit.BORDER))
+	content.add_child(UIKit.label("共用界面与后台", 14, UIKit.TEXT))
 	var cfg_ui: Dictionary = app.config_store.config.get("ui", {}) if typeof(app.config_store.config.get("ui", {})) == TYPE_DICTIONARY else {}
 	var cfg_bg: Dictionary = app.config_store.config.get("background", {}) if typeof(app.config_store.config.get("background", {})) == TYPE_DICTIONARY else {}
 	var cfg_fpm: Dictionary = app.config_store.config.get("fpmakers", {}) if typeof(app.config_store.config.get("fpmakers", {})) == TYPE_DICTIONARY else {}

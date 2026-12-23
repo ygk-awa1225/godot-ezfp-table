@@ -212,6 +212,8 @@ class ConfigCatalog:
 func execute(name: String, args: Dictionary, ctx: Dictionary = {}) -> Dictionary:
 	var local := ctx.duplicate()
 	local["tool"] = name
+	if not bool(local.get("helper", false)) and app != null and app.security != null and app.security.ai_permission() == "none":
+		return _err("当前 AI 权限为「无」：禁止读写任何文件与调用任何工具，仅可纯对话（可在 设置 → 权限与高危 → AI 权限 调整）")
 	if name.begins_with("mcp__"):
 		return await _exec_mcp(name, args, local)
 	if local.get("helper", false):

@@ -109,6 +109,8 @@ static func default_config() -> Dictionary:
 			"max_total_cost": 0.0
 		},
 		"security": {
+			"ai_permission": "default",
+			"plugin_edit": {"enabled": false, "plugins": {}},
 			"outside_project": "ask",
 			"high_risk": {
 				"overwrite_existing": "ask",

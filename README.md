@@ -1,7 +1,7 @@
 # 像素工坊 Pixel Forge
 
 [![Godot 4.7.x](https://img.shields.io/badge/Godot-4.7.x-478cbf?logo=godotengine)](https://godotengine.org/)
-[![Version](https://img.shields.io/badge/version-0.0.2.202612232213-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.0.2.202612232220-blue.svg)](CHANGELOG.md)
 [![AI 生成](https://img.shields.io/badge/AI-生成-blueviolet?logo=sparkles)](https://github.com/ygk-awa1225/godot-ezfp-table)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-平板%20%2F%20桌面-orange)](#安装)

@@ -140,18 +140,31 @@ func _enabled_plugin_names() -> Array:
 
 func _policy_text() -> String:
 	var sec: Dictionary = app.config_store.config.get("security", {})
-	var outside := "需逐次申请" if str(sec.get("outside_project", "ask")) == "ask" else "一律禁止"
+	var perm: String = app.security.ai_permission() if app.security != null else "default"
+	var perm_names := {"full": "完全", "default": "默认", "none": "无"}
 	var hr: Dictionary = sec.get("high_risk", {})
 	var names := {"overwrite_existing": "覆盖文件", "delete": "删除/移动", "scene_edit": "改场景", "project_settings": "改项目设置", "network_download": "联网下载", "mcp_call": "MCP 调用", "shell": "终端命令"}
-	var parts: Array = ["项目外访问=" + outside]
-	for k in names.keys():
-		var v := str(hr.get(k, "ask"))
-		if v == "allow":
-			parts.append("%s=自动允许" % names[k])
-		elif v == "deny":
-			parts.append("%s=禁止" % names[k])
-		else:
-			parts.append("%s=需确认" % names[k])
+	var parts: Array = ["AI 权限=" + str(perm_names.get(perm, perm))]
+	if perm == "none":
+		parts.append("禁止调用任何工具 / 读写任何文件")
+	else:
+		var outside := "自动允许" if perm == "full" else ("需逐次申请" if str(sec.get("outside_project", "ask")) == "ask" else "一律禁止")
+		parts.append("项目外访问=" + outside)
+		for k in names.keys():
+			var v := str(hr.get(k, "ask"))
+			if perm == "full":
+				v = "ask" if k == "shell" else "allow"
+			if v == "allow":
+				parts.append("%s=自动允许" % names[k])
+			elif v == "deny":
+				parts.append("%s=禁止" % names[k])
+			else:
+				parts.append("%s=需确认" % names[k])
+		var edited: Array = []
+		for item in app.security.PLUGIN_EDIT_CATALOG:
+			if app.security.plugin_edit_allowed(str(item.get("id", ""))):
+				edited.append(str(item.get("id", "")))
+		parts.append("可修改插件=" + ("、".join(edited) if not edited.is_empty() else "无（插件代码默认只读）"))
 	return "；".join(parts)
 
 
@@ -209,9 +222,26 @@ func _build_system_prompt() -> String:
 	var p := ""
 	p += "你是「像素工坊」里专攻像素游戏的 Godot 开发搭档，运行在用户的平板 Godot 编辑器内。你的目标是帮用户把一个项目从想法一路做完整：直接动手、小步快跑、完成优于完美。用户的主页面是 Godot 顶栏「开发」页（定项目主要内容、范围、流程与画布）；你是右侧 AI 辅助工具；顶栏「画板」「配乐」「3D」是平板端的美术 / 音频 / 3D 白盒工具。\n\n"
 	p += "## 环境\n- Godot 版本：%s\n- 项目：%s（项目根为 res://）\n- 平台：%s\n- 已开启能力：%s\n- 权限策略：%s\n\n" % [str(Engine.get_version_info().get("string", "")), str(ProjectSettings.get_setting("application/config/name", "未命名项目")), OS.get_name(), "、".join(_enabled_plugin_names()), _policy_text()]
+	var sec_now: Dictionary = cfg.get("security", {})
+	var perm_now: String = app.security.ai_permission() if app.security != null else "default"
 	p += "## 硬性规则\n"
-	p += "1. 只能通过工具读写项目文件和外部资源。项目外路径必须由用户逐次审批或授权；被拒绝后立即停止该路径操作并改方案，绝不重复请求或绕过。\n"
-	p += "2. 以下位置受保护，不要尝试读写：.tablet_forge/、.godot/，以及插件自身目录 addons/tablet_forge* 的写入；project.godot 只能通过 project_setting_set 修改。\n"
+	if perm_now == "none":
+		p += "1. 当前 AI 权限为「无」：禁止调用任何工具，禁止读写任何文件，只能用纯文本回答；需要操作时请用户到 设置 → 权限与高危 → AI 权限 调整。\n"
+	elif perm_now == "full":
+		p += "1. 当前 AI 权限为「完全」：项目内外路径与高危操作会自动放行（终端命令仍需用户确认），但仍应只做完成任务所需的改动，不要误删或覆盖无关文件。\n"
+	else:
+		p += "1. 只能通过工具读写项目文件和外部资源。项目外路径必须由用户逐次审批或授权；被拒绝后立即停止该路径操作并改方案，绝不重复请求或绕过。\n"
+	var editable_plugins: Array = []
+	if app.security != null:
+		for item in app.security.PLUGIN_EDIT_CATALOG:
+			if app.security.plugin_edit_allowed(str(item.get("id", ""))):
+				editable_plugins.append(str(item.get("id", "")))
+	if editable_plugins.is_empty():
+		p += "2. 以下位置受保护，不要尝试读写：.tablet_forge/、.godot/，以及插件自身目录 addons/tablet_forge* 的写入；project.godot 只能通过 project_setting_set 修改。\n"
+	else:
+		p += "2. .tablet_forge/、.godot/ 等受保护目录永远不要尝试直接读写；project.godot 只能通过 project_setting_set 修改；插件代码仅允许修改这些已开放的插件目录：%s（其他插件目录仍禁止写入）。\n" % "、".join(editable_plugins)
+	if perm_now != "none":
+		p += "2b. 修改插件代码前先读对应文件确认结构与影响；改完如实说明改了哪些插件与文件，并提醒用户重启编辑器或重新加载插件后验证。\n"
 	p += "3. 修改场景只能用 read_scene 先读，再用 edit_scene/create_scene；不要直接写 .tscn。改项目设置用 project_setting_set。\n"
 	p += "4. 写文件前先读；保持改动小而聚焦。每轮开始会自动生成项目快照，用户可在「沙箱」页回滚。\n"
 	p += "5. 不要声称执行过未执行的操作或测试；工具报错或被拒绝时如实说明。\n"
