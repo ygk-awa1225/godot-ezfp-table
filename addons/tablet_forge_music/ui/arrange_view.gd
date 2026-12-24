@@ -46,6 +46,11 @@ var loop_end_step: int = 16
 var bars: int = BARS_BASE
 var extra_bars: int = 0
 var view_px: float = 0.0
+var zoom_mul: float = 1.0
+var _touch_pts: Dictionary = {}
+var _pinch_active: bool = false
+var _pinch_dist: float = 0.0
+var _pinch_mid: Vector2 = Vector2.ZERO
 
 var _font: Font
 var _drag: Dictionary = {}
@@ -119,7 +124,7 @@ func src_h() -> float:
 
 
 func bar_w() -> float:
-	return BAR_MIN_W * UIKit.ui_scale
+	return BAR_MIN_W * UIKit.ui_scale * zoom_mul
 
 
 func _bars_update() -> void:
@@ -318,6 +323,23 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		_last_touch_ms = Time.get_ticks_msec()
 		var st := event as InputEventScreenTouch
+		if st.pressed:
+			_touch_pts[st.index] = st.position
+		else:
+			_touch_pts.erase(st.index)
+		if _touch_pts.size() >= 2:
+			_pinch_active = true
+			_cancel_open_timer()
+			var pts: Array = _touch_pts.values()
+			_pinch_dist = (pts[0] as Vector2).distance_to(pts[1] as Vector2)
+			_pinch_mid = ((pts[0] as Vector2) + (pts[1] as Vector2)) * 0.5
+			accept_event()
+			return
+		if _pinch_active:
+			if _touch_pts.is_empty():
+				_pinch_active = false
+			accept_event()
+			return
 		var mb := InputEventMouseButton.new()
 		mb.button_index = MOUSE_BUTTON_LEFT
 		mb.pressed = st.pressed
@@ -328,6 +350,20 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenDrag:
 		_last_touch_ms = Time.get_ticks_msec()
 		var sd := event as InputEventScreenDrag
+		if _touch_pts.has(sd.index):
+			_touch_pts[sd.index] = sd.position
+		if _pinch_active and _touch_pts.size() >= 2:
+			var pts: Array = _touch_pts.values()
+			var d: float = (pts[0] as Vector2).distance_to(pts[1] as Vector2)
+			var mid: Vector2 = ((pts[0] as Vector2) + (pts[1] as Vector2)) * 0.5
+			if _pinch_dist > 1.0:
+				zoom_mul = clampf(zoom_mul * (d / _pinch_dist), 0.6, 2.5)
+			_pinch_dist = d
+			set_view_px(view_px - (mid.x - _pinch_mid.x))
+			_pinch_mid = mid
+			queue_redraw()
+			accept_event()
+			return
 		var mm := InputEventMouseMotion.new()
 		mm.position = sd.position
 		mm.relative = sd.relative

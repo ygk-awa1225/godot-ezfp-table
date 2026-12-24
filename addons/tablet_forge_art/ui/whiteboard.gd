@@ -146,6 +146,31 @@ func reset_board() -> void:
 # ---------------------------------------------------------------------------
 
 func _gui_input(event: InputEvent) -> void:
+	# 原生触控：单指绘制/擦除映射为左键，双指忽略以免误画
+	if event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		if st.index != 0:
+			accept_event()
+			return
+		var mb := InputEventMouseButton.new()
+		mb.button_index = MOUSE_BUTTON_LEFT
+		mb.pressed = st.pressed
+		mb.position = st.position
+		_gui_input(mb)
+		accept_event()
+		return
+	if event is InputEventScreenDrag:
+		var sd := event as InputEventScreenDrag
+		if sd.index != 0:
+			accept_event()
+			return
+		var mm := InputEventMouseMotion.new()
+		mm.position = sd.position
+		mm.relative = sd.relative
+		mm.button_mask = MOUSE_BUTTON_MASK_LEFT
+		_gui_input(mm)
+		accept_event()
+		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:

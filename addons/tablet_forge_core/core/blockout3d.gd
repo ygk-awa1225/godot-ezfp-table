@@ -282,10 +282,13 @@ func export_scene(res_path: String) -> Dictionary:
 	for o in objects:
 		if not bool(o.get("visible", true)):
 			continue
-		var mi := MeshInstance3D.new()
+		var body := StaticBody3D.new()
 		exported_nodes += 1
-		mi.name = _unique_name(_safe_node_name(str(o.get("name", "Obj")), "Obj"), used)
-		mi.mesh = _make_mesh(str(o.get("kind", "box")))
+		body.name = _unique_name(_safe_node_name(str(o.get("name", "Obj")), "Obj"), used)
+		var mi := MeshInstance3D.new()
+		mi.name = "Mesh"
+		var mesh := _make_mesh(str(o.get("kind", "box")))
+		mi.mesh = mesh
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color.from_string(str(o.get("color", DEFAULT_COLOR)), Color(DEFAULT_COLOR))
 		mat.roughness = 0.85
@@ -294,11 +297,33 @@ func export_scene(res_path: String) -> Dictionary:
 		var pos_arr: Array = o.get("pos", [0, 0, 0])
 		var rot_arr: Array = o.get("rot", [0, 0, 0])
 		var size_arr: Array = o.get("size", [1, 1, 1])
-		mi.position = Vector3(float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2]))
-		mi.rotation_degrees = Vector3(float(rot_arr[0]), float(rot_arr[1]), float(rot_arr[2]))
-		mi.scale = Vector3(float(size_arr[0]), float(size_arr[1]), float(size_arr[2]))
-		root.add_child(mi)
+		body.position = Vector3(float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2]))
+		body.rotation_degrees = Vector3(float(rot_arr[0]), float(rot_arr[1]), float(rot_arr[2]))
+		body.scale = Vector3(float(size_arr[0]), float(size_arr[1]), float(size_arr[2]))
+		root.add_child(body)
+		body.owner = root
+		body.add_child(mi)
 		mi.owner = root
+		var cs := CollisionShape3D.new()
+		cs.name = "Collision"
+		var shape: Shape3D = mesh.create_convex_shape() if mesh != null and mesh.has_method("create_convex_shape") else null
+		if shape == null:
+			var bs := BoxShape3D.new()
+			bs.size = Vector3(1.0, 0.1 if str(o.get("kind", "")) == "plane" else 1.0, 1.0)
+			shape = bs
+		cs.shape = shape
+		body.add_child(cs)
+		cs.owner = root
+	var cam := Camera3D.new()
+	cam.name = "BlockoutCamera"
+	root.add_child(cam)
+	cam.owner = root
+	cam.look_at_from_position(Vector3(12, 10, 14), Vector3.ZERO, Vector3.UP)
+	var light := DirectionalLight3D.new()
+	light.name = "Sun"
+	light.rotation_degrees = Vector3(-45, -35, 0)
+	root.add_child(light)
+	light.owner = root
 	var packed := PackedScene.new()
 	var perr := packed.pack(root)
 	if root.get_parent() != null:

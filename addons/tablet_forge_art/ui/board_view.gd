@@ -24,7 +24,7 @@ const EXPORT_SCALES := [1, 4, 8]
 const RASTER_TOOLS := [["pen", "铅笔", "B"], ["eraser", "橡皮", "E"], ["fill", "填充", "G"], ["line", "直线", "L"], ["rect", "矩形", "R"], ["ellipse", "椭圆", "O"], ["gradient", "渐变", "T"], ["picker", "取色", "I"], ["select", "选区", "S"], ["move", "移动", "V"], ["hand", "抓手", "H"]]
 const LEGACY_TOOLS := ["pen", "eraser", "fill", "line", "rect", "ellipse", "picker", "hand"]
 ## 右侧常驻栏目（全部展开，不折叠、不弹窗）。
-const PX_SECTIONS := [["tool", "工具"], ["color", "颜色"], ["layer", "图层"], ["anim", "动画"], ["file", "文件"]]
+const PX_SECTIONS := [["color", "颜色"], ["tool", "工具"], ["layer", "图层"], ["anim", "动画"], ["file", "文件"]]
 
 var app
 var submode: String = "pixel"
@@ -60,7 +60,6 @@ var px_layer_scroll: ScrollContainer
 var px_layer_opacity: HSlider
 var px_layer_opacity_lbl: Label
 var px_frame_scroll: ScrollContainer
-var _pending_size: int = 0
 var _restoring: bool = false
 var px_frames_flow: HBoxContainer
 var px_play_btn: Button
@@ -82,10 +81,11 @@ var px_color_hex: Label
 var px_help_popup: PopupPanel
 var px_timer: Timer
 var _play_backup_frame: int = -1
-var px_confirm: ConfirmationDialog
 var send_popup: PopupPanel
 var send_panel: PanelContainer
 var send_note: TextEdit
+var send_confirm: ConfirmationDialog
+var _pending_ai_send: Dictionary = {}
 var _updating_layer_ui: bool = false
 var _frames_ui_dirty: bool = false
 var _frame_buttons: Array = []
@@ -112,8 +112,15 @@ func build(p_app) -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 8)
+	resized.connect(_on_art_resized)
 	_build_top()
 	_build_send_dialog()
+	send_confirm = ConfirmationDialog.new()
+	send_confirm.title = "确认发送给 AI"
+	send_confirm.ok_button_text = "确认发送（会发起 AI 请求）"
+	send_confirm.cancel_button_text = "取消"
+	send_confirm.confirmed.connect(_confirm_send_to_ai)
+	add_child(send_confirm)
 	pixel_root = UIKit.vbox(6)
 	pixel_root.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	image_root = UIKit.vbox(8)
@@ -125,6 +132,7 @@ func build(p_app) -> void:
 	_build_image_editor()
 	_restore_state()
 	set_submode("pixel")
+	_on_art_resized()
 	UIKit.auto_scale(self)
 	UIKit.apply_tree(self)
 	UIKit.refresh_font(self)
@@ -132,6 +140,22 @@ func build(p_app) -> void:
 		app.ui_scale_changed.connect(_on_app_ui_scale_changed)
 	if app != null and not app.ui_font_changed.is_connected(_on_app_ui_font_changed):
 		app.ui_font_changed.connect(_on_app_ui_font_changed)
+
+
+func _on_art_resized() -> void:
+	# 窄屏/平板横屏下压缩侧栏而不是把画布挤到 128px；五栏仍全部展开可滚动。
+	if px_sidebar == null or not is_instance_valid(px_sidebar):
+		return
+	var w: int = clampi(int(size.x * 0.30), 216, 300)
+	var cms: Vector2 = px_sidebar.custom_minimum_size
+	if int(cms.x) == w:
+		return
+	cms.x = float(w)
+	px_sidebar.custom_minimum_size = cms
+	if px_sidebar.has_meta("_cms_base"):
+		var b: Vector2 = px_sidebar.get_meta("_cms_base")
+		b.x = float(w)
+		px_sidebar.set_meta("_cms_base", b)
 
 
 func _on_app_ui_scale_changed() -> void:
@@ -182,10 +206,6 @@ func _build_top() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(sp)
-	px_status = UIKit.label("", 11, UIKit.FAINT, true)
-	px_status.clip_text = true
-	px_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(px_status)
 	var save_b := UIKit.button("保存到项目", "primary", true)
 	save_b.custom_minimum_size = Vector2(96, 40)
 	save_b.tooltip_text = "立即把当前画布导出到项目目录：像素画导出 PNG，图像编辑导出当前图片"
@@ -222,7 +242,7 @@ func set_submode(mode: String) -> void:
 			UIKit.set_tab_inactive(mode_btns[k])
 
 
-func _color_dot(col: Color, selected: bool, cb: Callable, size_px: int = 38) -> Button:
+func _color_dot(col: Color, selected: bool, cb: Callable, size_px: int = 42) -> Button:
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(size_px, size_px)
@@ -267,7 +287,7 @@ func _build_pixel_editor() -> void:
 	px_canvas.bg_color = Color("#0B0C10")
 	px_canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	px_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	px_canvas.custom_minimum_size = Vector2(180, 160)
+	px_canvas.custom_minimum_size = Vector2(260, 200)
 	px_canvas.set_color(px_color)
 	px_canvas.set_secondary_color(px_color2)
 	center.add_child(px_canvas)
@@ -279,20 +299,20 @@ func _build_pixel_editor() -> void:
 	px_canvas.layers_changed.connect(_on_layers_changed)
 	px_canvas.view_changed.connect(_update_zoom_label)
 	px_canvas.selection_changed.connect(_on_selection_changed)
+	px_status = UIKit.label("", 11, UIKit.FAINT, true)
+	px_status.clip_text = true
+	px_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	px_hover = UIKit.label("", 11, UIKit.FAINT)
+	var status_row := UIKit.hbox(8)
+	status_row.add_child(px_status)
+	status_row.add_child(px_hover)
+	center.add_child(status_row)
 
 	px_timer = Timer.new()
 	px_timer.wait_time = 0.125
 	px_timer.timeout.connect(_on_frame_tick)
 	add_child(px_timer)
 
-	px_confirm = ConfirmationDialog.new()
-	px_confirm.title = "改变画布尺寸"
-	px_confirm.ok_button_text = "清空并应用"
-	px_confirm.cancel_button_text = "取消"
-	px_confirm.confirmed.connect(_apply_pending_size)
-	px_confirm.canceled.connect(_on_size_canceled)
-	add_child(px_confirm)
 
 	_build_px_drawers()
 	row.add_child(px_sidebar)
@@ -307,11 +327,27 @@ func _drawer_slider(min_v: float, max_v: float, step_v: float, init_v: float, lb
 	sl.max_value = max_v
 	sl.step = step_v
 	sl.value = init_v
-	sl.custom_minimum_size = Vector2(0, 40)
+	sl.custom_minimum_size = Vector2(0, 44)
 	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	sl.value_changed.connect(cb)
 	return sl
+
+
+func _slider_row(sl: HSlider, step_v: float, on_commit: Callable = Callable()) -> Control:
+	var box := UIKit.hbox(4)
+	var minus := _mini_btn("－", func(): sl.value = clampf(sl.value - step_v, sl.min_value, sl.max_value))
+	minus.custom_minimum_size = Vector2(40, 44)
+	box.add_child(minus)
+	box.add_child(sl)
+	var plus := _mini_btn("＋", func(): sl.value = clampf(sl.value + step_v, sl.min_value, sl.max_value))
+	plus.custom_minimum_size = Vector2(40, 44)
+	box.add_child(plus)
+	if on_commit.is_valid():
+		var fire := func(): on_commit.call()
+		minus.pressed.connect(fire)
+		plus.pressed.connect(fire)
+	return box
 
 
 func _build_px_drawers() -> void:
@@ -332,7 +368,7 @@ func _build_px_drawers() -> void:
 	scroll.add_child(root)
 	for item in PX_SECTIONS:
 		var key := str(item[0])
-		if key != "tool":
+		if key != str(PX_SECTIONS[0][0]):
 			root.add_child(UIKit.hline())
 		var body := UIKit.vbox(8)
 		body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -384,12 +420,11 @@ func _build_drawer_tool(body: VBoxContainer) -> void:
 	px_brush_lbl = UIKit.label("1 px", 13, UIKit.MUTED)
 	body.add_child(px_brush_lbl)
 	px_brush_slider = _drawer_slider(1, 16, 1, 1, px_brush_lbl, _on_px_brush_changed)
-	body.add_child(px_brush_slider)
+	body.add_child(_slider_row(px_brush_slider, 1.0))
 
 	px_fill_check = UIKit.check_box("填充形状", false)
 	px_fill_check.custom_minimum_size = Vector2(0, 42)
 	px_fill_check.toggled.connect(func(p): px_canvas.fill_shapes = p)
-	px_fill_check.visible = false
 	body.add_child(px_fill_check)
 
 	var opt_grid := UIKit.vbox(4)
@@ -520,7 +555,7 @@ func _build_drawer_layer(body: VBoxContainer) -> void:
 	px_layer_opacity = _drawer_slider(0, 100, 1, 100, px_layer_opacity_lbl, _on_layer_opacity_changed)
 	px_layer_opacity.drag_started.connect(func(): px_canvas.begin_layer_opacity_drag(px_canvas.current_layer))
 	px_layer_opacity.drag_ended.connect(func(_c): px_canvas.end_layer_opacity_drag())
-	body.add_child(px_layer_opacity)
+	body.add_child(_slider_row(px_layer_opacity, 5.0))
 
 	var blend_row := UIKit.hbox(6)
 	blend_row.add_child(UIKit.label("混合", 12, UIKit.MUTED))
@@ -590,7 +625,7 @@ func _build_drawer_file(body: VBoxContainer) -> void:
 	px_size_slider = _drawer_slider(8, 256, 8, 64, px_size_lbl, _on_px_size_changed)
 	px_size_slider.drag_started.connect(func(): _size_before_drag = int(round(px_size_slider.value)))
 	px_size_slider.drag_ended.connect(func(_c): _on_px_size_commit())
-	body.add_child(px_size_slider)
+	body.add_child(_slider_row(px_size_slider, 8.0, _on_px_size_commit))
 	body.add_child(_small_action("应用当前尺寸", func(): _on_px_size_commit()))
 
 	body.add_child(UIKit.hline())
@@ -830,7 +865,7 @@ func _rebuild_px_palette() -> void:
 	UIKit.clear_children(px_palette_row)
 	for c in px_canvas.palette:
 		var col: Color = c
-		var dot := _color_dot(col, col.to_rgba32() == px_color.to_rgba32(), _pick_px_color.bind(col), 38)
+		var dot := _color_dot(col, col.to_rgba32() == px_color.to_rgba32(), _pick_px_color.bind(col), 42)
 		dot.tooltip_text = col.to_html(false) + "（点按主色 / 长按副色）"
 		dot.button_down.connect(_begin_dot_hold.bind(col))
 		dot.button_up.connect(_end_dot_hold)
@@ -966,10 +1001,10 @@ func _rebuild_layers_ui() -> void:
 	for i in range(n - 1, -1, -1):
 		var lay: Dictionary = px_canvas.layers[i]
 		var row := UIKit.hbox(4)
-		row.custom_minimum_size = Vector2(0, 32)
+		row.custom_minimum_size = Vector2(0, 42)
 		var visible_on: bool = bool(lay.get("visible", true))
 		var eye := _mini_btn("●" if visible_on else "○", func(): _toggle_layer_visible(i), "显示 / 隐藏图层")
-		eye.custom_minimum_size = Vector2(24, 26)
+		eye.custom_minimum_size = Vector2(24, 42)
 		eye.add_theme_color_override("font_color", UIKit.ACCENT if visible_on else UIKit.FAINT)
 		row.add_child(eye)
 		var th_holder := UIKit.panel(UIKit.CARD2, 4, UIKit.BORDER, 1, Vector4(1, 1, 1, 1))
@@ -979,7 +1014,7 @@ func _rebuild_layers_ui() -> void:
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 				_select_layer(i))
 		var th_rect := TextureRect.new()
-		th_rect.custom_minimum_size = Vector2(26, 26)
+		th_rect.custom_minimum_size = Vector2(26, 42)
 		th_rect.texture = ImageTexture.create_from_image(px_canvas.layer_thumbnail(i, 26, Color("#20242C")))
 		th_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		th_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -989,7 +1024,7 @@ func _rebuild_layers_ui() -> void:
 		var nm := str(lay.get("name", "图层"))
 		var nb := UIKit.button(nm, "tab")
 		nb.icon = null
-		nb.custom_minimum_size = Vector2(0, 28)
+		nb.custom_minimum_size = Vector2(0, 42)
 		nb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		nb.clip_text = true
 		nb.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -1033,7 +1068,7 @@ func _begin_layer_rename(i: int, btn: Button) -> void:
 		return
 	var le := UIKit.line_edit("图层名称")
 	le.text = str(px_canvas.layers[i].get("name", "图层"))
-	le.custom_minimum_size = Vector2(0, 28)
+	le.custom_minimum_size = Vector2(0, 42)
 	le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	le.add_theme_font_size_override("font_size", 12)
 	var col_i: int = btn.get_index()
@@ -1241,26 +1276,17 @@ func _on_px_size_commit() -> void:
 
 
 func _apply_size(target: int) -> void:
-	_restoring = true
-	px_canvas.reset_blank(target, target)
-	_restoring = false
+	if px_canvas == null or (px_canvas.pixel_width == target and px_canvas.pixel_height == target):
+		return
+	# 改变画布尺寸时保留已画内容（可撤销），绝不静默清空作品。
+	var before: Dictionary = px_canvas._doc_snapshot()
+	px_canvas.set_size_px(target, target, true)
+	px_canvas._commit_doc_edit(before)
 	_sync_size_slider()
 	_rebuild_layers_ui()
 	_rebuild_frames_ui()
 	_save_pixel_state()
-	px_status.text = "%d×%d" % [target, target]
-
-
-func _apply_pending_size() -> void:
-	if _pending_size > 0:
-		var t := _pending_size
-		_pending_size = 0
-		_apply_size(t)
-
-
-func _on_size_canceled() -> void:
-	_pending_size = 0
-	_sync_size_slider()
+	px_status.text = "%d×%d · 已保留内容" % [target, target]
 
 
 func _abs_of(raw: String) -> String:
@@ -1285,10 +1311,12 @@ func _pixel_open() -> void:
 	if img.load(abs_path) != OK:
 		notify.emit("无法读取图片：" + raw)
 		return
-	var ow: int = img.get_width()
-	var oh: int = img.get_height()
+	if maxi(img.get_width(), img.get_height()) > 256:
+		notify.emit("图片大于 256px，已切到整图编辑（不静默缩小）")
+		open_image(raw)
+		return
 	_restoring = true
-	px_canvas.load_from_image(img, 256)
+	px_canvas.load_from_image(img)
 	_restoring = false
 	_sync_size_slider()
 	px_path_edit.text = raw
@@ -1296,7 +1324,7 @@ func _pixel_open() -> void:
 	_rebuild_layers_ui()
 	_rebuild_frames_ui()
 	_save_pixel_state()
-	px_status.text = "已打开 %s · %d×%d%s" % [raw, px_canvas.pixel_width, px_canvas.pixel_height, ("（源 %d×%d）" % [ow, oh]) if (ow != px_canvas.pixel_width or oh != px_canvas.pixel_height) else ""]
+	px_status.text = "已打开 %s · %d×%d" % [raw, px_canvas.pixel_width, px_canvas.pixel_height]
 	notify.emit("已载入像素画：" + raw)
 
 
@@ -1378,7 +1406,7 @@ func _build_image_editor() -> void:
 	var top := UIKit.flow(8, 6)
 	path_edit = UIKit.line_edit("res://art/drawing.png")
 	path_edit.text = "res://art/drawing.png"
-	path_edit.custom_minimum_size = Vector2(240, 36)
+	path_edit.custom_minimum_size = Vector2(240, 42)
 	path_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(path_edit)
 	var open_btn := UIKit.button("打开", "secondary", true)
@@ -1402,7 +1430,7 @@ func _build_image_editor() -> void:
 
 	var tools := UIKit.hbox(8)
 	tool_opt = UIKit.option_button()
-	tool_opt.custom_minimum_size = Vector2(104, 36)
+	tool_opt.custom_minimum_size = Vector2(104, 42)
 	for t in [["画笔", "brush"], ["橡皮", "eraser"], ["直线", "line"], ["矩形", "rect"], ["椭圆", "ellipse"]]:
 		tool_opt.add_item(t[0])
 		tool_opt.set_item_metadata(tool_opt.item_count - 1, t[1])
@@ -1413,7 +1441,7 @@ func _build_image_editor() -> void:
 	paint_color_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	tools.add_child(paint_color_row)
 	_img_fill_picker = ColorPickerButton.new()
-	_img_fill_picker.custom_minimum_size = Vector2(28, 28)
+	_img_fill_picker.custom_minimum_size = Vector2(28, 42)
 	_img_fill_picker.edit_alpha = false
 	_img_fill_picker.tooltip_text = "自定义颜色"
 	_img_fill_picker.color_changed.connect(_on_img_picker_changed)
@@ -1423,7 +1451,7 @@ func _build_image_editor() -> void:
 	size_slider.max_value = 48
 	size_slider.step = 1
 	size_slider.value = 4
-	size_slider.custom_minimum_size = Vector2(120, 36)
+	size_slider.custom_minimum_size = Vector2(120, 42)
 	size_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	size_slider.value_changed.connect(_on_size_changed)
 	tools.add_child(size_slider)
@@ -1682,15 +1710,25 @@ func _do_send_to_ai() -> void:
 		if send_popup != null:
 			send_popup.hide()
 		return
-	var res: Dictionary = _export_current_to_project()
+	var res: Dictionary = await _export_current_to_project()
 	if not bool(res.get("ok", false)):
 		notify.emit(str(res.get("error", "无法导出当前画布")))
 		return
 	var note := send_note.text.strip_edges() if send_note != null else ""
 	if send_popup != null:
 		send_popup.hide()
+	_pending_ai_send = {"path": str(res.get("path", "")), "note": note, "kind": str(res.get("kind", "pixel"))}
+	send_confirm.dialog_text = "将把当前画布导出文件发给 AI 助手并立即发起一次请求：\n%s\n\n补充说明：%s\n\n请确认后再发送。" % [str(_pending_ai_send["path"]), note if note != "" else "（无）"]
+	send_confirm.popup_centered(Vector2i(440, 220))
+
+
+func _confirm_send_to_ai() -> void:
+	if _pending_ai_send.is_empty():
+		return
+	var payload := _pending_ai_send
+	_pending_ai_send = {}
 	app.focus_panel_requested.emit("chat")
-	app.ui_request.emit("art_to_ai", {"path": str(res.get("path", "")), "note": note, "kind": str(res.get("kind", "pixel"))})
+	app.ui_request.emit("art_to_ai", payload)
 
 
 # ===========================================================================
@@ -1698,7 +1736,7 @@ func _do_send_to_ai() -> void:
 # ===========================================================================
 
 func _save_current_to_project() -> void:
-	var res: Dictionary = _export_current_to_project()
+	var res: Dictionary = await _export_current_to_project()
 	if bool(res.get("ok", false)):
 		notify.emit("已保存到项目：" + str(res.get("path", "")))
 	else:
@@ -1715,20 +1753,32 @@ func _export_current_to_project() -> Dictionary:
 			raw = raw.get_base_dir().path_join(raw.get_file().get_basename() + ".png")
 		var abs_path := _abs_of(raw)
 		if not Util.is_inside(abs_path, app.project_root):
-			raw = "res://art/pixel.png"
-			abs_path = _abs_of(raw)
+			return {"ok": false, "error": "只能导出到工程目录内（res://）的 PNG 路径：" + raw}
 		var parent := abs_path.get_base_dir()
 		if not DirAccess.dir_exists_absolute(parent):
 			DirAccess.make_dir_recursive_absolute(parent)
-		var img: Image = px_canvas.to_image(1)
+		var scale_f: int = int(px_export_opt.get_item_metadata(maxi(px_export_opt.selected, 0))) if px_export_opt != null else 1
+		var img: Image = px_canvas.to_image(scale_f)
 		var err: int = img.save_png(abs_path)
 		if err != OK:
 			return {"ok": false, "error": "导出像素画失败（%d）" % err}
+		var res_path := Util.abs_to_res(abs_path, app.project_root)
+		var sheet_path := ""
+		if px_canvas.frame_count() > 1:
+			# 多帧作品同时输出精灵表，避免「保存到项目」只落一帧
+			var cols: int = 0
+			if px_sheet_mode_opt != null and px_sheet_mode_opt.selected == 1:
+				cols = int(ceil(sqrt(float(px_canvas.frame_count()))))
+			var sheet: Image = px_canvas.export_spritesheet(scale_f, cols)
+			var sheet_raw := raw.get_basename() + "_sheet.png"
+			var sheet_abs := _abs_of(sheet_raw)
+			if sheet.save_png(sheet_abs) == OK:
+				sheet_path = Util.abs_to_res(sheet_abs, app.project_root)
 		px_path_edit.text = raw
-		px_status.text = "已保存到项目：%s" % raw
+		px_status.text = "已保存到项目：%s · %d×%d%s" % [res_path, img.get_width(), img.get_height(), (" + 精灵表 " + sheet_path) if sheet_path != "" else ""]
 		_save_pixel_state()
 		app.notify_files_changed()
-		return {"ok": true, "path": Util.abs_to_res(abs_path, app.project_root), "kind": "pixel"}
+		return {"ok": true, "path": res_path, "kind": "pixel"}
 	# 整图编辑：导出合成结果
 	var raw2 := path_edit.text.strip_edges()
 	var ext := raw2.get_extension().to_lower()
@@ -1737,14 +1787,18 @@ func _export_current_to_project() -> Dictionary:
 		ext = "png"
 	var abs2 := _abs_of(raw2)
 	if not Util.is_inside(abs2, app.project_root):
-		raw2 = "res://art/image_export.png"
-		ext = "png"
-		abs2 = _abs_of(raw2)
+		return {"ok": false, "error": "只能导出到工程目录内（res://）的图片路径：" + raw2}
 	var parent2 := abs2.get_base_dir()
 	if not DirAccess.dir_exists_absolute(parent2):
 		DirAccess.make_dir_recursive_absolute(parent2)
-	var out: Image = image_board.export_image()
-	if out.get_width() < 8 or out.get_height() < 8:
+	# 光栅化放到工作线程，避免大图导出时编辑器界面卡死数秒
+	var wb = image_board
+	var box: Array = []
+	var tid: int = WorkerThreadPool.add_task(func(): box.append(wb.export_image()))
+	while not WorkerThreadPool.is_task_completed(tid):
+		await get_tree().process_frame
+	var out: Image = box[0] if not box.is_empty() else Image.new()
+	if out.is_empty() or out.get_width() < 8 or out.get_height() < 8:
 		return {"ok": false, "error": "画布太小"}
 	var err2 := OK
 	if ext == "jpg" or ext == "jpeg":

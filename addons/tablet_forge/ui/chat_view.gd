@@ -85,7 +85,7 @@ func build(p_app) -> void:
 func _build_top() -> void:
 	var row := UIKit.hbox(8)
 	session_opt = UIKit.option_button()
-	session_opt.custom_minimum_size = Vector2(150, 38)
+	session_opt.custom_minimum_size = Vector2(150, 42)
 	session_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	session_opt.clip_text = true
 	session_opt.tooltip_text = "切换历史对话"
@@ -635,7 +635,7 @@ func _build_image_buttons(with_inline: bool) -> void:
 func _inline_dot(c: Color, selected: bool) -> Button:
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(22, 22)
+	b.custom_minimum_size = Vector2(22, 36)
 	var border: Color = UIKit.TEXT if selected else Color(1, 1, 1, 0.14)
 	b.add_theme_stylebox_override("normal", UIKit.style(c, 11, border, 2 if selected else 1, Vector4(0, 0, 0, 0)))
 	b.add_theme_stylebox_override("hover", UIKit.style(c.lightened(0.12), 11, UIKit.TEXT, 2, Vector4(0, 0, 0, 0)))
@@ -777,7 +777,7 @@ func _rebuild_music_track_chips() -> void:
 	for i in range(tracks.size()):
 		var tr: Dictionary = tracks[i]
 		var b := UIKit.button(str(i + 1) + " " + str(tr.get("name", "轨道")), "tab")
-		b.custom_minimum_size = Vector2(0, 28)
+		b.custom_minimum_size = Vector2(0, 42)
 		b.add_theme_font_size_override("font_size", 11)
 		b.tooltip_text = "%s · %s" % [str(tr.get("name", "")), str(tr.get("instrument", ""))]
 		if i == _music_track:

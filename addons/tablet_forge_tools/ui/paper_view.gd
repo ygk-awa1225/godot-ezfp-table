@@ -167,7 +167,7 @@ func build(p_app) -> void:
 
 	var size_row := _ctl_row(ev, "画布尺寸")
 	size_opt = UIKit.option_button()
-	size_opt.custom_minimum_size = Vector2(130, 34)
+	size_opt.custom_minimum_size = Vector2(130, 42)
 	for sp in SIZE_PRESETS:
 		size_opt.add_item("%d×%d" % [int(sp[0]), int(sp[1])])
 	size_opt.item_selected.connect(func(_i): _apply_controls())
@@ -175,26 +175,26 @@ func build(p_app) -> void:
 
 	var hz_row := _ctl_row(ev, "地平线位置")
 	horizon_spin = UIKit.spin_box(0.4, 0.82, 0.01, 0.66)
-	horizon_spin.custom_minimum_size = Vector2(86, 34)
+	horizon_spin.custom_minimum_size = Vector2(86, 42)
 	horizon_spin.tooltip_text = "印纹地面从画面高度的这个比例开始（越大地面越多）"
 	horizon_spin.value_changed.connect(func(_v): _apply_controls())
 	hz_row.add_child(horizon_spin)
 
 	var loop_row := _ctl_row(ev, "循环 / 帧率")
 	frames_spin = UIKit.spin_box(1, PaperScene.MAX_FRAMES, 1, 4)
-	frames_spin.custom_minimum_size = Vector2(74, 34)
+	frames_spin.custom_minimum_size = Vector2(74, 42)
 	frames_spin.tooltip_text = "循环总帧数（1 为单帧静态图）"
 	frames_spin.value_changed.connect(func(_v): _apply_controls())
 	loop_row.add_child(frames_spin)
 	fps_spin = UIKit.spin_box(2, 24, 1, 8)
-	fps_spin.custom_minimum_size = Vector2(70, 34)
+	fps_spin.custom_minimum_size = Vector2(70, 42)
 	fps_spin.suffix = "fps"
 	fps_spin.value_changed.connect(func(_v): _apply_controls())
 	loop_row.add_child(fps_spin)
 
 	var mode_row := _ctl_row(ev, "动效模式")
 	mode_opt = UIKit.option_button()
-	mode_opt.custom_minimum_size = Vector2(196, 34)
+	mode_opt.custom_minimum_size = Vector2(196, 42)
 	for mi in MODE_ITEMS:
 		mode_opt.add_item(str(mi[1]))
 	mode_opt.item_selected.connect(func(_i): _apply_controls())
@@ -202,13 +202,13 @@ func build(p_app) -> void:
 
 	var az_row := _ctl_row(ev, "光 方位/高度")
 	az_spin = UIKit.spin_box(0, 355, 5, 142)
-	az_spin.custom_minimum_size = Vector2(82, 34)
+	az_spin.custom_minimum_size = Vector2(82, 42)
 	az_spin.suffix = "°"
 	az_spin.tooltip_text = "光水平方位：0° 从右，90° 从上，180° 从左；决定投影方向"
 	az_spin.value_changed.connect(func(_v): _apply_controls())
 	az_row.add_child(az_spin)
 	elev_spin = UIKit.spin_box(8, 88, 1, 44)
-	elev_spin.custom_minimum_size = Vector2(74, 34)
+	elev_spin.custom_minimum_size = Vector2(74, 42)
 	elev_spin.suffix = "°"
 	elev_spin.tooltip_text = "光仰角：越低投影越长"
 	elev_spin.value_changed.connect(func(_v): _apply_controls())
@@ -216,7 +216,7 @@ func build(p_app) -> void:
 
 	var in_row := _ctl_row(ev, "光强度 / 投影")
 	inten_spin = UIKit.spin_box(0.2, 1.8, 0.05, 1.0)
-	inten_spin.custom_minimum_size = Vector2(88, 34)
+	inten_spin.custom_minimum_size = Vector2(88, 42)
 	inten_spin.tooltip_text = "同时影响纸面明暗与投影深浅/长度"
 	inten_spin.value_changed.connect(func(_v): _apply_controls())
 	in_row.add_child(inten_spin)
@@ -453,7 +453,19 @@ func _render_now() -> void:
 	_set_status("渲染中…")
 	if is_inside_tree():
 		await get_tree().process_frame
-	var res: Dictionary = app.paper_scene.render()
+	var eng = app.paper_scene
+	var res: Dictionary = {}
+	if is_inside_tree():
+		var box: Array = []
+		var tid: int = WorkerThreadPool.add_task(func(): box.append(eng.render()))
+		while not WorkerThreadPool.is_task_completed(tid):
+			if not is_inside_tree():
+				_rendering = false
+				return
+			await get_tree().process_frame
+		res = box[0] if not box.is_empty() else {"ok": false, "error": "渲染线程未返回结果"}
+	else:
+		res = eng.render()
 	_rendering = false
 	if not bool(res.get("ok", false)):
 		_set_status("渲染失败：" + str(res.get("error", "未知错误")))

@@ -45,7 +45,7 @@ func _deferred_setup() -> void:
 		return
 	overlay = CanvasLayer.new()
 	overlay.name = "TabletForgeOverlay"
-	overlay.layer = 120
+	overlay.layer = 140  # 高于五个主屏全屏层 130，主屏全屏时 AI 全屏仍可见
 	overlay.visible = false
 	base.add_child(overlay)
 
@@ -167,9 +167,9 @@ func _open_full_from_menu() -> void:
 func _on_focus_panel_requested(_tab: String) -> void:
 	if app == null:
 		return
-	app.config_store.config["ui"]["mode"] = "half"
-	app.save_config()
-	_apply_mode("half")
+	# 尊重用户当前的全屏 / 半屏选择，不因切标签强制改模式。
+	if _mode != "full":
+		_apply_mode("half")
 	call_deferred("_focus_dock_tab")
 
 

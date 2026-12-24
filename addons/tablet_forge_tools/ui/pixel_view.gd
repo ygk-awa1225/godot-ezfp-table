@@ -173,7 +173,7 @@ func build(p_app) -> void:
 	# 尺寸
 	var size_row := _ctl_row(ev, "画布尺寸")
 	size_opt = UIKit.option_button()
-	size_opt.custom_minimum_size = Vector2(128, 34)
+	size_opt.custom_minimum_size = Vector2(128, 42)
 	for sp in SIZE_PRESETS:
 		size_opt.add_item("%d×%d" % [int(sp[0]), int(sp[1])])
 	size_opt.item_selected.connect(func(_i): _apply_controls())
@@ -182,12 +182,12 @@ func build(p_app) -> void:
 	# 循环
 	var loop_row := _ctl_row(ev, "循环帧 / 帧率")
 	frames_spin = UIKit.spin_box(1, PixelScene.MAX_FRAMES, 1, 4)
-	frames_spin.custom_minimum_size = Vector2(78, 34)
+	frames_spin.custom_minimum_size = Vector2(78, 42)
 	frames_spin.tooltip_text = "循环总帧数（1 为单帧静态图）"
 	frames_spin.value_changed.connect(func(_v): _apply_controls())
 	loop_row.add_child(frames_spin)
 	fps_spin = UIKit.spin_box(2, 24, 1, 6)
-	fps_spin.custom_minimum_size = Vector2(72, 34)
+	fps_spin.custom_minimum_size = Vector2(72, 42)
 	fps_spin.suffix = "fps"
 	fps_spin.tooltip_text = "循环播放帧率"
 	fps_spin.value_changed.connect(func(_v): _apply_controls())
@@ -196,13 +196,13 @@ func build(p_app) -> void:
 	# 主光
 	var key_row := _ctl_row(ev, "主光 方位/高度")
 	az_spin = UIKit.spin_box(0, 355, 5, 135)
-	az_spin.custom_minimum_size = Vector2(82, 34)
+	az_spin.custom_minimum_size = Vector2(82, 42)
 	az_spin.suffix = "°"
 	az_spin.tooltip_text = "主光水平方位：0° 从右侧来，90° 从上方来，180° 从左侧来"
 	az_spin.value_changed.connect(func(_v): _apply_controls())
 	key_row.add_child(az_spin)
 	elev_spin = UIKit.spin_box(5, 85, 1, 26)
-	elev_spin.custom_minimum_size = Vector2(74, 34)
+	elev_spin.custom_minimum_size = Vector2(74, 42)
 	elev_spin.suffix = "°"
 	elev_spin.tooltip_text = "主光仰角：越高越接近顶光，越低越像黄昏长影"
 	elev_spin.value_changed.connect(func(_v): _apply_controls())
@@ -210,11 +210,11 @@ func build(p_app) -> void:
 
 	var keyi_row := _ctl_row(ev, "主光强度 / 颜色")
 	key_i_spin = UIKit.spin_box(0, 2.5, 0.05, 0.95)
-	key_i_spin.custom_minimum_size = Vector2(88, 34)
+	key_i_spin.custom_minimum_size = Vector2(88, 42)
 	key_i_spin.value_changed.connect(func(_v): _apply_controls())
 	keyi_row.add_child(key_i_spin)
 	key_color_btn = ColorPickerButton.new()
-	key_color_btn.custom_minimum_size = Vector2(36, 34)
+	key_color_btn.custom_minimum_size = Vector2(36, 42)
 	key_color_btn.edit_alpha = false
 	key_color_btn.tooltip_text = "主光颜色"
 	key_color_btn.color_changed.connect(func(_c): _apply_controls())
@@ -222,32 +222,32 @@ func build(p_app) -> void:
 
 	var fill_row := _ctl_row(ev, "填充光强度")
 	fill_i_spin = UIKit.spin_box(0, 2, 0.05, 0.32)
-	fill_i_spin.custom_minimum_size = Vector2(96, 34)
+	fill_i_spin.custom_minimum_size = Vector2(96, 42)
 	fill_i_spin.tooltip_text = "来自主光反方向的冷色补光，避免暗面死黑"
 	fill_i_spin.value_changed.connect(func(_v): _apply_controls())
 	fill_row.add_child(fill_i_spin)
 
 	var amb_row := _ctl_row(ev, "环境光强度")
 	amb_spin = UIKit.spin_box(0, 1.5, 0.05, 0.48)
-	amb_spin.custom_minimum_size = Vector2(96, 34)
+	amb_spin.custom_minimum_size = Vector2(96, 42)
 	amb_spin.value_changed.connect(func(_v): _apply_controls())
 	amb_row.add_child(amb_spin)
 
 	var haze_row := _ctl_row(ev, "雾浓度")
 	haze_spin = UIKit.spin_box(0, 0.9, 0.02, 0.15)
-	haze_spin.custom_minimum_size = Vector2(96, 34)
+	haze_spin.custom_minimum_size = Vector2(96, 42)
 	haze_spin.tooltip_text = "按图层深度混合氛围雾色（越远越浓）"
 	haze_spin.value_changed.connect(func(_v): _apply_controls())
 	haze_row.add_child(haze_spin)
 
 	var bloom_row := _ctl_row(ev, "泛光强度")
 	bloom_spin = UIKit.spin_box(0, 1.5, 0.05, 0.45)
-	bloom_spin.custom_minimum_size = Vector2(96, 34)
+	bloom_spin.custom_minimum_size = Vector2(96, 42)
 	bloom_spin.tooltip_text = "亮部（发光材质、灯、太阳）向四周溢出的柔光"
 	bloom_spin.value_changed.connect(func(_v): _apply_controls())
 	bloom_row.add_child(bloom_spin)
 
-	var toggles := UIKit.flow(8, 4)
+	var toggles := UIKit.vbox(2)
 	snap_check = UIKit.check_box("色板吸附", true)
 	snap_check.tooltip_text = "把每个像素吸附到下方色板中最近的颜色（色板外像素应为 0）"
 	snap_check.toggled.connect(func(_on): _apply_controls())
@@ -263,7 +263,7 @@ func build(p_app) -> void:
 
 	var pal_row := _ctl_row(ev, "色板")
 	palette_opt = UIKit.option_button()
-	palette_opt.custom_minimum_size = Vector2(178, 34)
+	palette_opt.custom_minimum_size = Vector2(178, 42)
 	for pp in PixelScene.PALETTE_PRESETS:
 		palette_opt.add_item(str(pp[0]))
 	palette_opt.item_selected.connect(_on_palette_preset)
@@ -408,7 +408,7 @@ func _refresh_palette_swatches(pal: Array) -> void:
 	for c in pal:
 		var sw := ColorRect.new()
 		sw.color = Color.from_string(str(c), Color("#b13e53"))
-		sw.custom_minimum_size = Vector2(18, 18)
+		sw.custom_minimum_size = Vector2(36, 36)
 		sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		palette_flow.add_child(sw)
 
@@ -512,7 +512,19 @@ func _render_now() -> void:
 	_set_status("渲染中…")
 	if is_inside_tree():
 		await get_tree().process_frame
-	var res: Dictionary = app.pixel_scene.render()
+	var eng = app.pixel_scene
+	var res: Dictionary = {}
+	if is_inside_tree():
+		var box: Array = []
+		var tid: int = WorkerThreadPool.add_task(func(): box.append(eng.render()))
+		while not WorkerThreadPool.is_task_completed(tid):
+			if not is_inside_tree():
+				_rendering = false
+				return
+			await get_tree().process_frame
+		res = box[0] if not box.is_empty() else {"ok": false, "error": "渲染线程未返回结果"}
+	else:
+		res = eng.render()
 	_rendering = false
 	if not bool(res.get("ok", false)):
 		_set_status("渲染失败：" + str(res.get("error", "未知错误")))

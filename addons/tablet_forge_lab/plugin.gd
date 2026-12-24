@@ -72,11 +72,11 @@ func _enter_tree() -> void:
 
 func _select_lab_as_main_screen() -> void:
 	# 是否默认进「开发」由设置页 startup.start_in_lab 控制（默认开启）。
-	if app != null and not bool(app.app_setting("start_in_lab", true)):
+	if app != null and not bool(app.app_setting("start_in_lab", false)):
 		return
 	# 编辑器会在插件进入后恢复上次布局（可能切回原生 2D/3D），等布局就绪再切回开发页。
 	await get_tree().process_frame
-	await get_tree().create_timer(1.0).timeout
+	await get_tree().create_timer(0.35).timeout
 	if is_inside_tree() and root != null and is_instance_valid(root):
 		EditorInterface.set_main_screen_editor("开发")
 

@@ -491,7 +491,7 @@ func _build_limits() -> void:
 	for f in fields:
 		var key := str(f[0])
 		var sp := UIKit.spin_box(float(f[2]), float(f[3]), float(f[4]), float(lim.get(key, 0)))
-		sp.custom_minimum_size = Vector2(160, 38)
+		sp.custom_minimum_size = Vector2(160, 42)
 		sp.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		if key.ends_with("cost"):
 			sp.step = 0.1
@@ -1147,20 +1147,24 @@ func _build_module_switches() -> void:
 
 
 func _plugin_switch_row(title: String, desc: String, on: bool, can_toggle: bool, cfg: String) -> Control:
-	var row := UIKit.vbox(3)
+	var row := UIKit.vbox(2)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var top := UIKit.hbox(8)
+	top.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var tv := UIKit.vbox(2)
 	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tv.add_child(UIKit.label(title, 13, UIKit.TEXT))
-	var dl := UIKit.label(desc, 10, UIKit.MUTED, true)
-	dl.clip_text = true
-	tv.add_child(dl)
 	top.add_child(tv)
 	if can_toggle:
 		var btn := UIKit.button("停用" if on else "启用", "secondary" if on else "primary", true)
-		btn.custom_minimum_size = Vector2(62, 38)
+		btn.custom_minimum_size = Vector2(62, 42)
+		btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 		btn.tooltip_text = ("停用「%s」" if on else "启用「%s」") % title
 		btn.pressed.connect(func():
+			# 停用 AI 助手自身会立即释放本面板；延后到当前调用栈结束后执行，且不再触碰 UI。
+			if cfg == "res://addons/tablet_forge/plugin.cfg" and on:
+				call_deferred("_toggle_ai_plugin_off", cfg)
+				return
 			var now: bool = _set_module_plugin_enabled(cfg, not on)
 			notify.emit("「%s」已%s" % [title, "启用" if now else "停用"])
 			call_deferred("_refresh_after_plugin_toggle")
@@ -1169,9 +1173,19 @@ func _plugin_switch_row(title: String, desc: String, on: bool, can_toggle: bool,
 	else:
 		var chip := UIKit.chip("常开", UIKit.MUTED, UIKit.BG, UIKit.BORDER_SOFT)
 		chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		chip.size_flags_horizontal = Control.SIZE_SHRINK_END
 		top.add_child(chip)
 	row.add_child(top)
+	var dl := UIKit.label(desc, 10, UIKit.MUTED, true)
+	dl.clip_text = true
+	dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(dl)
 	return row
+
+
+func _toggle_ai_plugin_off(cfg: String) -> void:
+	_set_module_plugin_enabled(cfg, false)
 
 
 func _refresh_after_plugin_toggle() -> void:
@@ -1281,7 +1295,7 @@ func _build_background() -> void:
 		notify.emit("切后台自动保存已%s" % ("开启" if on else "关闭"))
 	)
 	checks.add_child(autosave_check)
-	var start_lab_check := UIKit.check_box("打开编辑器默认进入「开发」页", bool(cfg_start.get("start_in_lab", true)))
+	var start_lab_check := UIKit.check_box("默认切回「开发」页（保留上次主屏）", bool(cfg_start.get("start_in_lab", false)))
 	start_lab_check.toggled.connect(func(on: bool):
 		_ensure_startup_cfg()["start_in_lab"] = on
 		app.save_config()
@@ -1423,7 +1437,7 @@ func _build_vcmds() -> void:
 		var k := str(it[0])
 		var cb := UIKit.check_box(str(it[1]), k == "read")
 		cb.tooltip_text = str(it[2])
-		cb.custom_minimum_size = Vector2(0, 36)
+		cb.custom_minimum_size = Vector2(0, 42)
 		pm.add_child(cb)
 		vcmd_perm_checks[k] = cb
 	content.add_child(pm)

@@ -127,7 +127,7 @@ func _build_header() -> void:
 	var row := UIKit.hbox(10)
 	var mark := PanelContainer.new()
 	mark.add_theme_stylebox_override("panel", UIKit.style(UIKit.ACCENT, 9, Color(0, 0, 0, 0), 0, Vector4(0, 0, 0, 0)))
-	mark.custom_minimum_size = Vector2(32, 32)
+	mark.custom_minimum_size = Vector2(32, 42)
 	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var ml := UIKit.label("像", 16, UIKit.ON_ACCENT)
 	ml.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

@@ -468,6 +468,10 @@ func export_scene(id: String, res_path: String) -> Dictionary:
 	var w := int(lv.get("width", 0))
 	var h := int(lv.get("height", 0))
 	var tiles: Array = lv.get("tiles", [])
+	var collision_root := StaticBody2D.new()
+	collision_root.name = "TileCollision"
+	root.add_child(collision_root)
+	collision_root.owner = root
 	# 按行做同色合并，减少节点数
 	var tile_nodes := 0
 	for y in range(h):
@@ -487,6 +491,12 @@ func export_scene(id: String, res_path: String) -> Dictionary:
 			poly.position = Vector2(x * ts, y * ts)
 			root.add_child(poly)
 			poly.owner = root
+			var cp := CollisionPolygon2D.new()
+			cp.name = "C_" + poly.name
+			cp.polygon = poly.polygon
+			cp.position = poly.position
+			collision_root.add_child(cp)
+			cp.owner = root
 			tile_nodes += 1
 			x += run
 	var obj_nodes := 0
@@ -509,6 +519,11 @@ func export_scene(id: String, res_path: String) -> Dictionary:
 		mk.add_child(dot)
 		dot.owner = root
 		obj_nodes += 1
+	var cam := Camera2D.new()
+	cam.name = "LevelCamera"
+	cam.position = Vector2(float(w) * float(ts) * 0.5, float(h) * float(ts) * 0.5)
+	root.add_child(cam)
+	cam.owner = root
 	var packed := PackedScene.new()
 	var perr := packed.pack(root)
 	if root.get_parent() != null:

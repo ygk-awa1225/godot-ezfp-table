@@ -176,7 +176,7 @@ func list_merged(sfx_items: Array, level_items: Array) -> Array:
 	return out
 
 
-func export_code(sfx_items: Array, level_items: Array) -> Dictionary:
+func export_code(sfx_items: Array, level_items: Array, allow_overwrite: bool = true) -> Dictionary:
 	last_error = ""
 	if project_root == "":
 		return {"ok": false, "error": "未设置项目根目录"}
@@ -285,6 +285,13 @@ static func play(parent: Node, id: String, volume_scale: float = 1.0, pitch_scal
 ''' % JSON.stringify(sfx_map, "\t")
 	var ns_abs := scripts_dir.path_join("pf_namespace.gd")
 	var au_abs := scripts_dir.path_join("pf_audio.gd")
+	if not allow_overwrite:
+		if FileAccess.file_exists(ns_abs) and FileAccess.get_file_as_string(ns_abs) != ns_code:
+			return {"ok": false, "error": "scripts/pf_namespace.gd 已被手工修改，自动导出不覆盖；请点「导出脚本」手动更新", "needs_confirm": true}
+		if FileAccess.file_exists(au_abs) and FileAccess.get_file_as_string(au_abs) != audio_code:
+			return {"ok": false, "error": "scripts/pf_audio.gd 已被手工修改，自动导出不覆盖；请点「导出脚本」手动更新", "needs_confirm": true}
+		if FileAccess.file_exists(ns_abs) and FileAccess.file_exists(au_abs):
+			return {"ok": true, "count": entries.size(), "sfx_count": sfx_map.size(), "unchanged": true}
 	var f1 := FileAccess.open(ns_abs, FileAccess.WRITE)
 	if f1 == null:
 		return {"ok": false, "error": "无法写入 scripts/pf_namespace.gd"}

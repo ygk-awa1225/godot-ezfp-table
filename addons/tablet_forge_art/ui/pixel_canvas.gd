@@ -199,9 +199,7 @@ func set_size_px(w: int, h: int, preserve: bool = false) -> void:
 		_refresh_composite()
 	else:
 		_reset_image(nw, nh)
-	undo_stack.clear()
-	redo_stack.clear()
-	_active_rec = null
+	# 保留内容调整尺寸也允许撤销/重做；不清空历史栈，由调用方 _commit_doc_edit 记录。
 	has_sel = false
 	sel_rect = Rect2i()
 	_move_clear()

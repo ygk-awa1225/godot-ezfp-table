@@ -22,7 +22,7 @@ var _sb: StyleBoxFlat = null
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(104, 30)
+	custom_minimum_size = Vector2(104, 42)
 	size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_sb = StyleBoxFlat.new()

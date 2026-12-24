@@ -1,7 +1,7 @@
 # 像素工坊 Pixel Forge
 
 [![Godot 4.7.x](https://img.shields.io/badge/Godot-4.7.x-478cbf?logo=godotengine)](https://godotengine.org/)
-[![Version](https://img.shields.io/badge/version-0.0.2.202612242006-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.0.2.202612242148-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-平板%20%2F%20桌面-orange)](#安装)
 
@@ -16,10 +16,10 @@
 | AI 助手 | 右侧停靠面板 + 全屏专注浮层（在检查器同区显示为「AI 助手」页签）；对话区可内嵌可编辑画布 / 卷帘，改文件走严格权限审批与沙箱回滚；支持上下文裁剪 / 摘要、费用上限、按需增量快照 |
 | 内置 AI Skills | 仅供 AI 按需读取的生成类专家技能：**pixelcore**（像素画/场景生成）、**papercraft**（纸艺立体书生成）、**atlas**（精灵/背景/动画/图块/UI 图标/角色一致性/3D/PBR/抠图等素材生成）；系统提示只给目录，AI 用 `skill_list / skill_read / skill_search` 按需分段读全文 |
 | 开发页（默认主页面） | 顶栏「开发」：首标签「项目」维护项目主要内容与 14 项设计规格（AI 每轮按它工作），工作台画布拆节点、记想法 + 参考图标注；「AI」标签为开发助手对话与 AI 标注/整理流程；「统计」汇总步骤 / 标注 / 守则进度与过程计数 |
-| 画板 | 像素画工作室 + 整图编辑：**右侧「工具 / 颜色 / 图层 / 动画 / 文件」五个栏目常驻展开**（不弹抽屉、不折叠）；顶栏「保存到项目」直接把 PNG 导出到 `res://`，「发送给 AI」把当前画布连同补充说明交给右侧 AI 助手；真像素层、混合模式、帧时间轴、洋葱皮、镜像对称、调色板预设、选区变换、渐变与精灵表导出 |
-| 配乐 | 触控轨道编辑器：`Main 主旋律` 与「旋律 1..N」是统一高度、统一步数的轨道行，按住拖入编排、长按打开卷帘；卷帘覆盖完整 MIDI 0–127 音域（可视窗 + 纵向音域滑块，底部横向时间滑块）；调式锁定、每轨包络、自由步 A/B 循环、21 种旋律音色 + 16 件鼓、双声道、WAV/MIDI 导入导出 |
-| 3D 白盒 | 顶栏「3D」：点选/拖动/旋转/缩放体块（box / sphere / cylinder / capsule / plane / prism），导出可继续细化的 `.tscn` |
-| 工具链 | 顶栏「工具」：**音效**（导入/试听/调参，`sfx.<id>` 引用）、**关卡**（瓦片 + 实体快速关卡编辑器，导出 `.tscn/.json`）、**命名空间**（生成 `pf_namespace.gd` / `pf_audio.gd`）、**像素场景**（pixelcore 风格声明式渲染 + 自检 + PNG/精灵表）、**纸艺场景**（papercraft 风格折纸立体书场景 + 自检 + PNG/精灵表） |
+| 画板 | 像素画工作室 + 整图编辑：**右侧「颜色 / 工具 / 图层 / 动画 / 文件」五个栏目常驻展开**（颜色首屏可见，不弹抽屉、不折叠，窄屏自适应压缩侧栏保住画布宽度）；滑块配触屏步进按钮，改变画布尺寸**保留已画内容且可撤销**；顶栏「保存到项目」按导出倍率输出 PNG、多帧同时输出精灵表，「发送给 AI」先确认再发起请求；真像素层、混合模式、帧时间轴、洋葱皮、镜像对称、选区变换、渐变与精灵表导出 |
+| 配乐 | 触控轨道编辑器：`Main 主旋律` 与「旋律 1..N」是统一高度、统一步数的轨道行，按住拖入编排、长按打开卷帘；卷帘覆盖完整 MIDI 0–127 音域（加宽纵向音域滑块 + 加高横向时间滑块），**卷帘与编排支持双指捏合缩放与平移**；调式锁定、每轨包络、自由步 A/B 循环、21 种旋律音色 + 16 件鼓、双声道、WAV/MIDI 导入导出 |
+| 3D 白盒 | 顶栏「3D 白盒」（与 Godot 原生「3D」区分）：点选/拖动/旋转/缩放体块（box / sphere / cylinder / capsule / plane / prism），**单指旋转、双指捏合缩放与平移**；导出带 `StaticBody3D` / `CollisionShape3D` / `Camera3D` / `DirectionalLight3D` 的可运行 `.tscn` |
+| 工具链 | 顶栏「工具」：**音效**（导入/试听/调参，`sfx.<id>` 引用）、**关卡**（瓦片 + 实体快速关卡编辑器，导出带 `StaticBody2D` / `CollisionPolygon2D` / `Camera2D` 的 `.tscn` 与 `.json`）、**命名空间**（生成 `pf_namespace.gd` / `pf_audio.gd`，自动导出不覆盖手改脚本，手动导出才覆盖）、**像素场景**（pixelcore 风格声明式渲染 + 自检 + PNG/精灵表）、**纸艺场景**（papercraft 风格折纸立体书场景 + 自检 + PNG/精灵表）；场景渲染在后台线程执行，不卡编辑器 |
 | 素材质检 | 按 atlas 规范：`asset_inspect`（透明/包围盒/留白/色板/无缝平铺/2 的幂）、`asset_greenscreen`（绿幕抠图去溢色）、`asset_slice_sheet`（均匀网格精灵表切片） |
 | AI 设置 | 模型与计费、上下文/预算、默认注入句子、全部插件（实时开关各独立插件 + 界面大小 / 字体包 / 自定义字体文件 / 屏幕常亮 / 切后台保存 / 默认进入开发页 / 触屏自动全屏）、权限与高危（AI 权限「完全 / 默认 / 无」+ 按插件开放 AI 修改）、AI 功能开关、虚拟命令、MCP 配置与文档、资源导入、关于 |
 
@@ -32,7 +32,7 @@
 | `tablet_forge_lab/` | 像素开发 | 顶栏「开发」主屏幕：项目内容 / 工作台画布 / AI / 统计 |
 | `tablet_forge_art/` | 像素画板 | 顶栏「画板」主屏幕：右侧常驻栏目 + 保存到项目 / 发送给 AI + 整图编辑 |
 | `tablet_forge_music/` | 像素配乐 | 顶栏「配乐」主屏幕：触控轨道编辑器 + 完整音域卷帘 + 属性抽屉 |
-| `tablet_forge_3d/` | 像素 3D 白盒 | 顶栏「3D」主屏幕：体块编辑、拖拽旋转、导出场景 |
+| `tablet_forge_3d/` | 像素 3D 白盒 | 顶栏「3D 白盒」主屏幕：体块编辑、单指旋转 / 双指缩放、导出带碰撞相机灯光的场景 |
 | `tablet_forge_tools/` | 像素工具链 | 顶栏「工具」主屏幕：音效 / 关卡 / 命名空间 / 像素场景 / 纸艺场景 |
 
 每个功能插件都是独立 `EditorPlugin`，互不直接引用；它们只共享 `tablet_forge_core` 的公共库，并通过 `App`（`AppScript.shared()`）单例与信号通信：`open_tool`（打开主屏幕）、`ui_request`（`ai_artifact` / `ai_settings` / `art_to_ai` 等）、`focus_panel_requested`、`files_changed`、`ui_scale_changed`、`ui_font_changed`。

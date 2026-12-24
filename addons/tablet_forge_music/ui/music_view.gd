@@ -74,6 +74,7 @@ var len_buttons: Dictionary = {}
 var len_row_hint: Label
 var _pending_inst: String = ""
 var _inst_confirm_dialog: ConfirmationDialog
+var _track_remove_confirm: ConfirmationDialog
 var vol_slider: HSlider
 var vol_label: Label
 var mute_btn: Button
@@ -295,7 +296,7 @@ func build(p_app) -> void:
 	mode_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(mode_lbl)
 	play_btn = UIKit.button("播放", "primary")
-	play_btn.custom_minimum_size = Vector2(78, 36)
+	play_btn.custom_minimum_size = Vector2(78, 42)
 	play_btn.tooltip_text = "播放 / 停止（空格）：播放全部轨道；开启循环区间后只循环 A–B"
 	play_btn.pressed.connect(_toggle_play)
 	top.add_child(play_btn)
@@ -319,7 +320,7 @@ func build(p_app) -> void:
 	export_btn.pressed.connect(_on_export)
 	top.add_child(export_btn)
 	fs_btn = UIKit.button("全屏", "secondary", true)
-	fs_btn.custom_minimum_size = Vector2(52, 34)
+	fs_btn.custom_minimum_size = Vector2(52, 42)
 	fs_btn.tooltip_text = "全屏配乐工作台（盖住编辑器两侧面板）；再点或按 Esc 退出"
 	fs_btn.pressed.connect(func(): fullscreen_requested.emit(not is_fullscreen))
 	top.add_child(fs_btn)
@@ -339,7 +340,7 @@ func build(p_app) -> void:
 	top.add_child(redo_btn)
 	metro_btn = UIKit.button("节拍", "tab", true, "sine")
 	metro_btn.toggle_mode = true
-	metro_btn.custom_minimum_size = Vector2(58, 34)
+	metro_btn.custom_minimum_size = Vector2(58, 42)
 	metro_btn.tooltip_text = "节拍器：播放时每拍响一下（每 16 步第一拍重音）；不影响导出"
 	metro_btn.toggled.connect(_on_metro_toggled)
 	top.add_child(metro_btn)
@@ -468,7 +469,7 @@ func build(p_app) -> void:
 	roll_tools.add_child(roll_title_lbl)
 	roll_tools.add_child(UIKit.label("步长", 11, UIKit.MUTED))
 	step_len_dec = UIKit.button("−", "secondary", true)
-	step_len_dec.custom_minimum_size = Vector2(34, 32)
+	step_len_dec.custom_minimum_size = Vector2(34, 42)
 	step_len_dec.tooltip_text = "步长 −1：没选音符时改新音符步长；点选了已有音符时微调它的时值"
 	step_len_dec.pressed.connect(_on_step_len_step.bind(-1))
 	roll_tools.add_child(step_len_dec)
@@ -478,7 +479,7 @@ func build(p_app) -> void:
 	step_len_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	roll_tools.add_child(step_len_lbl)
 	step_len_inc = UIKit.button("＋", "secondary", true)
-	step_len_inc.custom_minimum_size = Vector2(34, 32)
+	step_len_inc.custom_minimum_size = Vector2(34, 42)
 	step_len_inc.tooltip_text = "步长 +1：没选音符时改新音符步长；点选了已有音符时微调它的时值"
 	step_len_inc.pressed.connect(_on_step_len_step.bind(1))
 	roll_tools.add_child(step_len_inc)
@@ -492,7 +493,7 @@ func build(p_app) -> void:
 	vel_toggle_btn = UIKit.button("力度", "tab")
 	vel_toggle_btn.toggle_mode = true
 	vel_toggle_btn.button_pressed = false
-	vel_toggle_btn.custom_minimum_size = Vector2(52, 32)
+	vel_toggle_btn.custom_minimum_size = Vector2(52, 42)
 	vel_toggle_btn.tooltip_text = "展开 / 收起底部力度通道（默认收起）"
 	vel_toggle_btn.toggled.connect(_on_vel_toggle)
 	roll_tools.add_child(vel_toggle_btn)
@@ -528,9 +529,13 @@ func build(p_app) -> void:
 	piano_roll.show_velocity = false
 	piano_roll.drum_edits.connect(_on_roll_drum_edits)
 	piano_roll.view_changed.connect(_on_roll_view_changed)
+	piano_roll.pan_y_request.connect(func(dy: float):
+		if pitch_vbar != null:
+			pitch_vbar.value = clampf(pitch_vbar.value + dy * 0.25, pitch_vbar.min_value, pitch_vbar.max_value)
+	)
 	grid_scroll.add_child(piano_roll)
 	pitch_vbar = VScrollBar.new()
-	pitch_vbar.custom_minimum_size = Vector2(18, 0)
+	pitch_vbar.custom_minimum_size = Vector2(44, 0)
 	pitch_vbar.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	pitch_vbar.min_value = 0
 	pitch_vbar.step = 1
@@ -540,7 +545,7 @@ func build(p_app) -> void:
 	pitch_vbar.value_changed.connect(_on_pitch_vbar_changed)
 	roll_stage.add_child(pitch_vbar)
 	roll_hbar = HScrollBar.new()
-	roll_hbar.custom_minimum_size = Vector2(0, 16)
+	roll_hbar.custom_minimum_size = Vector2(0, 42)
 	roll_hbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	roll_hbar.min_value = 0
 	roll_hbar.step = 1
@@ -571,7 +576,7 @@ func build(p_app) -> void:
 	duty_slider.max_value = 50
 	duty_slider.step = 1
 	duty_slider.value = 0
-	duty_slider.custom_minimum_size = Vector2(150, 30)
+	duty_slider.custom_minimum_size = Vector2(150, 42)
 	duty_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	duty_slider.tooltip_text = "方波 / 脉冲波的占空比；滑块拉到 0 表示使用音色预设（方波 50%、脉冲25 25%、脉冲12 12.5%）"
 	duty_slider.value_changed.connect(_on_duty_changed)
@@ -595,7 +600,7 @@ func build(p_app) -> void:
 	var row1 := UIKit.flow(10, 4)
 	row1.add_child(UIKit.label("音色", 12, UIKit.MUTED))
 	inst_btn = UIKit.button("拨弦 pluck", "secondary")
-	inst_btn.custom_minimum_size = Vector2(148, 34)
+	inst_btn.custom_minimum_size = Vector2(148, 42)
 	inst_btn.tooltip_text = "当前轨道的音色；点一下在右侧属性面板打开「音色」节，平铺点选并看波形预览"
 	inst_btn.pressed.connect(func(): _on_drawer_tab("inst"))
 	row1.add_child(inst_btn)
@@ -605,7 +610,7 @@ func build(p_app) -> void:
 	vol_slider.max_value = 150
 	vol_slider.step = 1
 	vol_slider.value = 100
-	vol_slider.custom_minimum_size = Vector2(120, 30)
+	vol_slider.custom_minimum_size = Vector2(120, 42)
 	vol_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vol_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	vol_slider.value_changed.connect(_on_volume_changed)
@@ -622,7 +627,7 @@ func build(p_app) -> void:
 	pan_slider.max_value = 100
 	pan_slider.step = 1
 	pan_slider.value = 0
-	pan_slider.custom_minimum_size = Vector2(110, 30)
+	pan_slider.custom_minimum_size = Vector2(110, 42)
 	pan_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	pan_slider.tooltip_text = "左右声像：-100 全左 / 0 居中 / +100 全右（只影响当前轨道）"
 	pan_slider.value_changed.connect(_on_pan_changed)
@@ -634,13 +639,13 @@ func build(p_app) -> void:
 	row1.add_child(pan_label)
 	mute_btn = UIKit.button("静音", "tab")
 	mute_btn.toggle_mode = true
-	mute_btn.custom_minimum_size = Vector2(52, 30)
+	mute_btn.custom_minimum_size = Vector2(52, 42)
 	mute_btn.add_theme_font_size_override("font_size", 12)
 	mute_btn.toggled.connect(_on_mute_toggled)
 	row1.add_child(mute_btn)
 	solo_btn = UIKit.button("独奏", "tab")
 	solo_btn.toggle_mode = true
-	solo_btn.custom_minimum_size = Vector2(52, 30)
+	solo_btn.custom_minimum_size = Vector2(52, 42)
 	solo_btn.add_theme_font_size_override("font_size", 12)
 	solo_btn.tooltip_text = "只播放独奏轨道"
 	solo_btn.toggled.connect(_on_solo_toggled)
@@ -654,7 +659,7 @@ func build(p_app) -> void:
 	for citem in CHORD_OPTS:
 		var ckey := str(citem[0])
 		var cb := UIKit.button(str(citem[1]), "tab")
-		cb.custom_minimum_size = Vector2(0, 30)
+		cb.custom_minimum_size = Vector2(0, 42)
 		cb.add_theme_font_size_override("font_size", 11)
 		cb.tooltip_text = "单音自动叠成「%s」；卷帘里手动叠了多个音时以手写和弦为准" % str(citem[1])
 		cb.pressed.connect(_on_chord_type_pressed.bind(ckey))
@@ -669,7 +674,7 @@ func build(p_app) -> void:
 	sample_edit = UIKit.line_edit("res://audio/sample.wav")
 	sample_edit.text = ""
 	sample_edit.placeholder_text = "WAV 路径，例如 res://audio/kick.wav"
-	sample_edit.custom_minimum_size = Vector2(220, 32)
+	sample_edit.custom_minimum_size = Vector2(220, 42)
 	sample_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sample_edit.text_submitted.connect(func(_t): _commit_sample_path())
 	sample_edit.focus_exited.connect(_commit_sample_path)
@@ -683,7 +688,7 @@ func build(p_app) -> void:
 	sampler_row.add_child(aud_sample_btn)
 	sampler_row.add_child(UIKit.label("根音", 12, UIKit.MUTED))
 	var root_dec := UIKit.button("−", "secondary", true)
-	root_dec.custom_minimum_size = Vector2(32, 32)
+	root_dec.custom_minimum_size = Vector2(32, 42)
 	root_dec.tooltip_text = "采样根音降低一个半音"
 	root_dec.pressed.connect(_on_sample_root_step.bind(-1))
 	sampler_row.add_child(root_dec)
@@ -693,12 +698,12 @@ func build(p_app) -> void:
 	sample_root_label.tooltip_text = "采样原始音高（C4 表示样本按 C4 播放不变调）"
 	sampler_row.add_child(sample_root_label)
 	var root_inc := UIKit.button("＋", "secondary", true)
-	root_inc.custom_minimum_size = Vector2(32, 32)
+	root_inc.custom_minimum_size = Vector2(32, 42)
 	root_inc.tooltip_text = "采样根音升高一个半音"
 	root_inc.pressed.connect(_on_sample_root_step.bind(1))
 	sampler_row.add_child(root_inc)
 	sample_loop_check = UIKit.check_box("循环", false)
-	sample_loop_check.custom_minimum_size = Vector2(0, 28)
+	sample_loop_check.custom_minimum_size = Vector2(0, 42)
 	sample_loop_check.add_theme_font_size_override("font_size", 12)
 	sample_loop_check.tooltip_text = "按住音符时循环采样（适合持续音）"
 	sample_loop_check.toggled.connect(_on_sample_loop_toggled)
@@ -710,14 +715,14 @@ func build(p_app) -> void:
 	var row2 := UIKit.flow(6, 4)
 	row2.add_child(UIKit.label("力度", 12, UIKit.MUTED))
 	vel_spin = UIKit.spin_box(1, 127, 1, 100)
-	vel_spin.custom_minimum_size = Vector2(78, 34)
+	vel_spin.custom_minimum_size = Vector2(78, 42)
 	vel_spin.tooltip_text = "新音符的力度；选中音符时修改其力度"
 	vel_spin.value_changed.connect(_on_vel_changed)
 	row2.add_child(vel_spin)
 	row2.add_child(UIKit.label("移调", 12, UIKit.MUTED))
 	for tj in [[-12, "-12"], [-1, "-1"], [1, "+1"], [12, "+12"]]:
 		var tb := UIKit.button(tj[1], "secondary", true)
-		tb.custom_minimum_size = Vector2(34, 30)
+		tb.custom_minimum_size = Vector2(34, 42)
 		tb.add_theme_font_size_override("font_size", 11)
 		tb.tooltip_text = "整轨移调 %d 半音" % int(tj[0])
 		tb.pressed.connect(_transpose_current.bind(int(tj[0])))
@@ -737,7 +742,7 @@ func build(p_app) -> void:
 	len_row.add_child(UIKit.label("时值", 12, UIKit.MUTED))
 	for lv in LEN_OPTS:
 		var lb := UIKit.button(str(lv), "tab")
-		lb.custom_minimum_size = Vector2(36, 30)
+		lb.custom_minimum_size = Vector2(36, 42)
 		lb.add_theme_font_size_override("font_size", 12)
 		lb.tooltip_text = "%d 步：新音符按这个长度画；选中音符时点一下改成这个长度" % int(lv)
 		lb.pressed.connect(_on_len_pressed.bind(int(lv)))
@@ -761,7 +766,7 @@ func build(p_app) -> void:
 	pan_mix_slider.max_value = 100
 	pan_mix_slider.step = 1
 	pan_mix_slider.value = 0
-	pan_mix_slider.custom_minimum_size = Vector2(110, 30)
+	pan_mix_slider.custom_minimum_size = Vector2(110, 42)
 	pan_mix_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pan_mix_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	pan_mix_slider.tooltip_text = "左右声像：-100 全左 / +100 全右（与轨道页、左侧机架同步）"
@@ -782,7 +787,7 @@ func build(p_app) -> void:
 	echo_slider.max_value = 100
 	echo_slider.step = 1
 	echo_slider.value = 0
-	echo_slider.custom_minimum_size = Vector2(110, 30)
+	echo_slider.custom_minimum_size = Vector2(110, 42)
 	echo_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	echo_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	echo_slider.tooltip_text = "附点八分延迟回声（循环时尾音回卷）"
@@ -804,7 +809,7 @@ func build(p_app) -> void:
 	tone_slider.max_value = 100
 	tone_slider.step = 1
 	tone_slider.value = 100
-	tone_slider.custom_minimum_size = Vector2(110, 30)
+	tone_slider.custom_minimum_size = Vector2(110, 42)
 	tone_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tone_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	tone_slider.tooltip_text = "低通亮度：越小越闷、越大越亮"
@@ -826,7 +831,7 @@ func build(p_app) -> void:
 	master_slider.max_value = 150
 	master_slider.step = 1
 	master_slider.value = 100
-	master_slider.custom_minimum_size = Vector2(110, 30)
+	master_slider.custom_minimum_size = Vector2(110, 42)
 	master_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	master_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	master_slider.tooltip_text = "整首配乐主输出音量"
@@ -854,7 +859,7 @@ func build(p_app) -> void:
 		fsl.max_value = 100
 		fsl.step = 1
 		fsl.value = 0
-		fsl.custom_minimum_size = Vector2(58, 26)
+		fsl.custom_minimum_size = Vector2(58, 42)
 		fsl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		fsl.tooltip_text = str(item[2])
 		fsl.value_changed.connect(_on_fx_changed.bind(fkey))
@@ -883,7 +888,7 @@ func build(p_app) -> void:
 		msl.max_value = 100
 		msl.step = 1
 		msl.value = 0
-		msl.custom_minimum_size = Vector2(58, 26)
+		msl.custom_minimum_size = Vector2(58, 42)
 		msl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		msl.tooltip_text = str(item[2])
 		msl.value_changed.connect(_on_mfx_changed.bind(mkey))
@@ -906,7 +911,7 @@ func build(p_app) -> void:
 	step_row.add_child(UIKit.label("长度", 12, UIKit.MUTED))
 	for sp in [[16, "16"], [32, "32"], [64, "64"], [128, "128"], [256, "256"], [512, "512"], [1024, "1024"], [2048, "2048"]]:
 		var stb := UIKit.button(str(sp[1]) + " 步", "tab")
-		stb.custom_minimum_size = Vector2(0, 36)
+		stb.custom_minimum_size = Vector2(0, 42)
 		stb.add_theme_font_size_override("font_size", 12)
 		stb.tooltip_text = "把当前旋律长度设为 %d 步" % int(sp[0])
 		stb.pressed.connect(_request_steps.bind(int(sp[0])))
@@ -931,7 +936,7 @@ func build(p_app) -> void:
 	export_row.add_child(UIKit.label("导出", 12, UIKit.MUTED))
 	export_edit = UIKit.line_edit("res://audio/theme.wav")
 	export_edit.text = "res://audio/theme.wav"
-	export_edit.custom_minimum_size = Vector2(200, 34)
+	export_edit.custom_minimum_size = Vector2(200, 42)
 	export_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	export_row.add_child(export_edit)
 	var export_btn := UIKit.button("导出 WAV", "secondary", true)
@@ -957,7 +962,7 @@ func build(p_app) -> void:
 	env_atk_slider.min_value = 0
 	env_atk_slider.max_value = 800
 	env_atk_slider.step = 10
-	env_atk_slider.custom_minimum_size = Vector2(80, 28)
+	env_atk_slider.custom_minimum_size = Vector2(80, 42)
 	env_atk_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	env_atk_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	env_atk_slider.tooltip_text = "起音时长（毫秒）；0 = 跟随音色预设"
@@ -975,7 +980,7 @@ func build(p_app) -> void:
 	env_rel_slider.min_value = 0
 	env_rel_slider.max_value = 800
 	env_rel_slider.step = 10
-	env_rel_slider.custom_minimum_size = Vector2(80, 28)
+	env_rel_slider.custom_minimum_size = Vector2(80, 42)
 	env_rel_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	env_rel_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	env_rel_slider.tooltip_text = "释音时长（毫秒）；0 = 跟随音色预设（适合做渐弱收尾）"
@@ -993,7 +998,7 @@ func build(p_app) -> void:
 	env_vib_slider.min_value = 0
 	env_vib_slider.max_value = 200
 	env_vib_slider.step = 5
-	env_vib_slider.custom_minimum_size = Vector2(80, 28)
+	env_vib_slider.custom_minimum_size = Vector2(80, 42)
 	env_vib_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	env_vib_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	env_vib_slider.tooltip_text = "颤音深度（音分，100 = 半音）；0 = 关闭"
@@ -1011,7 +1016,7 @@ func build(p_app) -> void:
 	env_rate_slider.min_value = 0
 	env_rate_slider.max_value = 12
 	env_rate_slider.step = 0.5
-	env_rate_slider.custom_minimum_size = Vector2(80, 28)
+	env_rate_slider.custom_minimum_size = Vector2(80, 42)
 	env_rate_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	env_rate_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	env_rate_slider.tooltip_text = "颤音速率（Hz）；0 = 默认 5.5Hz"
@@ -1029,7 +1034,7 @@ func build(p_app) -> void:
 	env_delay_slider.min_value = 0
 	env_delay_slider.max_value = 800
 	env_delay_slider.step = 10
-	env_delay_slider.custom_minimum_size = Vector2(80, 28)
+	env_delay_slider.custom_minimum_size = Vector2(80, 42)
 	env_delay_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	env_delay_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	env_delay_slider.tooltip_text = "颤音延迟（毫秒）：音符响起多久后才开始颤"
@@ -1054,7 +1059,7 @@ func build(p_app) -> void:
 	sk_row.add_child(UIKit.label("主音", 11, UIKit.MUTED))
 	for ki in range(12):
 		var kb := UIKit.button(str(MusicStudio.KEY_NAMES[ki]), "tab", true)
-		kb.custom_minimum_size = Vector2(30, 30)
+		kb.custom_minimum_size = Vector2(30, 42)
 		kb.add_theme_font_size_override("font_size", 11)
 		kb.tooltip_text = "主音 %s" % str(MusicStudio.KEY_NAMES[ki])
 		kb.pressed.connect(_on_scale_key_pressed.bind(ki))
@@ -1065,7 +1070,7 @@ func build(p_app) -> void:
 	st_row.add_child(UIKit.label("调式", 11, UIKit.MUTED))
 	for sit in MusicStudio.SCALE_OPTS:
 		var stb := UIKit.button(str(sit[1]), "tab", true)
-		stb.custom_minimum_size = Vector2(0, 30)
+		stb.custom_minimum_size = Vector2(0, 42)
 		stb.add_theme_font_size_override("font_size", 11)
 		stb.tooltip_text = "调式：%s" % str(sit[1])
 		stb.pressed.connect(_on_scale_type_pressed.bind(str(sit[0])))
@@ -1074,7 +1079,7 @@ func build(p_app) -> void:
 	sec_scale.add_child(st_row)
 	scale_lock_btn = UIKit.button("锁定调内音", "tab", true, "guard")
 	scale_lock_btn.toggle_mode = true
-	scale_lock_btn.custom_minimum_size = Vector2(0, 34)
+	scale_lock_btn.custom_minimum_size = Vector2(0, 42)
 	scale_lock_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scale_lock_btn.tooltip_text = "开启后：在卷帘空白处点击 / 拖动绘制时，离调音自动吸附到最近的调内音（已写好的音符不受影响）"
 	scale_lock_btn.toggled.connect(_on_scale_lock_toggled)
@@ -1088,7 +1093,7 @@ func build(p_app) -> void:
 	sec_loop.add_child(UIKit.label("先点卷帘选中起始步，再设 A / B 点；时间轴标尺显示循环区间，播放只在该区间内循环。", 11, UIKit.FAINT, true))
 	loop_toggle_btn = UIKit.button("启用循环区间", "tab", true, "redo")
 	loop_toggle_btn.toggle_mode = true
-	loop_toggle_btn.custom_minimum_size = Vector2(0, 34)
+	loop_toggle_btn.custom_minimum_size = Vector2(0, 42)
 	loop_toggle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	loop_toggle_btn.tooltip_text = "开关循环区间；关闭时整首 / 当前乐段完整循环"
 	loop_toggle_btn.toggled.connect(_on_loop_toggled)
@@ -1119,7 +1124,7 @@ func build(p_app) -> void:
 	foot.add_child(foot_row)
 	foot_row.add_child(UIKit.label("速度", 11, UIKit.MUTED))
 	bpm_dec_btn = UIKit.button("−", "secondary", true)
-	bpm_dec_btn.custom_minimum_size = Vector2(30, 28)
+	bpm_dec_btn.custom_minimum_size = Vector2(30, 42)
 	bpm_dec_btn.tooltip_text = "BPM −1"
 	bpm_dec_btn.pressed.connect(_on_bpm_step.bind(-1.0))
 	foot_row.add_child(bpm_dec_btn)
@@ -1128,13 +1133,13 @@ func build(p_app) -> void:
 	bpm_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	foot_row.add_child(bpm_lbl)
 	bpm_inc_btn = UIKit.button("＋", "secondary", true)
-	bpm_inc_btn.custom_minimum_size = Vector2(30, 28)
+	bpm_inc_btn.custom_minimum_size = Vector2(30, 42)
 	bpm_inc_btn.tooltip_text = "BPM +1"
 	bpm_inc_btn.pressed.connect(_on_bpm_step.bind(1.0))
 	foot_row.add_child(bpm_inc_btn)
 	foot_row.add_child(UIKit.label("摇摆", 11, UIKit.MUTED))
 	swing_dec_btn = UIKit.button("−", "secondary", true)
-	swing_dec_btn.custom_minimum_size = Vector2(30, 28)
+	swing_dec_btn.custom_minimum_size = Vector2(30, 42)
 	swing_dec_btn.tooltip_text = "摇摆 −5%"
 	swing_dec_btn.pressed.connect(_on_swing_step.bind(-5.0))
 	foot_row.add_child(swing_dec_btn)
@@ -1143,7 +1148,7 @@ func build(p_app) -> void:
 	swing_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	foot_row.add_child(swing_lbl)
 	swing_inc_btn = UIKit.button("＋", "secondary", true)
-	swing_inc_btn.custom_minimum_size = Vector2(30, 28)
+	swing_inc_btn.custom_minimum_size = Vector2(30, 42)
 	swing_inc_btn.tooltip_text = "摇摆 +5%"
 	swing_inc_btn.pressed.connect(_on_swing_step.bind(5.0))
 	foot_row.add_child(swing_inc_btn)
@@ -1201,6 +1206,13 @@ func build(p_app) -> void:
 	trim_dialog.confirmed.connect(_on_trim_confirmed)
 	trim_dialog.canceled.connect(func(): refresh_from_model())
 	add_child(trim_dialog)
+
+	_track_remove_confirm = ConfirmationDialog.new()
+	_track_remove_confirm.title = "删除旋律轨"
+	_track_remove_confirm.ok_button_text = "确认删除"
+	_track_remove_confirm.cancel_button_text = "取消"
+	_track_remove_confirm.confirmed.connect(_do_remove_track)
+	add_child(_track_remove_confirm)
 
 	_inst_confirm_dialog = ConfirmationDialog.new()
 	_inst_confirm_dialog.title = "切换音色"
@@ -1513,7 +1525,7 @@ func _build_inst_buttons() -> void:
 	for item in INST_OPTS:
 		var key := str(item[0])
 		var b := UIKit.button(str(item[1]), "tab")
-		b.custom_minimum_size = Vector2(0, 36)
+		b.custom_minimum_size = Vector2(0, 42)
 		b.add_theme_font_size_override("font_size", 12)
 		b.tooltip_text = "选用音色：" + str(item[1])
 		b.pressed.connect(_on_inst_grid_pressed.bind(key))
@@ -2786,6 +2798,14 @@ func _on_remove_track() -> void:
 	if _current_track <= 0:
 		if status_lbl != null and is_instance_valid(status_lbl):
 			status_lbl.text = "Main 轨道保留，不能删除；可切换到其它旋律轨再删除"
+		return
+	var tr: Dictionary = _tracks()[_current_track]
+	_track_remove_confirm.dialog_text = "将删除「%s」整条轨道及其全部音符，确定吗？" % str(tr.get("name", "旋律"))
+	_track_remove_confirm.popup_centered()
+
+
+func _do_remove_track() -> void:
+	if _current_track <= 0 or _tracks().size() <= 1:
 		return
 	var before: Dictionary = app.music.pattern.duplicate(true)
 	if not app.music.remove_track(_current_track):

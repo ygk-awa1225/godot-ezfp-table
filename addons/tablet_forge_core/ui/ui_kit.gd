@@ -443,7 +443,7 @@ static func button(text: String, kind: String = "secondary", small: bool = false
 			fg = TEXT2
 			bd = BORDER_SOFT
 			m = Vector4(9, 4, 9, 4)
-			b.custom_minimum_size = Vector2(0, 34)
+			b.custom_minimum_size = Vector2(0, 42)
 			b.add_theme_font_size_override("font_size", 11)
 			radius = 12
 			icon_size = 12
@@ -586,8 +586,8 @@ static func spin_box(min_v: float, max_v: float, step: float = 1.0, value: float
 static func check_box(text: String, pressed: bool = false) -> CheckBox:
 	var c := CheckBox.new()
 	c.text = text
-	# 复选框文字不可换行：允许在窄面板里省略显示，完整文案放提示，否则长文案会把停靠面板撑出屏幕。
-	c.clip_text = true
+	# 触屏上复选框标签必须可见：不裁剪文字，给足最小宽度，长文案放提示。
+	c.clip_text = false
 	if text.length() > 12:
 		c.tooltip_text = text
 	c.button_pressed = pressed
@@ -597,7 +597,7 @@ static func check_box(text: String, pressed: bool = false) -> CheckBox:
 	c.add_theme_color_override("font_hover_color", TEXT)
 	c.add_theme_color_override("font_pressed_color", TEXT)
 	c.add_theme_color_override("font_focus_color", TEXT2)
-	c.custom_minimum_size = Vector2(0, 42)
+	c.custom_minimum_size = Vector2(0, 44)
 	return c
 
 

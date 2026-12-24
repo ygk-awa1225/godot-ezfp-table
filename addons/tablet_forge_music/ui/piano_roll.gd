@@ -25,6 +25,7 @@ signal paint_committed(cells: Array)
 signal drum_edits(edits: Array)
 ## 横向视图位置变了（子类/外层同步滚动条与波形）
 signal view_changed(px: float)
+signal pan_y_request(delta: float)
 
 const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 const MusicStudio = preload("res://addons/tablet_forge_core/core/music_studio.gd")
@@ -64,6 +65,11 @@ var range_low: int = RANGE_LOW_DEFAULT
 var range_high: int = RANGE_HIGH_DEFAULT
 ## 网格横向滚动（像素）：只滚右侧网格，键盘列固定。
 var view_px: float = 0.0
+var zoom_mul: float = 1.0
+var _touch_pts: Dictionary = {}
+var _pinch_active: bool = false
+var _pinch_dist: float = 0.0
+var _pinch_mid: Vector2 = Vector2.ZERO
 
 var _row_map: Dictionary = {}
 var _hover_row: int = -1
@@ -329,7 +335,7 @@ func _view_w() -> float:
 
 
 func _cell_w() -> float:
-	return maxf(CELL_MIN_W * UIKit.ui_scale, _view_w() / float(maxi(steps, 1)))
+	return maxf(CELL_MIN_W * UIKit.ui_scale, _view_w() / float(maxi(steps, 1))) * zoom_mul
 
 
 func cell_w() -> float:
@@ -598,6 +604,22 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		_last_touch_ms = Time.get_ticks_msec()
 		var st := event as InputEventScreenTouch
+		if st.pressed:
+			_touch_pts[st.index] = st.position
+		else:
+			_touch_pts.erase(st.index)
+		if _touch_pts.size() >= 2:
+			_pinch_active = true
+			var pts: Array = _touch_pts.values()
+			_pinch_dist = (pts[0] as Vector2).distance_to(pts[1] as Vector2)
+			_pinch_mid = ((pts[0] as Vector2) + (pts[1] as Vector2)) * 0.5
+			accept_event()
+			return
+		if _pinch_active:
+			if _touch_pts.is_empty():
+				_pinch_active = false
+			accept_event()
+			return
 		var mb := InputEventMouseButton.new()
 		mb.button_index = MOUSE_BUTTON_LEFT
 		mb.pressed = st.pressed
@@ -608,6 +630,21 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenDrag:
 		_last_touch_ms = Time.get_ticks_msec()
 		var sd := event as InputEventScreenDrag
+		if _touch_pts.has(sd.index):
+			_touch_pts[sd.index] = sd.position
+		if _pinch_active and _touch_pts.size() >= 2:
+			var pts: Array = _touch_pts.values()
+			var d: float = (pts[0] as Vector2).distance_to(pts[1] as Vector2)
+			var mid: Vector2 = ((pts[0] as Vector2) + (pts[1] as Vector2)) * 0.5
+			if _pinch_dist > 1.0:
+				zoom_mul = clampf(zoom_mul * (d / _pinch_dist), 0.6, 3.0)
+			_pinch_dist = d
+			set_view_px(view_px - (mid.x - _pinch_mid.x))
+			pan_y_request.emit(mid.y - _pinch_mid.y)
+			_pinch_mid = mid
+			queue_redraw()
+			accept_event()
+			return
 		var mm := InputEventMouseMotion.new()
 		mm.position = sd.position
 		mm.relative = sd.relative

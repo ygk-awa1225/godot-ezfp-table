@@ -40,12 +40,12 @@ func build(p_app) -> void:
 	for tb in TABS:
 		var key := str(tb[0])
 		var b := UIKit.button(str(tb[1]), "tab")
-		b.custom_minimum_size = Vector2(70, 36)
+		b.custom_minimum_size = Vector2(70, 42)
 		b.pressed.connect(_set_tab.bind(key))
 		top.add_child(b)
 		_tab_btns[key] = b
 	fs_btn = UIKit.button("全屏", "secondary", true)
-	fs_btn.custom_minimum_size = Vector2(48, 34)
+	fs_btn.custom_minimum_size = Vector2(48, 42)
 	fs_btn.tooltip_text = "全屏工具页（再点或按 Esc 退出）"
 	fs_btn.pressed.connect(func(): fullscreen_requested.emit(not is_fullscreen))
 	top.add_child(fs_btn)

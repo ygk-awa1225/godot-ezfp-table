@@ -196,7 +196,7 @@ func build(p_app) -> void:
 	for tb in DEV_TABS:
 		var key := str(tb[0])
 		var b := UIKit.button(str(tb[1]), "tab")
-		b.custom_minimum_size = Vector2(64, 36)
+		b.custom_minimum_size = Vector2(64, 42)
 		b.pressed.connect(_on_tab_pressed.bind(key))
 		tabs_box.add_child(b)
 		_tab_btns[key] = b
@@ -212,7 +212,7 @@ func build(p_app) -> void:
 	status_lbl.clip_text = true
 	top.add_child(status_lbl)
 	fs_btn = UIKit.button("全屏", "secondary", true)
-	fs_btn.custom_minimum_size = Vector2(52, 34)
+	fs_btn.custom_minimum_size = Vector2(52, 42)
 	fs_btn.tooltip_text = "全屏开发页（盖住编辑器两侧面板）；再点或按 Esc 退出"
 	fs_btn.pressed.connect(func(): fullscreen_requested.emit(not is_fullscreen))
 	top.add_child(fs_btn)
@@ -676,15 +676,21 @@ func _build_tab_edit(wrap: Control) -> void:
 		col.add_child(UIKit.label(str(f[1]), 11, UIKit.MUTED))
 		var le := UIKit.line_edit(str(f[2]))
 		le.max_length = 220
-		le.custom_minimum_size = Vector2(200, 34)
+		le.custom_minimum_size = Vector2(200, 42)
 		le.text_submitted.connect(func(_t): _save_spec())
 		col.add_child(le)
 		spec_edits[key] = le
 		spec_grid.add_child(col)
 	spec_box.add_child(spec_grid)
+	var spec_actions := UIKit.flow(6, 4)
 	var spec_save := UIKit.button("保存项目规格（AI 每轮按它工作）", "secondary", true)
 	spec_save.pressed.connect(_save_spec)
-	spec_box.add_child(spec_save)
+	spec_actions.add_child(spec_save)
+	var spec_clear := UIKit.button("清空示例规格", "ghost", true)
+	spec_clear.tooltip_text = "清空 config.design 里的示例游戏规格，从空白项目开始"
+	spec_clear.pressed.connect(_clear_spec)
+	spec_actions.add_child(spec_clear)
+	spec_box.add_child(spec_actions)
 	spec_v.add_child(spec_box)
 	mcontent.add_child(spec_panel)
 
@@ -698,12 +704,12 @@ func _build_tab_edit(wrap: Control) -> void:
 	img_v.add_child(img_head)
 	var img_row := UIKit.flow(6, 4)
 	var pick_btn := UIKit.button("选择图片 / 拍照", "primary", true)
-	pick_btn.custom_minimum_size = Vector2(128, 36)
+	pick_btn.custom_minimum_size = Vector2(128, 42)
 	pick_btn.tooltip_text = "从相册 / 相机 / 磁盘选择 png、jpg、webp、bmp 图片（Android 会打开系统选择器，可选拍照）"
 	pick_btn.pressed.connect(_open_image_dialog)
 	img_row.add_child(pick_btn)
 	path_edit = UIKit.line_edit("或粘贴图片路径（res:// 或磁盘绝对路径），回车加载")
-	path_edit.custom_minimum_size = Vector2(240, 34)
+	path_edit.custom_minimum_size = Vector2(240, 42)
 	path_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	path_edit.text_submitted.connect(func(_t): _load_from_path_edit())
 	img_row.add_child(path_edit)
@@ -727,12 +733,12 @@ func _build_tab_edit(wrap: Control) -> void:
 	var tool_row := UIKit.flow(6, 4)
 	add_pin_btn = UIKit.button("＋ 加标注点", "tab")
 	add_pin_btn.toggle_mode = true
-	add_pin_btn.custom_minimum_size = Vector2(110, 34)
+	add_pin_btn.custom_minimum_size = Vector2(110, 42)
 	add_pin_btn.tooltip_text = "打开后点一下参考图即可新增一个带编号的标注点"
 	add_pin_btn.toggled.connect(_on_add_pin_toggled)
 	tool_row.add_child(add_pin_btn)
 	ai_btn = UIKit.button("AI 标注此图", "primary", true)
-	ai_btn.custom_minimum_size = Vector2(112, 36)
+	ai_btn.custom_minimum_size = Vector2(112, 42)
 	ai_btn.tooltip_text = "把参考图 + 描述发给 AI，自动标出关键位置并给出开发步骤（需要已配置支持看图的模型）"
 	ai_btn.pressed.connect(_on_ai_annotate_pressed)
 	tool_row.add_child(ai_btn)
@@ -744,13 +750,13 @@ func _build_tab_edit(wrap: Control) -> void:
 	var ae_row := UIKit.flow(6, 4)
 	ae_row.add_child(UIKit.label("所选标注", 11, UIKit.MUTED))
 	ann_label_edit = UIKit.line_edit("标签（≤12 字）")
-	ann_label_edit.custom_minimum_size = Vector2(130, 32)
+	ann_label_edit.custom_minimum_size = Vector2(130, 42)
 	ann_label_edit.max_length = 24
 	ann_label_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ann_label_edit.text_changed.connect(_on_ann_label_changed)
 	ae_row.add_child(ann_label_edit)
 	ann_note_edit = UIKit.line_edit("说明：这里是什么 / 开发上要注意什么")
-	ann_note_edit.custom_minimum_size = Vector2(220, 32)
+	ann_note_edit.custom_minimum_size = Vector2(220, 42)
 	ann_note_edit.max_length = 120
 	ann_note_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ann_note_edit.text_changed.connect(_on_ann_note_changed)
@@ -1859,38 +1865,40 @@ func set_fullscreen_state(on: bool) -> void:
 
 
 func _shortcut_input(event: InputEvent) -> void:
-	if event is InputEventKey:
-		var ke := event as InputEventKey
-		if ke.pressed and not ke.echo and ke.keycode == KEY_ESCAPE:
-			if _add_mode:
-				add_pin_btn.set_pressed_no_signal(false)
-				_on_add_pin_toggled(false)
-				get_viewport().set_input_as_handled()
-				return
-		if _more_open:
-			_set_more_open(false)
+	if not (event is InputEventKey):
+		return
+	var ke := event as InputEventKey
+	if not ke.pressed or ke.echo or ke.keycode != KEY_ESCAPE:
+		return
+	if _add_mode:
+		add_pin_btn.set_pressed_no_signal(false)
+		_on_add_pin_toggled(false)
+		get_viewport().set_input_as_handled()
+		return
+	if _more_open:
+		_set_more_open(false)
+		get_viewport().set_input_as_handled()
+		return
+	if _scope_sheet != null and is_instance_valid(_scope_sheet) and _scope_sheet.visible:
+		_scope_sheet.visible = false
+		get_viewport().set_input_as_handled()
+		return
+	if _dev_tab == "default":
+		if _idea_panel != null and is_instance_valid(_idea_panel) and _idea_panel.visible:
+			_idea_panel.visible = false
 			get_viewport().set_input_as_handled()
 			return
-		if _scope_sheet != null and is_instance_valid(_scope_sheet) and _scope_sheet.visible:
-			_scope_sheet.visible = false
+		if _node_input_panel != null and is_instance_valid(_node_input_panel) and _node_input_panel.visible:
+			_node_input_panel.visible = false
 			get_viewport().set_input_as_handled()
 			return
-			if _dev_tab == "default":
-				if _idea_panel != null and is_instance_valid(_idea_panel) and _idea_panel.visible:
-					_idea_panel.visible = false
-					get_viewport().set_input_as_handled()
-					return
-				if _node_input_panel != null and is_instance_valid(_node_input_panel) and _node_input_panel.visible:
-					_node_input_panel.visible = false
-					get_viewport().set_input_as_handled()
-					return
-				if _edit_toolbar != null and is_instance_valid(_edit_toolbar) and _edit_toolbar.visible:
-					_edit_toolbar.visible = false
-					get_viewport().set_input_as_handled()
-					return
-			if is_fullscreen:
-				fullscreen_requested.emit(false)
-				get_viewport().set_input_as_handled()
+		if _edit_toolbar != null and is_instance_valid(_edit_toolbar) and _edit_toolbar.visible:
+			_edit_toolbar.visible = false
+			get_viewport().set_input_as_handled()
+			return
+	if is_fullscreen:
+		fullscreen_requested.emit(false)
+		get_viewport().set_input_as_handled()
 
 
 func on_shown() -> void:
@@ -2317,7 +2325,7 @@ func _build_ann_list() -> void:
 		var a: Dictionary = annotations[i]
 		var row := UIKit.hbox(4)
 		var b := UIKit.button("%d · %s" % [i + 1, str(a.get("label", "标注"))], "tab")
-		b.custom_minimum_size = Vector2(0, 32)
+		b.custom_minimum_size = Vector2(0, 42)
 		b.add_theme_font_size_override("font_size", 11)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -2326,7 +2334,7 @@ func _build_ann_list() -> void:
 		row.add_child(b)
 		_ann_row_btns.append(b)
 		var del := UIKit.button("✕", "ghost", true)
-		del.custom_minimum_size = Vector2(34, 30)
+		del.custom_minimum_size = Vector2(34, 42)
 		del.tooltip_text = "删除第 %d 个标注" % (i + 1)
 		del.pressed.connect(_delete_ann.bind(i))
 		row.add_child(del)
@@ -2391,13 +2399,13 @@ func _build_steps() -> void:
 		spc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		head.add_child(spc)
 		var up := UIKit.button("↑", "secondary", true)
-		up.custom_minimum_size = Vector2(36, 30)
+		up.custom_minimum_size = Vector2(36, 42)
 		up.disabled = i == 0
 		up.tooltip_text = "上移（更早做）"
 		up.pressed.connect(_move_step.bind(i, -1))
 		head.add_child(up)
 		var down := UIKit.button("↓", "secondary", true)
-		down.custom_minimum_size = Vector2(36, 30)
+		down.custom_minimum_size = Vector2(36, 42)
 		down.disabled = i == steps.size() - 1
 		down.tooltip_text = "下移（更晚做）"
 		down.pressed.connect(_move_step.bind(i, 1))
@@ -2513,6 +2521,17 @@ func _load_spec() -> void:
 	_building = false
 
 
+func _clear_spec() -> void:
+	var d: Dictionary = app.config_store.config.get("design", {})
+	if typeof(d) != TYPE_DICTIONARY:
+		return
+	for k in d.keys():
+		d[k] = ""
+	app.save_config()
+	_load_spec()
+	notify.emit("已清空示例规格，可从空白项目填写")
+
+
 func _save_spec() -> void:
 	if app == null:
 		return
@@ -2567,7 +2586,7 @@ func _build_rules() -> void:
 	for i in range(notes.size()):
 		var text := str(notes[i])
 		var b := UIKit.button("", "tab")
-		b.custom_minimum_size = Vector2(0, 34)
+		b.custom_minimum_size = Vector2(0, 42)
 		b.add_theme_font_size_override("font_size", 11)
 		b.toggle_mode = true
 		b.button_pressed = rules_done.has(text)

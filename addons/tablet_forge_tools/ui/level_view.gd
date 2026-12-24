@@ -27,6 +27,8 @@ var tile_btns: Dictionary = {}
 var obj_btns: Dictionary = {}
 var export_dialog: FileDialog
 var overwrite_dialog: ConfirmationDialog
+var _level_confirm: ConfirmationDialog
+var _pending_level_action: Callable
 var _pending_export: String = ""
 var _export_ext: String = "tscn"
 var _level_ids: Array = []
@@ -51,7 +53,7 @@ func build(p_app) -> void:
 	var row1 := UIKit.flow(6, 5)
 	row1.add_child(UIKit.label("关卡", 12, UIKit.TEXT2))
 	level_opt = UIKit.option_button()
-	level_opt.custom_minimum_size = Vector2(170, 36)
+	level_opt.custom_minimum_size = Vector2(170, 42)
 	level_opt.item_selected.connect(_on_level_selected)
 	row1.add_child(level_opt)
 	var new_btn := UIKit.button("＋ 新建", "primary", true)
@@ -79,19 +81,19 @@ func build(p_app) -> void:
 	row2.add_child(UIKit.label("名称", 12, UIKit.TEXT2))
 	name_edit = UIKit.line_edit("关卡名称")
 	name_edit.max_length = 48
-	name_edit.custom_minimum_size = Vector2(140, 34)
+	name_edit.custom_minimum_size = Vector2(140, 42)
 	row2.add_child(name_edit)
 	row2.add_child(UIKit.label("宽", 11, UIKit.MUTED))
 	w_spin = UIKit.spin_box(8, LevelStore.MAX_W, 1, LevelStore.DEFAULT_W)
-	w_spin.custom_minimum_size = Vector2(78, 34)
+	w_spin.custom_minimum_size = Vector2(78, 42)
 	row2.add_child(w_spin)
 	row2.add_child(UIKit.label("高", 11, UIKit.MUTED))
 	h_spin = UIKit.spin_box(6, LevelStore.MAX_H, 1, LevelStore.DEFAULT_H)
-	h_spin.custom_minimum_size = Vector2(78, 34)
+	h_spin.custom_minimum_size = Vector2(78, 42)
 	row2.add_child(h_spin)
 	row2.add_child(UIKit.label("Tile 像素", 11, UIKit.MUTED))
 	ts_spin = UIKit.spin_box(8, 128, 1, LevelStore.DEFAULT_TILE)
-	ts_spin.custom_minimum_size = Vector2(78, 34)
+	ts_spin.custom_minimum_size = Vector2(78, 42)
 	row2.add_child(ts_spin)
 	var apply_btn := UIKit.button("应用名称与尺寸", "secondary", true)
 	apply_btn.tooltip_text = "保存名称 / 宽高 / Tile 像素；改宽高会保留重叠区域的内容"
@@ -115,14 +117,14 @@ func build(p_app) -> void:
 	pal_row.add_child(tiles_flow)
 	pv.add_child(pal_row)
 	erase_btn = UIKit.button("橡皮（清空瓦片/实体）", "tab")
-	erase_btn.custom_minimum_size = Vector2(0, 32)
+	erase_btn.custom_minimum_size = Vector2(0, 42)
 	erase_btn.tooltip_text = "选中后点格子：先移除实体，再清空瓦片；也可以随时用右键擦除"
 	erase_btn.pressed.connect(func(): _select_tool("erase", -1, ""))
 	tiles_flow.add_child(erase_btn)
 	for i in range(1, LevelStore.TILES.size()):
 		var t: Dictionary = LevelStore.TILES[i]
 		var tb := UIKit.button(str(t.get("name", "")), "tab")
-		tb.custom_minimum_size = Vector2(0, 32)
+		tb.custom_minimum_size = Vector2(0, 42)
 		var col := Color.from_string(str(t.get("color", "#64748B")), Color("#64748B"))
 		var sb_n := UIKit.style(col.darkened(0.25), 7, col.lightened(0.25), 1, Vector4(10, 5, 10, 5))
 		var sb_h := UIKit.style(col.darkened(0.1), 7, col.lightened(0.4), 1, Vector4(10, 5, 10, 5))
@@ -146,7 +148,7 @@ func build(p_app) -> void:
 	for kd in LevelStore.OBJ_KINDS:
 		var kind := str(kd.get("kind", ""))
 		var ob := UIKit.button("%s %s" % [str(kd.get("mark", "?")), str(kd.get("name", kind))], "tab")
-		ob.custom_minimum_size = Vector2(0, 32)
+		ob.custom_minimum_size = Vector2(0, 42)
 		ob.tooltip_text = "在画布点一下放置「%s」；同格只会保留一个实体" % str(kd.get("name", kind))
 		var oc := Color.from_string(str(kd.get("color", "#94A3B8")), Color("#94A3B8"))
 		ob.add_theme_color_override("font_color", oc)
@@ -186,6 +188,17 @@ func build(p_app) -> void:
 	overwrite_dialog.cancel_button_text = "取消"
 	overwrite_dialog.confirmed.connect(_do_pending_export)
 	add_child(overwrite_dialog)
+	_level_confirm = ConfirmationDialog.new()
+	_level_confirm.title = "确认关卡操作"
+	_level_confirm.ok_button_text = "确认"
+	_level_confirm.cancel_button_text = "取消"
+	_level_confirm.confirmed.connect(func():
+		var cb := _pending_level_action
+		_pending_level_action = Callable()
+		if cb.is_valid():
+			cb.call()
+	)
+	add_child(_level_confirm)
 
 	if app != null and app.levels != null:
 		if not app.levels.changed.is_connected(_on_data_changed):
@@ -306,17 +319,25 @@ func _on_delete_level() -> void:
 	var cur := _active_id()
 	if cur == "":
 		return
-	if app.levels.remove_level(cur):
-		_refresh_levels(true)
-		_set_status("已删除关卡 " + cur)
+	_pending_level_action = func():
+		if app.levels.remove_level(cur):
+			_refresh_levels(true)
+			_set_status("已删除关卡 " + cur)
+	_level_confirm.title = "删除关卡"
+	_level_confirm.dialog_text = "将删除关卡「%s」及其全部内容，确定吗？" % cur
+	_level_confirm.popup_centered()
 
 
 func _on_clear_level() -> void:
 	var cur := _active_id()
 	if cur == "":
 		return
-	app.levels.clear_level(cur, true)
-	_set_status("已清空关卡 " + cur)
+	_pending_level_action = func():
+		app.levels.clear_level(cur, true)
+		_set_status("已清空关卡 " + cur)
+	_level_confirm.title = "清空关卡"
+	_level_confirm.dialog_text = "将清空关卡「%s」的全部瓦片与实体，确定吗？" % cur
+	_level_confirm.popup_centered()
 
 
 func _apply_meta() -> void:

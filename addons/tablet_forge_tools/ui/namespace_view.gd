@@ -48,14 +48,14 @@ func build(p_app) -> void:
 	av.add_child(UIKit.label("添加 / 更新自定义键（不能用保留前缀 sfx. / level.）", 12, UIKit.TEXT2))
 	var row := UIKit.flow(6, 5)
 	key_edit = UIKit.line_edit("键，如 ui.title")
-	key_edit.custom_minimum_size = Vector2(130, 34)
+	key_edit.custom_minimum_size = Vector2(130, 42)
 	row.add_child(key_edit)
 	value_edit = UIKit.line_edit("值或 res:// 路径")
-	value_edit.custom_minimum_size = Vector2(180, 34)
+	value_edit.custom_minimum_size = Vector2(180, 42)
 	value_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(value_edit)
 	note_edit = UIKit.line_edit("备注（可选）")
-	note_edit.custom_minimum_size = Vector2(120, 34)
+	note_edit.custom_minimum_size = Vector2(120, 42)
 	row.add_child(note_edit)
 	var add_btn := UIKit.button("保存并生成", "secondary", true)
 	add_btn.pressed.connect(_on_add)
@@ -193,7 +193,7 @@ func _do_export() -> void:
 
 
 func _auto_export() -> bool:
-	var exp: Dictionary = app.namespaces.export_code(app.sfx.list_items(), app.levels.list_levels())
+	var exp: Dictionary = app.namespaces.export_code(app.sfx.list_items(), app.levels.list_levels(), false)
 	if bool(exp.get("ok", false)):
 		app.notify_files_changed()
 		return true

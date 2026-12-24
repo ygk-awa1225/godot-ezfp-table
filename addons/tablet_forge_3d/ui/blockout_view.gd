@@ -59,10 +59,15 @@ var _last_mouse: Vector2 = Vector2.ZERO
 var _move_plane_y: float = 0.0
 var _move_last_hit: Vector3 = Vector3.ZERO
 var _moving: bool = false
+var _touch_pts: Dictionary = {}
+var _pinch_dist: float = 0.0
+var _pinch_mid: Vector2 = Vector2.ZERO
+var _pinch_active: bool = false
 
 # 导出
 var _export_dialog: FileDialog
 var _overwrite_dialog: ConfirmationDialog
+var _clear_confirm: ConfirmationDialog
 var _pending_export: String = ""
 
 var _build_ok: bool = false
@@ -106,7 +111,7 @@ func _build_toolbar() -> void:
 	var hint := UIKit.label("点对象选中 · 空白处拖动转视角 · 滚轮缩放 · 移动模式拖动对象", 11, UIKit.FAINT)
 	bar.add_child(hint)
 	kind_opt = UIKit.option_button()
-	kind_opt.custom_minimum_size = Vector2(86, 36)
+	kind_opt.custom_minimum_size = Vector2(86, 42)
 	kind_opt.tooltip_text = "要添加的白盒体块类型"
 	for k in KIND_ORDER:
 		kind_opt.add_item(str(KIND_CN.get(k, k)))
@@ -125,12 +130,12 @@ func _build_toolbar() -> void:
 	del_btn.pressed.connect(_on_delete_pressed)
 	bar.add_child(del_btn)
 	orbit_btn = UIKit.button("旋转视角", "tab")
-	orbit_btn.custom_minimum_size = Vector2(76, 34)
+	orbit_btn.custom_minimum_size = Vector2(76, 42)
 	orbit_btn.tooltip_text = "拖动空白处旋转镜头（触屏单指拖动）"
 	orbit_btn.pressed.connect(_set_drag_mode.bind("orbit"))
 	bar.add_child(orbit_btn)
 	move_btn = UIKit.button("移动对象", "tab")
-	move_btn.custom_minimum_size = Vector2(76, 34)
+	move_btn.custom_minimum_size = Vector2(76, 42)
 	move_btn.tooltip_text = "拖动已选对象，在地面（XZ 平面）上移动"
 	move_btn.pressed.connect(_set_drag_mode.bind("move"))
 	bar.add_child(move_btn)
@@ -146,7 +151,7 @@ func _build_toolbar() -> void:
 	)
 	bar.add_child(reset_btn)
 	fs_btn = UIKit.button("全屏", "secondary", true)
-	fs_btn.custom_minimum_size = Vector2(48, 34)
+	fs_btn.custom_minimum_size = Vector2(48, 42)
 	fs_btn.tooltip_text = "全屏 3D 白盒（再点或按 Esc 退出）"
 	fs_btn.pressed.connect(func(): fullscreen_requested.emit(not is_fullscreen))
 	bar.add_child(fs_btn)
@@ -212,7 +217,7 @@ func _build_left(parent: HBoxContainer) -> void:
 	inspector_body.add_child(_field("名称", insp_name))
 
 	insp_kind = UIKit.option_button()
-	insp_kind.custom_minimum_size = Vector2(0, 36)
+	insp_kind.custom_minimum_size = Vector2(0, 42)
 	for k in KIND_ORDER:
 		insp_kind.add_item(str(KIND_CN.get(k, k)))
 	insp_kind.item_selected.connect(_on_inspector_kind_changed)
@@ -223,7 +228,7 @@ func _build_left(parent: HBoxContainer) -> void:
 	insp_size = _build_vec_field(inspector_body, "尺寸（X / Y / Z，倍率）", 0.1, 0.05, 200.0, _on_inspector_vec_changed.bind("size"))
 
 	insp_color = ColorPickerButton.new()
-	insp_color.custom_minimum_size = Vector2(0, 36)
+	insp_color.custom_minimum_size = Vector2(0, 42)
 	insp_color.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	insp_color.focus_mode = Control.FOCUS_NONE
 	insp_color.color_changed.connect(_on_inspector_color_changed)
@@ -255,7 +260,7 @@ func _build_vec_field(parent: VBoxContainer, title: String, step: float, lo: flo
 		sp.step = step
 		sp.allow_greater = true
 		sp.allow_lesser = true
-		sp.custom_minimum_size = Vector2(0, 34)
+		sp.custom_minimum_size = Vector2(0, 42)
 		sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sp.add_theme_font_size_override("font_size", 12)
 		sp.value_changed.connect(func(_v): cb.call())
@@ -368,6 +373,13 @@ func _build_dialogs() -> void:
 	_overwrite_dialog.confirmed.connect(_do_pending_export)
 	add_child(_overwrite_dialog)
 
+	_clear_confirm = ConfirmationDialog.new()
+	_clear_confirm.title = "清空 3D 白盒"
+	_clear_confirm.ok_button_text = "确认清空"
+	_clear_confirm.cancel_button_text = "取消"
+	_clear_confirm.confirmed.connect(_do_clear_objects)
+	add_child(_clear_confirm)
+
 
 func _set_status(text: String) -> void:
 	if status_lbl != null and is_instance_valid(status_lbl):
@@ -471,7 +483,7 @@ func _rebuild_list() -> void:
 		var b := UIKit.button("■ %s · %s" % [str(o.get("name", id)), str(KIND_CN.get(kind, kind))], "tab", true)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.clip_text = true
-		b.custom_minimum_size = Vector2(0, 34)
+		b.custom_minimum_size = Vector2(0, 42)
 		b.tooltip_text = "id=%s · kind=%s\n位置 %s\n旋转 %s · 尺寸 %s" % [id, kind, str(o.get("pos", [])), str(o.get("rot", [])), str(o.get("size", []))]
 		var col := Color.from_string(str(o.get("color", BlockoutData.DEFAULT_COLOR)), Color(BlockoutData.DEFAULT_COLOR))
 		b.add_theme_color_override("font_color", col.lerp(Color.WHITE, 0.35))
@@ -648,6 +660,11 @@ func _on_delete_pressed() -> void:
 func _on_clear_pressed() -> void:
 	if app.blockout3d.objects.is_empty():
 		return
+	_clear_confirm.dialog_text = "将清空全部 %d 个白盒对象，且无法撤销。确定吗？" % app.blockout3d.objects.size()
+	_clear_confirm.popup_centered()
+
+
+func _do_clear_objects() -> void:
 	var n: int = app.blockout3d.clear_objects()
 	selected_id = ""
 	_reload_all()
@@ -778,13 +795,46 @@ func _on_view_gui_input(event: InputEvent) -> void:
 	elif event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
 		if st.pressed:
-			_press_view(st.position, MOUSE_BUTTON_LEFT, true)
+			_touch_pts[st.index] = st.position
 		else:
-			_release_view()
+			_touch_pts.erase(st.index)
+		if _touch_pts.size() >= 2:
+			if _dragging:
+				_release_view()
+			_pinch_active = true
+			var pts: Array = _touch_pts.values()
+			_pinch_dist = (pts[0] as Vector2).distance_to(pts[1] as Vector2)
+			_pinch_mid = ((pts[0] as Vector2) + (pts[1] as Vector2)) * 0.5
+		else:
+			if _pinch_active and _touch_pts.is_empty():
+				_pinch_active = false
+			elif not _pinch_active:
+				if st.pressed:
+					_press_view(st.position, MOUSE_BUTTON_LEFT, true)
+				else:
+					_release_view()
 		viewport_container.accept_event()
 	elif event is InputEventScreenDrag:
-		if _dragging and _drag_is_touch:
-			var sd := event as InputEventScreenDrag
+		var sd := event as InputEventScreenDrag
+		if _touch_pts.has(sd.index):
+			_touch_pts[sd.index] = sd.position
+		if _pinch_active and _touch_pts.size() >= 2:
+			var pts: Array = _touch_pts.values()
+			var d: float = (pts[0] as Vector2).distance_to(pts[1] as Vector2)
+			var mid: Vector2 = ((pts[0] as Vector2) + (pts[1] as Vector2)) * 0.5
+			if _pinch_dist > 1.0:
+				_zoom_camera(clampf((_pinch_dist - d) * 0.05, -2.0, 2.0), false)
+			_pinch_dist = d
+			# 双指平移中心：旋转镜头视角（移动模式下不动物体）
+			if not _moving:
+				var dm: Vector2 = mid - _pinch_mid
+				var c: Dictionary = app.blockout3d.camera
+				c["yaw"] = fposmod(float(c.get("yaw", 42.0)) - dm.x * 0.25, 360.0)
+				c["pitch"] = clampf(float(c.get("pitch", -26.0)) - dm.y * 0.22, -85.0, 5.0)
+				_apply_camera()
+			_pinch_mid = mid
+			viewport_container.accept_event()
+		elif _dragging and _drag_is_touch:
 			_drag_view(sd.position, sd.relative)
 			viewport_container.accept_event()
 
@@ -828,6 +878,8 @@ func _drag_view(pos: Vector2, rel: Vector2) -> void:
 
 
 func _release_view() -> void:
+	_touch_pts.clear()
+	_pinch_active = false
 	if not _dragging:
 		return
 	_dragging = false
@@ -836,11 +888,12 @@ func _release_view() -> void:
 	app.blockout3d.save_data()
 
 
-func _zoom_camera(dir: float) -> void:
+func _zoom_camera(dir: float, persist: bool = true) -> void:
 	var c: Dictionary = app.blockout3d.camera
 	c["distance"] = clampf(float(c.get("distance", 16.0)) + dir * 1.2, 2.0, 120.0)
 	_apply_camera()
-	app.blockout3d.save_data()
+	if persist:
+		app.blockout3d.save_data()
 
 
 func _ray_to_plane(screen_pos: Vector2, plane_y: float) -> Vector3:

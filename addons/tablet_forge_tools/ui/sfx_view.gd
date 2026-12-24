@@ -36,7 +36,7 @@ func build(p_app) -> void:
 	import_btn.pressed.connect(func(): import_dialog.popup_centered(Vector2(760, 520)))
 	bar.add_child(import_btn)
 	path_edit = UIKit.line_edit("或粘贴项目内路径：res://audio/hit.wav")
-	path_edit.custom_minimum_size = Vector2(190, 34)
+	path_edit.custom_minimum_size = Vector2(190, 42)
 	path_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	path_edit.text_submitted.connect(func(_t): _register_project_path())
 	bar.add_child(path_edit)
@@ -226,7 +226,7 @@ func _build_card(it: Dictionary) -> PanelContainer:
 	var title_edit := UIKit.line_edit("显示名称")
 	title_edit.text = str(it.get("title", ""))
 	title_edit.max_length = 48
-	title_edit.custom_minimum_size = Vector2(130, 32)
+	title_edit.custom_minimum_size = Vector2(130, 42)
 	title_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_edit.text_submitted.connect(func(t: String):
 		_suppress_changed = true
@@ -239,7 +239,7 @@ func _build_card(it: Dictionary) -> PanelContainer:
 	var vol_lbl := UIKit.label("音量", 11, UIKit.MUTED)
 	controls.add_child(vol_lbl)
 	var vol := UIKit.spin_box(0.0, 2.0, 0.05, float(it.get("volume", 1.0)))
-	vol.custom_minimum_size = Vector2(86, 32)
+	vol.custom_minimum_size = Vector2(86, 42)
 	vol.tooltip_text = "音量倍率（0–2）"
 	vol.value_changed.connect(func(val: float):
 		_suppress_changed = true
@@ -252,7 +252,7 @@ func _build_card(it: Dictionary) -> PanelContainer:
 	# 音高
 	controls.add_child(UIKit.label("音高", 11, UIKit.MUTED))
 	var pitch := UIKit.spin_box(0.25, 4.0, 0.05, float(it.get("pitch", 1.0)))
-	pitch.custom_minimum_size = Vector2(86, 32)
+	pitch.custom_minimum_size = Vector2(86, 42)
 	pitch.tooltip_text = "音高倍率（0.25–4）"
 	pitch.value_changed.connect(func(val: float):
 		_suppress_changed = true

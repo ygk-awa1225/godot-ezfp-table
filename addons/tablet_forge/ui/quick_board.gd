@@ -103,7 +103,7 @@ func build(p_app) -> void:
 		var b := UIKit.button("%d" % n, "secondary", true)
 		b.toggle_mode = true
 		b.button_pressed = n == 1
-		b.custom_minimum_size = Vector2(34, 30)
+		b.custom_minimum_size = Vector2(34, 42)
 		b.pressed.connect(_set_brush.bind(n))
 		size_row.add_child(b)
 	tools_box.add_child(size_row)
@@ -137,7 +137,7 @@ func _rebuild_colors() -> void:
 		var c: Color = PixelCanvas.PALETTE[i]
 		var b := Button.new()
 		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(24, 24)
+		b.custom_minimum_size = Vector2(24, 42)
 		var border: Color = UIKit.TEXT if c.to_rgba32() == _draw_color.to_rgba32() else Color(1, 1, 1, 0.14)
 		b.add_theme_stylebox_override("normal", UIKit.style(c, 12, border, 2 if c.to_rgba32() == _draw_color.to_rgba32() else 1, Vector4(0, 0, 0, 0)))
 		b.add_theme_stylebox_override("hover", UIKit.style(c.lightened(0.12), 12, UIKit.TEXT, 2, Vector4(0, 0, 0, 0)))
