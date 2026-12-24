@@ -83,6 +83,9 @@ var px_help_popup: PopupPanel
 var px_timer: Timer
 var _play_backup_frame: int = -1
 var px_confirm: ConfirmationDialog
+var send_popup: PopupPanel
+var send_panel: PanelContainer
+var send_note: TextEdit
 var _updating_layer_ui: bool = false
 var _frames_ui_dirty: bool = false
 var _frame_buttons: Array = []
@@ -110,6 +113,7 @@ func build(p_app) -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 8)
 	_build_top()
+	_build_send_dialog()
 	pixel_root = UIKit.vbox(6)
 	pixel_root.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	image_root = UIKit.vbox(8)
@@ -187,6 +191,11 @@ func _build_top() -> void:
 	save_b.tooltip_text = "立即把当前画布导出到项目目录：像素画导出 PNG，图像编辑导出当前图片"
 	save_b.pressed.connect(_save_current_to_project)
 	row.add_child(save_b)
+	var send_b := UIKit.button("发送给 AI", "primary", true)
+	send_b.custom_minimum_size = Vector2(92, 40)
+	send_b.tooltip_text = "导出当前画布并发送到右侧 AI 助手对话（可附补充说明）"
+	send_b.pressed.connect(_open_send_popup)
+	row.add_child(send_b)
 	fs_btn = UIKit.button("全屏", "secondary", true)
 	fs_btn.custom_minimum_size = Vector2(70, 40)
 	fs_btn.pressed.connect(func(): fullscreen_requested.emit(not is_fullscreen))
@@ -1628,6 +1637,60 @@ func _restore_state() -> void:
 	if typeof(st2) == TYPE_DICTIONARY and typeof(st2.get("strokes", null)) == TYPE_ARRAY:
 		image_board.load_strokes(st2["strokes"])
 	image_board.set_color(paint_color)
+
+
+# ===========================================================================
+# 发送给 AI：顶栏弹出补充说明，导出当前画布到项目后交给右侧 AI 面板
+# ===========================================================================
+
+func _build_send_dialog() -> void:
+	send_popup = PopupPanel.new()
+	send_popup.name = "SendToAIPopup"
+	send_panel = UIKit.panel(UIKit.CARD, 12, UIKit.BORDER, 1, Vector4(14, 12, 14, 12))
+	var pv := UIKit.vbox(8)
+	pv.add_child(UIKit.label("发送给 AI", 14, UIKit.TEXT))
+	send_note = UIKit.text_edit("补充说明（可选），例如：帮我把配色改成夜晚风格")
+	send_note.custom_minimum_size = Vector2(300, 66)
+	pv.add_child(send_note)
+	var row := UIKit.hbox(8)
+	var sp2 := Control.new()
+	sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(sp2)
+	var cancel_b := UIKit.button("取消", "ghost", true)
+	cancel_b.pressed.connect(func(): send_popup.hide())
+	row.add_child(cancel_b)
+	var go_b := UIKit.button("发送 ↑", "primary", true)
+	go_b.pressed.connect(_do_send_to_ai)
+	row.add_child(go_b)
+	pv.add_child(row)
+	send_panel.add_child(pv)
+	send_popup.add_child(send_panel)
+	add_child(send_popup)
+
+
+func _open_send_popup() -> void:
+	if send_popup == null:
+		return
+	if send_note != null:
+		send_note.text = ""
+	send_popup.popup_centered(Vector2i(340, 186))
+
+
+func _do_send_to_ai() -> void:
+	if not app.ui_handler.is_valid():
+		notify.emit("AI 面板未启用，无法发送")
+		if send_popup != null:
+			send_popup.hide()
+		return
+	var res: Dictionary = _export_current_to_project()
+	if not bool(res.get("ok", false)):
+		notify.emit(str(res.get("error", "无法导出当前画布")))
+		return
+	var note := send_note.text.strip_edges() if send_note != null else ""
+	if send_popup != null:
+		send_popup.hide()
+	app.focus_panel_requested.emit("chat")
+	app.ui_request.emit("art_to_ai", {"path": str(res.get("path", "")), "note": note, "kind": str(res.get("kind", "pixel"))})
 
 
 # ===========================================================================

@@ -495,6 +495,54 @@ static func _norm_chord_type(value) -> String:
 	return s if s in CHORD_TYPES else "off"
 
 
+func replace_from_ai(p: Dictionary, mode: String = "replace", track_id: String = "") -> Dictionary:
+	if typeof(p) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "pattern 必须是对象"}
+	var base: Dictionary = pattern.duplicate(true)
+	if mode == "merge":
+		for k in ["mode", "bpm", "steps", "swing", "master", "master_fx", "play_mode", "playlist", "key", "scale", "scale_lock", "loop"]:
+			if p.get(k, null) != null:
+				base[k] = p[k]
+		var incoming = p.get("tracks", [])
+		if typeof(incoming) == TYPE_ARRAY:
+			var cur_tracks: Array = base.get("tracks", [])
+			for it in incoming:
+				if typeof(it) != TYPE_DICTIONARY:
+					continue
+				var tid := str(it.get("id", ""))
+				var found := false
+				for j in range(cur_tracks.size()):
+					if str(cur_tracks[j].get("id", "")) == tid:
+						var merged: Dictionary = (cur_tracks[j] as Dictionary).duplicate(true)
+						for k in it.keys():
+							merged[k] = it[k]
+						cur_tracks[j] = merged
+						found = true
+						break
+				if not found and cur_tracks.size() < MAX_TRACKS:
+					cur_tracks.append(it)
+			base["tracks"] = cur_tracks
+	elif mode == "clear_track":
+		var st: int = _norm_steps(int(base.get("steps", STEPS)))
+		for tr in base.get("tracks", []):
+			if str(tr.get("id", "")) == track_id:
+				tr["notes"] = _blank_notes(st)
+				tr["lens"] = _filled_ints(st, _default_len_for(str(tr.get("instrument", "pluck"))))
+				tr["vels"] = _filled_ints(st, 100)
+		pattern = validate_pattern(base)
+		save_pattern()
+		changed.emit()
+		return {"ok": true, "pattern": pattern.duplicate(true)}
+	elif mode != "replace":
+		return {"ok": false, "error": "mode 只能是 replace / merge / clear_track"}
+	else:
+		base = p.duplicate(true)
+	pattern = validate_pattern(base)
+	save_pattern()
+	changed.emit()
+	return {"ok": true, "pattern": pattern.duplicate(true)}
+
+
 ## 某调式在某主音下的音级集合（0-11，升序）。
 static func scale_pcs(scale_key: String, key_idx: int) -> Array:
 	var iv = SCALE_INTERVALS.get(scale_key, SCALE_INTERVALS["chromatic"])

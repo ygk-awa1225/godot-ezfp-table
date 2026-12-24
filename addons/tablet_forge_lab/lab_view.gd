@@ -8,9 +8,9 @@ extends VBoxContainer
 ##   编辑 = 一张空白画布 + 弹出工具栏（箭头 / 创建条目 / 想法 / 更多），不要满屏表单框：
 ##     箭头：点一下目标选中，按住拖动；点第一个目标再点第二个目标即连成箭头。
 ##     创建条目：点一下画布建框，再点一下框弹出输入框打字。
-##     想法：一个记事本（TextEdit），随手记，内容同步进补充描述。
-##   参考图 / 标注 / 项目规格收在「更多」抽屉；统计为独立栏。
-## 数据保存在项目 .tablet_forge/lab.json（annotations / steps / rules_done / nodes / edges / stats / desc）。
+##     想法：一个记事本（TextEdit），随手记，内容进补充描述供 AI 参考。
+##   参考图 / 标注 / 项目规格收在「更多」抽屉；AI 对话、统计保留为独立栏。
+## 数据仍保存在项目 .tablet_forge/lab.json（annotations / steps / rules_done / nodes / edges / stats / ai_msgs / desc）。
 
 const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 const Util = preload("res://addons/tablet_forge_core/core/util.gd")
@@ -21,11 +21,16 @@ signal notify(text: String)
 signal fullscreen_requested(on: bool)
 
 ## 固定主页「项目」就是节点画布（原「画布」改名），保存/重载统一放在页面最下端。
-const DEV_TABS := [["default", "项目"], ["stats", "统计"]]
+const DEV_TABS := [["default", "项目"], ["ai", "AI"], ["stats", "统计"]]
 # v3：所有页面默认空白，不再预置示例节点。
 const SAMPLE_NODES := []
 const SAMPLE_EDGES := []
 const STAT_DEFAULTS := {"req_add": 0, "edits": 0, "auditions": 0, "feedback": 0, "exports": 0}
+const CHAT_GREETING := "这里是开发助手。我可以把草图拆成节点、帮你排开发顺序，或者按「七宗罪」提醒范围风险。"
+const AI_CHAT_SYSTEM := """你是像素游戏的开发顾问，熟悉《游戏开发的七宗罪》的范围守门原则：先做丑陋但可玩的原型；一次只做一个引擎/技术栈；先定可发布标准再决定打磨什么；新点子先写进「以后再说」；每加一个功能前先问它是否直接服务核心循环。
+用简洁的中文回答，先给能直接动手的步骤；不要输出 JSON，不要用 Markdown 代码块。
+回答要结合用户当前方案（节点图、参考图标注、项目规格）。如果用户想加的功能不直接服务核心循环，先按七宗罪提醒范围风险，并建议写进「以后再说」。"""
+
 const SPEC_FIELDS := [
 	["resolution", "分辨率", "如 320×180 / 480×270"],
 	["tile_size", "Tile 尺寸", "16 / 32 px"],
@@ -33,7 +38,7 @@ const SPEC_FIELDS := [
 	["style", "像素规格", "色板、缩放、对齐约定"]
 ]
 
-## 「项目」主标签：定义项目主要内容 / 范围 / 发布标准（保存到 config.design）。
+## 「项目」主标签：定义项目主要内容 / 范围 / 发布标准（保存到 config.design，AI 每轮读取）。
 const SCOPE_FIELDS := [
 	["project_name", "项目名称", "留空则使用 project.godot 里的项目名", false],
 	["genre", "类型 / 题材", "如：像素动作冒险 / 平台跳跃 / 肉鸽 / 解谜 / 经营", false],
@@ -51,6 +56,14 @@ const SCOPE_FIELDS := [
 	["style", "像素规格 / 美术约定", "色板数量、整数倍最近邻缩放、对齐像素网格、字体约定", false]
 ]
 
+const AI_SYSTEM := """你是像素游戏的开发顾问，熟悉《游戏开发的七宗罪》的范围守门原则：先做丑陋但可玩的原型；一次只做一个引擎/技术栈；先定可发布标准再决定打磨什么；新点子先写进「以后再说」；每加一个功能前先问它是否直接服务核心循环。
+你会看到一张参考图（可能是手绘草图、竞品截图、纸面笔记照片）和用户的文字描述。
+只输出一个 JSON 对象，不要 Markdown 代码块，不要多余解释。
+JSON 结构：
+{"summary":"一句话概括：先做什么可玩原型","annotations":[{"x":0.12,"y":0.34,"label":"短标签（≤8字）","note":"这里是什么 / 开发上要注意什么（≤40字）"}],"steps":[{"title":"步骤标题（≤14字）","detail":"怎么落地 + 验收标准（≤40字）"}]}
+要求：x、y 是标注点在图片上的归一化坐标（左上 0,0，右下 1,1）；annotations 给 2–6 个关键位置；steps 给 3–7 步，按开发顺序排列，能直接动手做。
+如果用户要求是「整理流程」，只返回 {"summary":"...","steps":[...]}：结合已有标注与步骤，合并重复、按依赖排序，不要凭空加无关功能。"""
+
 var app
 var canvas
 var fs_btn: Button
@@ -59,6 +72,8 @@ var status_lbl: Label
 var img_hint: Label
 var path_edit: LineEdit
 var add_pin_btn: Button
+var ai_btn: Button
+var flow_btn: Button
 var desc_edit: TextEdit
 var ann_editor: VBoxContainer
 var ann_label_edit: LineEdit
@@ -75,6 +90,7 @@ var scope_edits: Dictionary = {}
 var scope_status: Label
 var rules_box: HFlowContainer
 var rule_chips: Dictionary = {}
+var guard_check: CheckBox
 
 # ---------------- 数据 ----------------
 var image_path: String = ""
@@ -88,11 +104,15 @@ var desc_text: String = ""
 var nodes: Array = []
 var edges: Array = []
 var stats: Dictionary = {}
+var ai_msgs: Array = []
 
 # ---------------- 状态 ----------------
 var _sel_ann: int = -1
 var _add_mode: bool = false
+var _busy: bool = false
+var _chat_busy: bool = false
 var _building: bool = false
+var _pending_ai: String = ""
 var _spec_open: bool = false
 var _step_edits: Array = []
 var _ann_row_labels: Array = []
@@ -141,6 +161,12 @@ var _thumb_tex: TextureRect
 var _thumb_lbl: Label
 var _more_overlay: PanelContainer
 var _more_toggle_btn: Button
+var _chat_scroll: ScrollContainer
+var _chat_box: VBoxContainer
+var _chat_empty: Label
+var _chat_input: TextEdit
+var _chat_send: Button
+var _chat_hint: Label
 var _stats_form: VBoxContainer
 var _stats_none: Control
 var _stat_vals: Dictionary = {}
@@ -153,6 +179,7 @@ var _scope_sheet: PanelContainer
 
 var img_dialog: FileDialog
 var plan_dialog: FileDialog
+var ai_confirm: ConfirmationDialog
 
 
 func build(p_app) -> void:
@@ -201,6 +228,7 @@ func build(p_app) -> void:
 	_build_tab_default(body)
 	_build_tab_edit(_tab_panels["default"])
 	_build_scope_sheet(_tab_panels["default"])
+	_build_tab_ai(body)
 	_build_tab_stats(body)
 
 	# ---------------- 对话框 ----------------
@@ -221,6 +249,14 @@ func build(p_app) -> void:
 	plan_dialog.filters = PackedStringArray(["*.json ; 开发计划 lab.json"])
 	plan_dialog.file_selected.connect(_on_plan_file_selected)
 	add_child(plan_dialog)
+
+	ai_confirm = ConfirmationDialog.new()
+	ai_confirm.title = "AI 覆盖确认"
+	ai_confirm.ok_button_text = "覆盖并继续"
+	ai_confirm.cancel_button_text = "取消"
+	ai_confirm.confirmed.connect(_on_ai_confirmed)
+	ai_confirm.canceled.connect(func(): _pending_ai = "")
+	add_child(ai_confirm)
 
 	_load_data()
 	_load_spec()
@@ -256,7 +292,7 @@ func _build_scope_sheet(wrap: Control) -> void:
 	var sv := UIKit.vbox(8)
 	_scope_sheet.add_child(sv)
 	var shead := UIKit.hbox(8)
-	shead.add_child(UIKit.label("项目内容（随工程保存）", 16, UIKit.TEXT))
+	shead.add_child(UIKit.label("项目内容（AI 每轮读取整个开发页）", 16, UIKit.TEXT))
 	var sp_s := Control.new()
 	sp_s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	shead.add_child(sp_s)
@@ -493,7 +529,7 @@ func _build_tab_edit(wrap: Control) -> void:
 	tools.add_theme_constant_override("h_separation", 6)
 	tools.add_theme_constant_override("v_separation", 4)
 	_edit_toolbar.add_child(tools)
-	var defs := [["arrow", "箭头"], ["create", "＋ 条目"], ["idea", "想法"], ["scope", "项目内容"], ["more", "参考图"]]
+	var defs := [["arrow", "箭头"], ["create", "＋ 条目"], ["idea", "想法"], ["scope", "项目内容"], ["more", "参考图"], ["ai", "AI"]]
 	for d in defs:
 		var k := str(d[0])
 		var b := UIKit.button(str(d[1]), "secondary", true)
@@ -509,6 +545,8 @@ func _build_tab_edit(wrap: Control) -> void:
 			b.pressed.connect(func(): _toggle_scope_sheet(true))
 		elif k == "more":
 			b.pressed.connect(_toggle_more)
+		else:
+			b.pressed.connect(_on_tool_pressed.bind("ai"))
 		tools.add_child(b)
 		_tool_btns[k] = b
 	_more_toggle_btn = _tool_btns["more"]
@@ -537,7 +575,7 @@ func _build_tab_edit(wrap: Control) -> void:
 	_node_del_btn.pressed.connect(_on_delete_node_pressed)
 	nir.add_child(_node_del_btn)
 
-	# 想法记事本（弹出）：随手记，内容会同步到补充描述
+	# 想法记事本（弹出）：随手记，内容进补充描述供 AI 参考
 	_idea_panel = UIKit.panel(Color("#101216"), 12, UIKit.BORDER, 1, Vector4(12, 10, 12, 10))
 	_idea_panel.anchor_left = 0.0
 	_idea_panel.anchor_right = 1.0
@@ -562,7 +600,7 @@ func _build_tab_edit(wrap: Control) -> void:
 	ihead.add_child(iclose)
 	iv.add_child(ihead)
 	_idea_notepad = TextEdit.new()
-	_idea_notepad.placeholder_text = "想到什么就记下来，随写随存；内容会同步到补充描述。"
+	_idea_notepad.placeholder_text = "想到什么就记下来，随写随存；AI 整理流程时会参考这里。"
 	_idea_notepad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_idea_notepad.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_idea_notepad.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
@@ -619,13 +657,13 @@ func _build_tab_edit(wrap: Control) -> void:
 	mcontent.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mscroll.add_child(mcontent)
 
-	# ---- 项目规格（可收起，保存到 config.design）----
+	# ---- 项目规格（可收起，保存到 config.design，AI 每轮读取）----
 	var spec_panel := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER, 1, Vector4(12, 8, 12, 8))
 	var spec_v := UIKit.vbox(6)
 	spec_panel.add_child(spec_v)
 	var spec_head := UIKit.flow(6, 4)
 	spec_toggle_btn = UIKit.button("▸ 项目规格（分辨率 / 核心循环 / 像素规格）", "tab")
-	spec_toggle_btn.tooltip_text = "展开 / 收起项目规格；保存到工程配置 config.json"
+	spec_toggle_btn.tooltip_text = "展开 / 收起项目规格；保存后 AI 每轮按它工作"
 	spec_toggle_btn.pressed.connect(_toggle_spec)
 	spec_head.add_child(spec_toggle_btn)
 	spec_v.add_child(spec_head)
@@ -644,7 +682,7 @@ func _build_tab_edit(wrap: Control) -> void:
 		spec_edits[key] = le
 		spec_grid.add_child(col)
 	spec_box.add_child(spec_grid)
-	var spec_save := UIKit.button("保存项目规格", "secondary", true)
+	var spec_save := UIKit.button("保存项目规格（AI 每轮按它工作）", "secondary", true)
 	spec_save.pressed.connect(_save_spec)
 	spec_box.add_child(spec_save)
 	spec_v.add_child(spec_box)
@@ -656,7 +694,7 @@ func _build_tab_edit(wrap: Control) -> void:
 	img_panel.add_child(img_v)
 	var img_head := UIKit.flow(6, 4)
 	img_head.add_child(UIKit.label("参考图 / 灵感", 13, UIKit.TEXT))
-	img_head.add_child(UIKit.label("拍照或选一张草图 / 截图 / 笔记，在图上标点记录关键位置", 11, UIKit.FAINT))
+	img_head.add_child(UIKit.label("拍照或选一张草图 / 截图 / 笔记，在图上标点或让 AI 标注", 11, UIKit.FAINT))
 	img_v.add_child(img_head)
 	var img_row := UIKit.flow(6, 4)
 	var pick_btn := UIKit.button("选择图片 / 拍照", "primary", true)
@@ -693,7 +731,13 @@ func _build_tab_edit(wrap: Control) -> void:
 	add_pin_btn.tooltip_text = "打开后点一下参考图即可新增一个带编号的标注点"
 	add_pin_btn.toggled.connect(_on_add_pin_toggled)
 	tool_row.add_child(add_pin_btn)
-	tool_row.add_child(UIKit.label("标注可点选后在下方改标签 / 说明，数据随工程保存", 11, UIKit.FAINT, true))
+	ai_btn = UIKit.button("AI 标注此图", "primary", true)
+	ai_btn.custom_minimum_size = Vector2(112, 36)
+	ai_btn.tooltip_text = "把参考图 + 描述发给 AI，自动标出关键位置并给出开发步骤（需要已配置支持看图的模型）"
+	ai_btn.pressed.connect(_on_ai_annotate_pressed)
+	tool_row.add_child(ai_btn)
+	var hint2 := UIKit.label("标注可点选后在下方改标签 / 说明；AI 标注需要模型支持图片输入", 11, UIKit.FAINT, true)
+	tool_row.add_child(hint2)
 	img_v.add_child(tool_row)
 	ann_editor = UIKit.vbox(4)
 	ann_editor.visible = false
@@ -716,19 +760,19 @@ func _build_tab_edit(wrap: Control) -> void:
 	ae_row.add_child(ann_del_btn)
 	ann_editor.add_child(ae_row)
 	img_v.add_child(ann_editor)
-	ann_empty_lbl = UIKit.label("还没有标注：点「＋ 加标注点」后点参考图即可添加。", 11, UIKit.FAINT, true)
+	ann_empty_lbl = UIKit.label("还没有标注：点「＋ 加标注点」后点参考图，或点「AI 标注此图」。", 11, UIKit.FAINT, true)
 	img_v.add_child(ann_empty_lbl)
 	ann_list = UIKit.vbox(4)
 	img_v.add_child(ann_list)
 	mcontent.add_child(img_panel)
 
-	# ---- 补充描述 ----
+	# ---- 补充描述（AI 标注与整理流程都会参考）----
 	var desc_panel := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER, 1, Vector4(12, 10, 12, 10))
 	var dv := UIKit.vbox(6)
 	desc_panel.add_child(dv)
 	dv.add_child(UIKit.label("补充描述", 13, UIKit.TEXT))
 	desc_edit = TextEdit.new()
-	desc_edit.placeholder_text = "用一两句话补充目标 / 玩法 / 卡点（可选，随工程保存）"
+	desc_edit.placeholder_text = "用一两句话补充目标 / 玩法 / 卡点（可选，AI 标注与整理流程都会参考）"
 	desc_edit.custom_minimum_size = Vector2(0, 58)
 	desc_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	desc_edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
@@ -736,6 +780,64 @@ func _build_tab_edit(wrap: Control) -> void:
 	UIKit.hook_virtual_keyboard(desc_edit)
 	dv.add_child(desc_edit)
 	mcontent.add_child(desc_panel)
+
+
+# ===========================================================================
+# 栏 3：AI（对话记录 + 输入框；有表单带问候与上下文，无表单空对话）
+# ===========================================================================
+
+func _build_tab_ai(body: VBoxContainer) -> void:
+	var panel := UIKit.panel(UIKit.CARD, 10, UIKit.BORDER, 1, Vector4(0, 0, 0, 0))
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.custom_minimum_size = Vector2(0, 360)
+	body.add_child(panel)
+	_tab_panels["ai"] = panel
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	panel.add_child(v)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(scroll)
+	_chat_scroll = scroll
+	_chat_box = VBoxContainer.new()
+	_chat_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_chat_box.add_theme_constant_override("separation", 10)
+	scroll.add_child(_chat_box)
+	_chat_empty = UIKit.label("还没有对话\n在下面输入想法，AI 会结合画布节点与项目规格帮你拆解流程", 12, UIKit.MUTED)
+	_chat_empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_chat_empty.visible = false
+	v.add_child(_chat_empty)
+
+	var compose := PanelContainer.new()
+	compose.add_theme_stylebox_override("panel", UIKit.style(Color("#16181B"), 0, Color(0, 0, 0, 0), 0, Vector4(10, 8, 10, 10)))
+	v.add_child(compose)
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 4)
+	compose.add_child(cv)
+	var crow := HBoxContainer.new()
+	crow.add_theme_constant_override("separation", 8)
+	cv.add_child(crow)
+	_chat_input = TextEdit.new()
+	_chat_input.placeholder_text = "问当前方案：拆步骤 / 查范围 / 改顺序…（Enter 发送，Shift+Enter 换行）"
+	_chat_input.custom_minimum_size = Vector2(0, 46)
+	_chat_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_chat_input.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	_chat_input.add_theme_font_size_override("font_size", 13)
+	_chat_input.gui_input.connect(_on_chat_input_gui)
+	UIKit.hook_virtual_keyboard(_chat_input)
+	crow.add_child(_chat_input)
+	_chat_send = UIKit.button("A", "primary", true)
+	_chat_send.custom_minimum_size = Vector2(46, 46)
+	_chat_send.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_chat_send.tooltip_text = "发送（Enter）"
+	_chat_send.pressed.connect(_on_chat_send)
+	crow.add_child(_chat_send)
+	_chat_hint = UIKit.label("回答会带上当前节点图、标注与项目规格；模型在 设置 → 模型 里配置", 10, UIKit.FAINT)
+	cv.add_child(_chat_hint)
 
 
 # ===========================================================================
@@ -821,7 +923,7 @@ func _build_tab_stats(body: VBoxContainer) -> void:
 		row.add_child(v2)
 		_cnt_vals[key] = v2
 
-	# ---- 步骤（可编辑，可勾选完成 / 排序）----
+	# ---- 步骤（可编辑，可勾选完成 / 排序 / AI 整理流程）----
 	var flow_panel := UIKit.panel(UIKit.CARD, 10, UIKit.BORDER, 1, Vector4(12, 10, 12, 10))
 	flow_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_stats_form.add_child(flow_panel)
@@ -835,6 +937,10 @@ func _build_tab_stats(body: VBoxContainer) -> void:
 	var sp2 := Control.new()
 	sp2.custom_minimum_size = Vector2(12, 0)
 	flow_head.add_child(sp2)
+	flow_btn = UIKit.button("AI 整理流程", "secondary", true)
+	flow_btn.tooltip_text = "让 AI 根据标注和描述整理出按依赖排序的开发步骤（覆盖当前步骤，可撤销）"
+	flow_btn.pressed.connect(_on_ai_flow_pressed)
+	flow_head.add_child(flow_btn)
 	var add_step_btn := UIKit.button("＋ 添加步骤", "secondary", true)
 	add_step_btn.tooltip_text = "手动加一步；节点图还是示例时会跟着步骤同步"
 	add_step_btn.pressed.connect(_add_step)
@@ -844,12 +950,12 @@ func _build_tab_stats(body: VBoxContainer) -> void:
 	export_btn.pressed.connect(_export_md)
 	flow_head.add_child(export_btn)
 	flow_v.add_child(flow_head)
-	steps_hint = UIKit.label("还没有流程步骤：点「＋ 添加步骤」写第一步。", 11, UIKit.FAINT, true)
+	steps_hint = UIKit.label("还没有流程步骤：点「AI 整理流程」，或「＋ 添加步骤」自己写。", 11, UIKit.FAINT, true)
 	flow_v.add_child(steps_hint)
 	steps_box = UIKit.vbox(6)
 	flow_v.add_child(steps_box)
 
-	# ---- 项目范围守则 ----
+	# ---- 守则（七宗罪 · 范围守门）----
 	var rule_panel := UIKit.panel(UIKit.CARD, 10, UIKit.BORDER, 1, Vector4(12, 10, 12, 10))
 	rule_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_stats_form.add_child(rule_panel)
@@ -857,8 +963,12 @@ func _build_tab_stats(body: VBoxContainer) -> void:
 	var rule_v := UIKit.vbox(6)
 	rule_panel.add_child(rule_v)
 	var rule_head := UIKit.flow(8, 4)
-	rule_head.add_child(UIKit.label("项目范围守则", 13, UIKit.TEXT))
-	var rule_hint := UIKit.label("点亮一条代表本轮已做到；守则是写给你自己的项目范围提醒", 11, UIKit.FAINT, true)
+	rule_head.add_child(UIKit.label("七宗罪守则 · 范围守门", 13, UIKit.TEXT))
+	guard_check = UIKit.check_box("范围守门（AI 偏离时先提醒）", true)
+	guard_check.tooltip_text = "开启后，AI 想加超出范围的功能时先提醒风险；配置来自「设置」与下方守则"
+	guard_check.toggled.connect(_on_guard_toggled)
+	rule_head.add_child(guard_check)
+	var rule_hint := UIKit.label("点亮一条代表本轮已做到；守则随系统提示每轮注入 AI", 11, UIKit.FAINT, true)
 	rule_head.add_child(rule_hint)
 	rule_v.add_child(rule_head)
 	rules_box = UIKit.flow(6, 6)
@@ -960,6 +1070,10 @@ func _open_edit_toolbar() -> void:
 	_refresh_edit_chrome()
 
 
+func _on_quick_ai_pressed() -> void:
+	_set_dev_tab("ai")
+
+
 func _on_quick_blank_pressed() -> void:
 	_blank = true
 	_edit_tool = "arrow"
@@ -973,6 +1087,9 @@ func _on_quick_blank_pressed() -> void:
 
 
 func _on_tool_pressed(k: String) -> void:
+	if k == "ai":
+		_set_dev_tab("ai")
+		return
 	if k == "more":
 		_toggle_more()
 		return
@@ -1390,7 +1507,7 @@ func _refresh_edit_chrome() -> void:
 	if _blank_hint != null and is_instance_valid(_blank_hint):
 		_blank_hint.visible = nodes.is_empty()
 		_blank_hint.text = "画布还是空的\n点上方「＋ 创建条目」添加节点；「↗ 箭头」可拖动节点、点两个节点连成箭头\n「✎ 想法」记录随手灵感，「参考图」放草图并做标注"
-	# 编辑浮层只在「画布」页显示（切到 统计时收起）
+	# 编辑浮层只在「画布」页显示（切到 AI / 统计时收起）
 	if _dev_tab != "default":
 		if _edit_toolbar != null and is_instance_valid(_edit_toolbar):
 			_edit_toolbar.visible = false
@@ -1492,6 +1609,8 @@ func _refresh_all() -> void:
 	_refresh_edit_chrome()
 	_refresh_node_editor()
 	_refresh_flows()
+	# AI 栏
+	_rebuild_chat()
 	# 统计栏
 	if _stats_form != null and is_instance_valid(_stats_form):
 		_stats_form.visible = _with_form
@@ -1499,6 +1618,214 @@ func _refresh_all() -> void:
 		_stats_none.visible = not _with_form and _dev_tab == "stats"
 	_refresh_stats()
 	_refresh_thumb()
+
+
+# ===========================================================================
+# AI 对话
+# ===========================================================================
+
+func _on_chat_input_gui(event: InputEvent) -> void:
+	if event is InputEventKey:
+		var ke := event as InputEventKey
+		if ke.pressed and not ke.echo and (ke.keycode == KEY_ENTER or ke.keycode == KEY_KP_ENTER) and not ke.shift_pressed:
+			get_viewport().set_input_as_handled()
+			_on_chat_send()
+
+
+func _on_chat_send() -> void:
+	if _chat_busy or _chat_input == null:
+		return
+	var text := _chat_input.text.strip_edges()
+	if text == "":
+		return
+	_chat_input.text = ""
+	_send_chat_text(text)
+
+
+func _send_chat_text(text: String) -> void:
+	if text.strip_edges() == "":
+		return
+	ai_msgs.append({"role": "u", "text": text.strip_edges().substr(0, 1200)})
+	_bump("feedback")
+	_save_data()
+	_rebuild_chat()
+	var reply := await _run_chat_reply()
+	if reply != "":
+		_rebuild_chat()
+
+
+func _run_chat_reply() -> String:
+	if app == null:
+		return ""
+	if app.config_store.primary_profile_id() == "":
+		pass
+		status_lbl.text = "还没有配置模型（设置 → 模型）"
+		_rebuild_chat()
+		return ""
+	_chat_busy = true
+	_set_chat_busy(true)
+	var messages := _build_chat_messages()
+	var res: Dictionary = await app.providers.chat(app.config_store.primary_profile_id(), messages, [], 1200, "primary")
+	_set_chat_busy(false)
+	_chat_busy = false
+	if not bool(res.get("ok", false)):
+		var err := str(res.get("error", "未知错误"))
+		status_lbl.text = "AI 调用失败：" + Util.truncate(err, 48)
+		_rebuild_chat()
+		return ""
+	var msg: Dictionary = res.get("message", {})
+	var content := str(msg.get("content", "")).strip_edges()
+	if content == "":
+		content = "（AI 返回为空，换个说法再试一次）"
+	ai_msgs.append({"role": "a", "text": content.substr(0, 4000)})
+	status_lbl.text = "AI 已回复 · 共 %d 轮" % int(stats.get("feedback", 0))
+	_save_data()
+	return content
+
+
+func _set_chat_busy(on: bool) -> void:
+	if _chat_send != null and is_instance_valid(_chat_send):
+		_chat_send.disabled = on
+		_chat_send.text = "…" if on else "A"
+	if _chat_hint != null and is_instance_valid(_chat_hint):
+		_chat_hint.text = "AI 正在想…" if on else "回答会带上当前节点图、标注与项目规格；模型在 设置 → 模型 里配置"
+	if status_lbl != null and on:
+		status_lbl.text = "AI 正在回复…"
+
+
+## 整个开发页的实时数据（项目内容 / 画布节点连线 / 想法 / 标注 / 步骤 / 守则 / 统计）。
+## AI 每轮通过系统提示与 dev_page_get 工具读取这一份数据，不受当前停在哪个页签影响。
+func api_dev_page_data() -> Dictionary:
+	return {
+		"design": (app.config_store.config.get("design", {}) if app != null else {}).duplicate(true),
+		"nodes": nodes.duplicate(true),
+		"edges": edges.duplicate(true),
+		"desc": desc_text,
+		"summary": summary,
+		"image_path": image_path,
+		"annotations": annotations.duplicate(true),
+		"steps": steps.duplicate(true),
+		"rules": _rules_list().duplicate(true),
+		"guard_mode": bool(app.config_store.config.get("board", {}).get("guard_mode", true)) if app != null else true,
+		"stats": stats.duplicate(true),
+		"active_tab": _dev_tab
+	}
+
+
+func api_dev_page_digest() -> String:
+	var lines: PackedStringArray = []
+	var d: Dictionary = api_dev_page_data().get("design", {})
+	lines.append("【开发页 · 项目内容】")
+	for f in SCOPE_FIELDS:
+		var k := str(f[0])
+		var v := str(d.get(k, "")).strip_edges()
+		if v != "":
+			lines.append("%s：%s" % [str(f[1]), v])
+	var ns: Array = nodes
+	if ns.is_empty():
+		lines.append("画布节点：（空）")
+	else:
+		var parts: PackedStringArray = []
+		for n in ns:
+			if typeof(n) != TYPE_DICTIONARY:
+				continue
+			parts.append("%s%s" % [str(n.get("title", "")), ("（" + str(n.get("sub", "")) + "）") if str(n.get("sub", "")) != "" else ""])
+		lines.append("画布节点（%d 个）：%s" % [ns.size(), "、".join(parts)])
+	if not edges.is_empty():
+		var ep: PackedStringArray = []
+		for e in edges:
+			if typeof(e) == TYPE_ARRAY and (e as Array).size() >= 2:
+				var a: Dictionary = _find_node(str(e[0]))
+				var b: Dictionary = _find_node(str(e[1]))
+				ep.append("%s→%s" % [str(a.get("title", str(e[0]))), str(b.get("title", str(e[1])))])
+		lines.append("画布连线：" + " · ".join(ep))
+	if desc_text != "":
+		lines.append("想法 / 补充描述：" + desc_text)
+	if summary != "":
+		lines.append("目标：" + summary)
+	if not annotations.is_empty():
+		var ap: PackedStringArray = []
+		for i in range(annotations.size()):
+			var a2: Dictionary = annotations[i]
+			ap.append("%d. %s%s" % [i + 1, str(a2.get("label", "")), (" — " + str(a2.get("note", ""))) if str(a2.get("note", "")) != "" else ""])
+		lines.append("参考图（%s）标注：" % (image_path.get_file() if image_path != "" else "未载入") + "；".join(ap))
+	if not steps.is_empty():
+		var sp: PackedStringArray = []
+		for i in range(steps.size()):
+			var s: Dictionary = steps[i]
+			sp.append("%d.%s%s%s" % [i + 1, "✓" if bool(s.get("done", false)) else "○", str(s.get("title", "")), ("：" + str(s.get("detail", ""))) if str(s.get("detail", "")) != "" else ""])
+		lines.append("步骤清单：" + "；".join(sp))
+	var rules: Array = _rules_list()
+	if not rules.is_empty():
+		lines.append("范围守则（七宗罪）：" + "；".join(rules.map(func(x): return str(x))))
+	lines.append("过程统计：%s" % str(stats))
+	return "\n".join(lines)
+
+
+func _build_chat_messages() -> Array:
+	var ctx: PackedStringArray = [api_dev_page_digest()]
+	var messages: Array = [{"role": "system", "content": AI_CHAT_SYSTEM + "\n\n【整个开发页数据】\n" + "\n".join(ctx)}]
+	var start: int = maxi(0, ai_msgs.size() - 14)
+	for i in range(start, ai_msgs.size()):
+		var m: Dictionary = ai_msgs[i]
+		var role := "assistant" if str(m.get("role", "a")) == "a" else "user"
+		messages.append({"role": role, "content": str(m.get("text", ""))})
+	return messages
+
+
+func _rebuild_chat() -> void:
+	if _chat_box == null or not is_instance_valid(_chat_box):
+		return
+	UIKit.clear_children(_chat_box)
+	if _chat_empty != null and is_instance_valid(_chat_empty):
+		_chat_empty.visible = not _with_form
+	# 有表单：先给一条助手问候（不落盘），再按记录画气泡
+	if _with_form:
+		_add_chat_bubble("a", CHAT_GREETING, false)
+		for m in ai_msgs:
+			if typeof(m) == TYPE_DICTIONARY:
+				_add_chat_bubble(str(m.get("role", "a")), str(m.get("text", "")), false)
+	# 无表单 = 空对话（不显示历史，只留空提示 + 输入框一条）；有表单才显示记录
+	if _chat_empty != null and is_instance_valid(_chat_empty):
+		_chat_empty.visible = not _with_form
+	# 滚到底（延迟一帧等布局）
+	if _chat_scroll != null and is_instance_valid(_chat_scroll) and is_inside_tree():
+		call_deferred("_chat_scroll_bottom")
+
+
+func _chat_scroll_bottom() -> void:
+	if _chat_scroll != null and is_instance_valid(_chat_scroll):
+		_chat_scroll.scroll_vertical = int(_chat_scroll.get_v_scroll_bar().max_value)
+
+
+func _add_chat_bubble(role: String, text: String, small: bool) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 0)
+	_chat_box.add_child(row)
+	var is_user: bool = role == "u"
+	if is_user:
+		var sp := Control.new()
+		sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(sp)
+	var bub := PanelContainer.new()
+	if is_user:
+		bub.add_theme_stylebox_override("panel", UIKit.style(UIKit.ACCENT_BG, 12, UIKit.ACCENT_BORDER, 1, Vector4(12, 8, 12, 8)))
+	else:
+		bub.add_theme_stylebox_override("panel", UIKit.style(UIKit.CARD2, 12, UIKit.BORDER, 1, Vector4(12, 8, 12, 8)))
+	bub.size_flags_horizontal = Control.SIZE_SHRINK_END if is_user else Control.SIZE_SHRINK_BEGIN
+	row.add_child(bub)
+	var lbl := UIKit.label(text, 12 if not small else 11, UIKit.TEXT if is_user else UIKit.TEXT2, true)
+	var ff: Font = UIKit.draw_font(self)
+	var fsz: int = UIKit.fs(12 if not small else 11)
+	var maxw: float = 0.0
+	for line in text.split("\n"):
+		maxw = maxf(maxw, ff.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x)
+	lbl.custom_minimum_size = Vector2(clampf(maxw + 6.0, 56.0, UIKit.sc(480.0)), 0)
+	bub.add_child(lbl)
+	if not is_user:
+		var sp2 := Control.new()
+		sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(sp2)
 
 
 # ===========================================================================
@@ -1567,7 +1894,7 @@ func _shortcut_input(event: InputEvent) -> void:
 
 
 func on_shown() -> void:
-	# 回到本页时同步外部可能改过的配置（规格 / 守则 / 统计里的音色试听）
+	# 回到本页时同步外部可能改过的配置（规格 / 守则 / 守门开关 / 统计里的音色试听）
 	_load_spec()
 	_build_rules()
 	_refresh_image_ui()
@@ -1614,6 +1941,7 @@ func _reset_state() -> void:
 	nodes = []
 	edges = []
 	stats = STAT_DEFAULTS.duplicate(true)
+	ai_msgs = []
 	_sel_ann = -1
 	_sel_node = ""
 	_link_from = ""
@@ -1681,6 +2009,14 @@ func _apply_loaded(d: Dictionary) -> void:
 	if typeof(st) == TYPE_DICTIONARY:
 		for k in STAT_DEFAULTS.keys():
 			stats[k] = maxi(0, int(st.get(k, 0)))
+	var am = d.get("ai_msgs", [])
+	if typeof(am) == TYPE_ARRAY:
+		for it in am:
+			if typeof(it) == TYPE_DICTIONARY:
+				var role := "u" if str(it.get("role", "a")) == "u" else "a"
+				ai_msgs.append({"role": role, "text": str(it.get("text", "")).substr(0, 4000)})
+				if ai_msgs.size() >= 60:
+					break
 	_blank = bool(d.get("blank", false))
 	# 下一个节点编号：取已有 n<数字> 的最大值 +1
 	var mx := 0
@@ -1732,6 +2068,7 @@ func _save_data() -> void:
 		"nodes": nodes.duplicate(true),
 		"edges": edges.duplicate(true),
 		"stats": stats.duplicate(true),
+		"ai_msgs": ai_msgs.duplicate(true),
 		"blank": _blank,
 		"updated": Util.now_iso()
 	}
@@ -2144,7 +2481,7 @@ func _update_progress() -> void:
 
 
 # ---------------------------------------------------------------------------
-# 项目规格 / 项目范围守则
+# 项目规格 / 七宗罪守则
 # ---------------------------------------------------------------------------
 
 func _toggle_spec() -> void:
@@ -2171,6 +2508,8 @@ func _load_spec() -> void:
 			(ctrl as TextEdit).text = str(design.get(k2, ""))
 		elif ctrl is LineEdit:
 			(ctrl as LineEdit).text = str(design.get(k2, ""))
+	if guard_check != null and is_instance_valid(guard_check):
+		guard_check.set_pressed_no_signal(bool(app.config_store.config.get("board", {}).get("guard_mode", true)))
 	_building = false
 
 
@@ -2198,7 +2537,17 @@ func _save_spec() -> void:
 	if status_lbl != null and is_instance_valid(status_lbl):
 		status_lbl.text = "项目内容已保存"
 	if scope_status != null and is_instance_valid(scope_status):
-		scope_status.text = "已保存到项目配置 .tablet_forge/config.json"
+		scope_status.text = "已保存到项目配置 · AI 下一轮对话起按新的项目内容工作。"
+
+
+func _on_guard_toggled(on: bool) -> void:
+	if _building or app == null:
+		return
+	if typeof(app.config_store.config.get("board", null)) != TYPE_DICTIONARY:
+		app.config_store.config["board"] = {}
+	app.config_store.config["board"]["guard_mode"] = on
+	app.save_config()
+	status_lbl.text = "范围守门：" + ("开" if on else "关")
 
 
 func _rules_list() -> Array:
@@ -2213,7 +2562,7 @@ func _build_rules() -> void:
 	rule_chips.clear()
 	var notes: Array = _rules_list()
 	if notes.is_empty():
-		rules_box.add_child(UIKit.label("还没有守则：可在项目 .tablet_forge/config.json 的 board.notes 里添加范围提醒。", 11, UIKit.FAINT, true))
+		rules_box.add_child(UIKit.label("还没有守则：可在 设置 或 设计 里添加文字提醒。", 11, UIKit.FAINT, true))
 		return
 	for i in range(notes.size()):
 		var text := str(notes[i])
@@ -2222,7 +2571,7 @@ func _build_rules() -> void:
 		b.add_theme_font_size_override("font_size", 11)
 		b.toggle_mode = true
 		b.button_pressed = rules_done.has(text)
-		b.tooltip_text = "点一下切换「已做到」"
+		b.tooltip_text = "点一下切换「已做到」；守则随系统提示注入 AI"
 		var done: bool = rules_done.has(text)
 		b.text = ("✓ " if done else "○ ") + Util.truncate(text, 28)
 		b.pressed.connect(_on_rule_pressed.bind(text, b))
@@ -2246,6 +2595,220 @@ func _on_rule_pressed(text: String, b: Button) -> void:
 	else:
 		UIKit.set_tab_inactive(b)
 	_refresh_stats()
+	_save_data()
+
+
+# ---------------------------------------------------------------------------
+# AI 标注 / 整理流程
+# ---------------------------------------------------------------------------
+
+func _on_ai_annotate_pressed() -> void:
+	if _busy:
+		return
+	if texture == null and desc_edit.text.strip_edges() == "":
+		pass
+		status_lbl.text = "先选择参考图或填写描述"
+		return
+	if not annotations.is_empty() or not steps.is_empty():
+		_pending_ai = "annotate"
+		ai_confirm.dialog_text = "AI 标注会用新的结果覆盖当前的 %d 条标注和 %d 个步骤（可先手动备份）。继续吗？" % [annotations.size(), steps.size()]
+		ai_confirm.popup_centered()
+		return
+	_run_ai("annotate")
+
+
+func _on_ai_flow_pressed() -> void:
+	if _busy:
+		return
+	if annotations.is_empty() and desc_edit.text.strip_edges() == "":
+		pass
+		return
+	if not steps.is_empty():
+		_pending_ai = "flow"
+		ai_confirm.dialog_text = "AI 整理流程会按依赖重新排序并覆盖当前的 %d 个步骤（已完成的步骤会按标题保留勾选）。继续吗？" % steps.size()
+		ai_confirm.popup_centered()
+		return
+	_run_ai("flow")
+
+
+func _on_ai_confirmed() -> void:
+	if ai_confirm != null and is_instance_valid(ai_confirm):
+		ai_confirm.hide()
+	var kind := _pending_ai
+	_pending_ai = ""
+	if kind != "":
+		_run_ai(kind)
+
+
+func _build_ai_messages(kind: String) -> Array:
+	var design: Dictionary = app.config_store.config.get("design", {})
+	var lines: PackedStringArray = []
+	lines.append("任务：" + ("看参考图并标注关键位置，整理出开发步骤。" if kind == "annotate" else "整理流程：结合已有标注、描述与现有步骤，合并重复并给出按依赖排序的开发步骤。"))
+	lines.append("项目内容：" + _scope_context())
+	var desc := desc_edit.text.strip_edges()
+	if desc != "":
+		lines.append("用户描述：" + desc)
+	if not annotations.is_empty():
+		lines.append("已有标注（编号 / 归一化坐标 / 标签 / 说明）：")
+		for i in range(annotations.size()):
+			var a: Dictionary = annotations[i]
+			lines.append("%d. (%.2f, %.2f) %s — %s" % [i + 1, float(a.get("x", 0.5)), float(a.get("y", 0.5)), str(a.get("label", "")), str(a.get("note", ""))])
+	if not steps.is_empty():
+		lines.append("现有步骤：")
+		for i in range(steps.size()):
+			var s: Dictionary = steps[i]
+			lines.append("%d. [%s] %s — %s" % [i + 1, "已完成" if bool(s.get("done", false)) else "未完成", str(s.get("title", "")), str(s.get("detail", ""))])
+	var notes: Array = _rules_list()
+	if not notes.is_empty():
+		lines.append("范围守则（记住并遵守）：" + "；".join(notes.map(func(x): return str(x))))
+	var messages: Array = [{"role": "system", "content": AI_SYSTEM}]
+	if kind == "annotate":
+		if texture == null:
+			lines.append("（当前没有参考图，请根据文字描述与已有标注推断，坐标填 0.5,0.5 附近的合理位置。）")
+		else:
+			var data_url := _image_data_url()
+			if data_url != "":
+				messages.append({"role": "user", "content": [{"type": "text", "text": "\n".join(lines)}, {"type": "image_url", "image_url": {"url": data_url}}]})
+				return messages
+			lines.append("（参考图无法编码为图片输入，请根据文字描述与已有标注推断。）")
+	var user_text := "\n".join(lines)
+	messages.append({"role": "user", "content": user_text})
+	return messages
+
+
+## 参考图转 data URL（过大时缩到 1024 内再压成 JPEG，避免请求体过大）。
+func _image_data_url() -> String:
+	if image_abs == "":
+		return ""
+	if not FileAccess.file_exists(image_abs):
+		return ""
+	var ext := image_abs.get_extension().to_lower()
+	if ext == "png" or ext == "jpg" or ext == "jpeg" or ext == "webp":
+		var f := FileAccess.open(image_abs, FileAccess.READ)
+		if f == null:
+			return ""
+		var bytes := f.get_buffer(f.get_length())
+		f.close()
+		if bytes.size() > 0 and bytes.size() <= 1500000:
+			var mime := "image/png"
+			if ext == "jpg" or ext == "jpeg":
+				mime = "image/jpeg"
+			elif ext == "webp":
+				mime = "image/webp"
+			return "data:%s;base64,%s" % [mime, Marshalls.raw_to_base64(bytes)]
+	# 太大或 bmp：重新读入、缩到 1024 内、JPEG 压缩
+	var img := Image.new()
+	if img.load(image_abs) != OK or img.is_empty():
+		return ""
+	var max_side: int = maxi(img.get_width(), img.get_height())
+	if max_side > 1024:
+		var k: float = 1024.0 / float(max_side)
+		img.resize(maxi(int(img.get_width() * k), 1), maxi(int(img.get_height() * k), 1), Image.INTERPOLATE_BILINEAR)
+	if img.get_format() != Image.FORMAT_RGB8:
+		img.convert(Image.FORMAT_RGB8)
+	var jpg := img.save_jpg_to_buffer(0.82)
+	if jpg.size() <= 0:
+		return ""
+	return "data:image/jpeg;base64," + Marshalls.raw_to_base64(jpg)
+
+
+func _set_busy(on: bool, msg: String, kind: String = "") -> void:
+	_busy = on
+	if ai_btn != null and is_instance_valid(ai_btn):
+		ai_btn.disabled = on
+		ai_btn.text = ("AI 标注中…" if kind == "annotate" else "请稍候…") if on else "AI 标注此图"
+	if flow_btn != null and is_instance_valid(flow_btn):
+		flow_btn.disabled = on
+		flow_btn.text = ("AI 整理中…" if kind == "flow" else "请稍候…") if on else "AI 整理流程"
+	if status_lbl != null and msg != "":
+		status_lbl.text = msg
+
+
+func _run_ai(kind: String) -> void:
+	if app == null or _busy:
+		return
+	if app.config_store.primary_profile_id() == "":
+		pass
+		return
+	_set_busy(true, "AI 正在看参考图并标注…" if kind == "annotate" else "AI 正在整理开发流程…", kind)
+	_bump("feedback")
+	var messages := _build_ai_messages(kind)
+	var res: Dictionary = await app.providers.chat(app.config_store.primary_profile_id(), messages, [], 1500, "primary")
+	_set_busy(false, "", kind)
+	if not bool(res.get("ok", false)):
+		var err := str(res.get("error", "未知错误"))
+		status_lbl.text = "AI 调用失败：" + Util.truncate(err, 48)
+		return
+	var msg: Dictionary = res.get("message", {})
+	var content := str(msg.get("content", ""))
+	var parsed = _parse_ai_json(content)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		status_lbl.text = "AI 返回内容无法解析为 JSON"
+		return
+	_apply_ai_result(parsed, kind)
+	_refresh_all()
+	status_lbl.text = "AI 标注完成 · %d 个标注 / %d 步" % [annotations.size(), steps.size()]
+
+
+## 解析 AI 返回的 JSON（容忍 ```json 代码块与前后废话）。
+func _parse_ai_json(text: String) -> Variant:
+	var t := text.strip_edges()
+	if t.begins_with("```"):
+		var first_nl := t.find("\n")
+		if first_nl >= 0:
+			t = t.substr(first_nl + 1)
+		if t.ends_with("```"):
+			t = t.substr(0, t.length() - 3)
+	var i := t.find("{")
+	var j := t.rfind("}")
+	if i < 0 or j <= i:
+		return null
+	var parsed = JSON.parse_string(t.substr(i, j - i + 1))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return null
+	return parsed
+
+
+## 把 AI 结果写入数据（测试也直接调用这里）。
+func _apply_ai_result(parsed: Dictionary, kind: String) -> void:
+	var sum := str(parsed.get("summary", "")).strip_edges()
+	if sum != "":
+		summary = sum
+	if parsed.has("annotations") and typeof(parsed["annotations"]) == TYPE_ARRAY:
+		var arr: Array = []
+		for it in parsed["annotations"]:
+			if typeof(it) == TYPE_DICTIONARY:
+				arr.append(_norm_ann(it))
+			if arr.size() >= 24:
+				break
+		if not arr.is_empty():
+			annotations = arr
+	_sel_ann = -1
+	var old_done: Dictionary = {}
+	for s in steps:
+		if bool(s.get("done", false)):
+			old_done[str(s.get("title", ""))] = true
+	if parsed.has("steps") and typeof(parsed["steps"]) == TYPE_ARRAY:
+		var new_steps: Array = []
+		for it in parsed["steps"]:
+			if typeof(it) != TYPE_DICTIONARY:
+				continue
+			var t := str(it.get("title", "")).strip_edges()
+			if t == "":
+				continue
+			new_steps.append({"title": t.substr(0, 80), "detail": str(it.get("detail", "")).substr(0, 240), "done": old_done.has(t)})
+			if new_steps.size() >= 12:
+				break
+		if not new_steps.is_empty():
+			steps = new_steps
+	# 节点图还是示例 / 空白时，步骤变化后自动排成节点图（用户自己改过节点就不覆盖）
+	if _nodes_auto:
+		_sync_nodes_from_steps()
+	_refresh_image_ui()
+	_build_ann_list()
+	_refresh_ann_editor()
+	_build_steps()
+	_refresh_flows()
 	_save_data()
 
 
@@ -2320,7 +2883,7 @@ func _export_md() -> void:
 			lines.append("")
 			lines.append("连线：" + " · ".join(ep))
 	lines.append("")
-	lines.append("## 项目范围守则")
+	lines.append("## 七宗罪守则")
 	lines.append("")
 	for rule in _rules_list():
 		lines.append("- [%s] %s" % ["x" if rules_done.has(str(rule)) else " ", str(rule)])
@@ -2360,4 +2923,4 @@ func api_set_image(abs_path: String) -> bool:
 
 
 func data_snapshot() -> Dictionary:
-	return {"image_path": image_path, "annotations": annotations.duplicate(true), "steps": steps.duplicate(true), "summary": summary, "rules_done": rules_done.duplicate(true), "desc": desc_text, "nodes": nodes.duplicate(true), "edges": edges.duplicate(true), "stats": stats.duplicate(true), "tab": _dev_tab, "with_form": _with_form, "blank": _blank}
+	return {"image_path": image_path, "annotations": annotations.duplicate(true), "steps": steps.duplicate(true), "summary": summary, "rules_done": rules_done.duplicate(true), "desc": desc_text, "nodes": nodes.duplicate(true), "edges": edges.duplicate(true), "stats": stats.duplicate(true), "ai_msgs": ai_msgs.duplicate(true), "tab": _dev_tab, "with_form": _with_form, "blank": _blank}

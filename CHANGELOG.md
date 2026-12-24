@@ -7,6 +7,14 @@
 
 唯一事实源是仓库根目录的 [`VERSION`](VERSION)；修改与发版请用 `tools/version.py`（`bump test` 自动生成当前时间戳的测试版），它会同步全部 `plugin.cfg`、`version.gd`、README 徽章与本文件。测试版 GitHub Release 一律标记为 pre-release。
 
+## [0.0.2.202612242006] - 2026-12-24
+
+- **恢复 AI 功能与 AI 助手插件**：撤回上一版对 AI 的整批删除——恢复 addons/tablet_forge/（右侧 AI 面板 / 设置 / 记忆 / 沙箱 / 快速画板）、共享内核 12 个 AI 模块、内置 Skills（pixelcore / papercraft / atlas）与 docs/MCP_TOOLS.md；恢复开发页「AI」标签与 AI 标注 / 整理流程、项目规格与守则的 AI 联动；恢复画板顶栏「发送给 AI」；恢复 AI 权限档位与按插件开放 AI 修改。
+- **仍然移除 FPMakers 总控**：addons/fpmakers/ 保持删除；AI 设置 →「全部插件」改为直接读写编辑器插件开关（不再依赖 hub.gd），统一界面 / 字体 / 后台 / 启动设置保留。
+- **保留工具插件改进**：画板右侧「工具 / 颜色 / 图层 / 动画 / 文件」五个栏目常驻展开可见，顶栏「保存到项目」直接导出 PNG 到 res://；工具数据与 AI 会话 / 快照 / 记忆统一写入工程 res://.tablet_forge/（凭据仍在 user://），随工程提交迁移。
+- **修复**：AI 助手停靠页签在 Godot 4.7 SideDockTabContainer 上自动切到前台；开发页插件脚本缩进解析错误；配乐恢复 AI 替换接口与相关注释。
+- **文档**：README / LICENSE / plugin.cfg 重新说明 7 插件套件（共享内核 + AI 助手 + 5 个顶栏工具插件），可整套装入也可按需启用，AI 助手为可选功能插件。
+
 ## [0.0.2.202612232252] - 2026-12-23
 
 - **彻底移除 FPMakers 总控**：删除 addons/fpmakers/ 与其模块开关 / 统一设置面板，插件启停直接使用 Godot「项目设置 → 插件」。

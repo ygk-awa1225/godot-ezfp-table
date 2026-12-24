@@ -6,8 +6,8 @@
 @tool
 extends EditorPlugin
 ## 顶栏「开发」主屏幕：工作台主页面。先在「项目」页定项目主要内容 / 范围 / 发布标准，
-## 另有参考图标注、项目内容规格与统计。打开编辑器默认切到本页。
-## 支持全屏（盖住编辑器两侧面板），与画板 / 配乐 / 3D / 工具链共用同一个 App。
+## 再到「画布」拆节点与步骤；另有参考图标注、AI 与统计。打开编辑器默认切到本页。
+## 支持全屏（盖住编辑器两侧面板），与 AI 助手 / 画板 / 配乐共用同一个 App。
 
 const AppScript = preload("res://addons/tablet_forge_core/core/app.gd")
 const LabView = preload("res://addons/tablet_forge_lab/lab_view.gd")
@@ -35,7 +35,7 @@ func _get_plugin_name() -> String:
 
 
 func _get_plugin_icon():
-	# 不在主屏幕放图标，避免占空间。
+	# 不在主屏幕放图标，避免占空间；关于信息在 AI 面板「设置 → 关于」。
 	return null
 
 
@@ -61,6 +61,7 @@ func _enter_tree() -> void:
 	EditorInterface.get_editor_main_screen().add_child(root)
 	if app != null:
 		view.build(app)
+		app.dev_page_view = view
 		view.fullscreen_requested.connect(_on_view_fullscreen)
 		app.open_tool.connect(_on_open_tool)
 		if not app.ui_scale_changed.is_connected(_on_ui_scale_changed):
@@ -70,6 +71,9 @@ func _enter_tree() -> void:
 
 
 func _select_lab_as_main_screen() -> void:
+	# 是否默认进「开发」由设置页 startup.start_in_lab 控制（默认开启）。
+	if app != null and not bool(app.app_setting("start_in_lab", true)):
+		return
 	# 编辑器会在插件进入后恢复上次布局（可能切回原生 2D/3D），等布局就绪再切回开发页。
 	await get_tree().process_frame
 	await get_tree().create_timer(1.0).timeout
@@ -94,6 +98,8 @@ func _maybe_auto_fullscreen() -> void:
 	if _auto_fs_done or _user_exited_fs or _fs_on:
 		return
 	_auto_fs_done = true
+	if app != null and not bool(app.app_setting("auto_fullscreen_touch", true)):
+		return
 	if OS.get_name() == "Android" or DisplayServer.is_touchscreen_available():
 		call_deferred("_set_fullscreen", true)
 
@@ -223,5 +229,6 @@ func _exit_tree() -> void:
 	root = null
 	view = null
 	if app != null:
-		app = null
+		app.dev_page_view = null
+	app = null
 	AppScript.release(self)
