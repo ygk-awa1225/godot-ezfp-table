@@ -4,7 +4,7 @@
 # 本文件为独立原创实现，不依赖任何第三方代码或音频素材。
 # =============================================================================
 extends VBoxContainer
-## 工具 → 音效：导入 / 登记音效，生成 sfx.<id> 命名空间 id，试听并调音量、音高、循环。
+## 工具 → 命名空间 → 音效库：导入 / 登记音效，生成 sfx.<id> 命名空间 id，试听并调音量、音高、循环。
 
 const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 const Util = preload("res://addons/tablet_forge_core/core/util.gd")

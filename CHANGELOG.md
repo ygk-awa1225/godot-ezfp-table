@@ -7,6 +7,11 @@
 
 唯一事实源是仓库根目录的 [`VERSION`](VERSION)；修改与发版请用 `tools/version.py`（`bump test` 自动生成当前时间戳的测试版），它会同步全部 `plugin.cfg`、`version.gd`、README 徽章与本文件。测试版 GitHub Release 一律标记为 pre-release。
 
+## [未发布]
+
+- **工具页精简**：移除「关卡」「像素场景」「纸艺场景」三个标签与对应 AI 工具（level_* / paper_scene_*）；像素场景烘焙移至顶栏「画板 → 烘焙」（`tablet_forge_art/ui/bake_view.gd`），画板新增「烘焙」模式；「工具」页只保留「命名空间（含音效库）」；移除 papercraft 内置 Skill。
+- **命名空间改为 conf/namespace/*.ns**：id → 路径按域名存纯文本（music.ns / pic.ns / ui.ns…，每行 `id = 路径`，`#` 注释）；音效库自动条目同步进 `music.ns` 自动区；「生成代码」同时更新 .ns 与 `scripts/pf_namespace.gd` / `pf_audio.gd`；新增运行时解析 `PFNamespace.resolve(id)` 与导出替换 `PFNamespace.substitute(文本)`。
+
 ## [0.0.2.202612251944] - 2026-12-25
 
 - 修复图像编辑导出在工作线程访问 Control.size 导致的线程违规与导出失败

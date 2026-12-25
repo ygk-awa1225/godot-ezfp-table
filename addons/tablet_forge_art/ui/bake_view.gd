@@ -4,7 +4,7 @@
 # 本文件为独立原创实现，不依赖任何第三方代码或音频素材。
 # =============================================================================
 extends VBoxContainer
-## 工具 → 像素场景：声明式像素场景（层/表面/材质/光照/灯/循环动画）的预览、环境调参、
+## 画板 → 烘焙：声明式像素场景（层/表面/材质/光照/灯/循环动画）的预览、环境调参、
 ## 循环播放、自检结果、JSON 编辑与 PNG / 精灵表导出（pixelcore 风格）。
 
 const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
@@ -75,7 +75,7 @@ func build(p_app) -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 8)
 
-	add_child(UIKit.label("像素场景渲染（pixelcore 风格）：用「层 → 表面（形状/形态/材质/图案）+ 主光/填充光/点光源/雾/泛光」声明画面，本机逐像素算光并吸附到色板，支持循环帧动画与无头自检，可导出 PNG 与精灵表。", 12, UIKit.MUTED, true))
+	add_child(UIKit.label("像素场景烘焙（pixelcore 风格）：用「层 → 表面（形状/形态/材质/图案）+ 主光/填充光/点光源/雾/泛光」声明画面，本机逐像素算光并吸附到色板，支持循环帧动画与无头自检，可导出 PNG 与精灵表。", 12, UIKit.MUTED, true))
 
 	# ---- 顶部工具条 ----
 	var bar := UIKit.flow(6, 5)

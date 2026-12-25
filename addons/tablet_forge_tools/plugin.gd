@@ -67,7 +67,7 @@ func _enter_tree() -> void:
 
 func _on_data_changed(kind: String) -> void:
 	# AI 修改工具链数据后刷新当前已打开的子页，避免界面仍显示旧数据
-	if view != null and is_instance_valid(view) and kind in ["sfx", "namespace", "level", "pixel_scene", "paper_scene"]:
+	if view != null and is_instance_valid(view) and kind in ["sfx", "namespace"]:
 		view.on_shown()
 
 

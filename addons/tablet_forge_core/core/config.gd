@@ -36,10 +36,8 @@ static func default_config() -> Dictionary:
 			"vcmds": true,
 			"blockout3d": true,
 			"sfx": true,
-			"levels": true,
 			"nameids": true,
 			"pixel": true,
-			"paper": true,
 			"skills": true,
 			"atlas": true,
 			"shell": false
@@ -176,12 +174,10 @@ static func plugin_catalog() -> Array:
 		{"key": "quick_board", "name": "AI 快速像素画板提问", "desc": "AI 可弹出快速像素画板提问（选项、草图、文字），用户可修改画面并答复。关闭后 AI 不能主动弹窗打断你。"},
 		{"key": "vcmds", "name": "虚拟命令", "desc": "AI 可调用你在设置页「虚拟命令」里自定义的命令（每条命令可写输入文本、勾选所需权限）。调用前按命令声明的权限逐项确认。"},
 		{"key": "blockout3d", "name": "AI 3D 白盒编辑", "desc": "AI 可读取、增改删 3D 白盒（方块/球/圆柱/胶囊/平面/棱柱）并导出为 .tscn；完整 3D 白盒编辑器在顶栏「3D」。"},
-		{"key": "sfx", "name": "AI 音效库", "desc": "AI 可登记 / 导入音效、按 id 改音量音高循环并移出列表；音效可用 sfx.hit 这样的命名空间 id 播放，试听与管理在顶栏「工具 → 音效」。"},
-		{"key": "levels", "name": "AI 快速关卡", "desc": "AI 可创建 / 绘制 / 摆放实体 / 导出 .tscn 或 JSON 快速原型关卡；完整关卡编辑器在顶栏「工具 → 关卡」。"},
-		{"key": "nameids", "name": "AI 命名空间", "desc": "AI 可查询与登记统一命名空间 id（sfx.* / level.* / 自定义），并生成 res://scripts/pf_namespace.gd 与 pf_audio.gd 供代码引用。"},
-		{"key": "pixel", "name": "AI 像素场景渲染", "desc": "AI 可读写声明式像素场景（层/表面/材质/光照/灯/循环动画），渲染成 PNG/精灵表并跑自检（曝光/对比/色板/动态）；预览与调参在顶栏「工具 → 像素场景」。"},
-		{"key": "paper", "name": "AI 纸艺场景渲染", "desc": "AI 可读写声明式纸艺立体书场景（层叠纸片/铰链立起/印刷纹理/柔和投影/循环动效），渲染成 PNG/精灵表并跑自检；预览与调参在顶栏「工具 → 纸艺场景」。"},
-		{"key": "skills", "name": "内置 AI Skills", "desc": "随插件内置开源生成类 Agent Skills 原文（pixelcore / papercraft / atlas），仅供 AI 通过 skill_list / skill_read / skill_search 按需读全文；也自动发现 res://.tablet_forge/skills 下的自定义技能。"},
+		{"key": "sfx", "name": "AI 音效库", "desc": "AI 可登记 / 导入音效、按 id 改音量音高循环并移出列表；音效可用 sfx.hit 这样的命名空间 id 播放，试听与管理在顶栏「工具 → 命名空间 → 音效库」。"},
+		{"key": "nameids", "name": "AI 命名空间", "desc": "AI 可查询与登记统一命名空间 id（sfx.* / 自定义），并生成 res://scripts/pf_namespace.gd 与 pf_audio.gd 供代码引用。"},
+		{"key": "pixel", "name": "AI 像素场景渲染", "desc": "AI 可读写声明式像素场景（层/表面/材质/光照/灯/循环动画），渲染成 PNG/精灵表并跑自检（曝光/对比/色板/动态）；预览与调参在顶栏「画板 → 烘焙」。"},
+		{"key": "skills", "name": "内置 AI Skills", "desc": "随插件内置开源生成类 Agent Skills 原文（pixelcore / atlas），仅供 AI 通过 skill_list / skill_read / skill_search 按需读全文；也自动发现 res://.tablet_forge/skills 下的自定义技能。"},
 		{"key": "atlas", "name": "AI 素材质检工具", "desc": "AI 可对项目内图片做素材质检（尺寸/透明通道/包围盒/色板/无缝平铺）、绿幕抠图与精灵表切片，配合 atlas 素材规范使用。"},
 		{"key": "shell", "name": "终端命令（高危）", "desc": "允许执行 shell 命令。默认关闭；开启后每次执行仍需人工确认，命令可绕过路径限制。"}
 	]

@@ -4,18 +4,14 @@
 # 本文件为独立原创实现，不依赖任何第三方代码或音频素材。
 # =============================================================================
 extends VBoxContainer
-## 顶栏「工具」主屏幕：音效 / 关卡 / 命名空间 / 像素场景 四个平板端开发工具页。
+## 顶栏「工具」主屏幕：命名空间（含音效库）。像素场景烘焙已移至顶栏「画板 → 烘焙」。
 
 signal fullscreen_requested(on: bool)
 
 const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
-const SfxView = preload("res://addons/tablet_forge_tools/ui/sfx_view.gd")
-const LevelView = preload("res://addons/tablet_forge_tools/ui/level_view.gd")
 const NamespaceView = preload("res://addons/tablet_forge_tools/ui/namespace_view.gd")
-const PixelView = preload("res://addons/tablet_forge_tools/ui/pixel_view.gd")
-const PaperView = preload("res://addons/tablet_forge_tools/ui/paper_view.gd")
 
-const TABS := [["sfx", "音效"], ["level", "关卡"], ["ns", "命名空间"], ["pixel", "像素场景"], ["paper", "纸艺场景"]]
+const TABS := [["ns", "命名空间"]]
 
 var app
 var is_fullscreen: bool = false
@@ -24,7 +20,7 @@ var body: VBoxContainer
 var _tab_btns: Dictionary = {}
 var _panels: Dictionary = {}
 var _views: Dictionary = {}
-var _current: String = "sfx"
+var _current: String = "ns"
 var _built: bool = false
 
 
@@ -58,11 +54,7 @@ func build(p_app) -> void:
 	body.add_theme_constant_override("separation", 0)
 	add_child(body)
 
-	var sv := SfxView.new(); sv.build(app); body.add_child(sv); _views["sfx"] = sv; _panels["sfx"] = sv
-	var lv := LevelView.new(); lv.build(app); body.add_child(lv); _views["level"] = lv; _panels["level"] = lv
 	var nv := NamespaceView.new(); nv.build(app); body.add_child(nv); _views["ns"] = nv; _panels["ns"] = nv
-	var pv := PixelView.new(); pv.build(app); body.add_child(pv); _views["pixel"] = pv; _panels["pixel"] = pv
-	var ppv := PaperView.new(); ppv.build(app); body.add_child(ppv); _views["paper"] = ppv; _panels["paper"] = ppv
 
 	UIKit.auto_scale(self)
 	UIKit.apply_tree(self)
@@ -73,7 +65,7 @@ func build(p_app) -> void:
 
 func _set_tab(key: String) -> void:
 	if not _panels.has(key):
-		key = "sfx"
+		key = "ns"
 	_current = key
 	for k in _panels.keys():
 		var p = _panels[k]

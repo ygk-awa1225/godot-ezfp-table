@@ -260,31 +260,25 @@ func _build_system_prompt() -> String:
 		p += "- 3D 白盒：需要规划 3D 关卡、场景体块或原型布局时，先 blockout3d_get 看现状，再用 blockout3d_edit 增改删对象（box / sphere / cylinder / capsule / plane / prism，含位置、角度、缩放、颜色），用户能在顶栏「3D」白盒编辑器里直接看到并拖动；白盒定稿后用 blockout3d_export 导出 .tscn 继续细化。目标若是 2D 游戏，不要无端引入 3D 白盒。\n"
 	if app.config_store.get_plugin_enabled("atlas"):
 		p += "- 素材质检与后处理（atlas 规范，见内置 skills：asset-core / sprite-gen / background2d-gen / animation2d-gen / tileset-gen / ui-icon-gen / character-consistency / model3d-gen / pbr-texture-gen / greenscreen）：拿到或生成任何图片素材后，先 asset_inspect 做质检（透明通道、主体包围盒与留白、色板、无缝平铺评分、2 的幂），按 notes 与对应 skill 的规范修正；纯色/绿幕底图用 asset_greenscreen 抠透明并去溢色；整齐网格动画表/精灵表用 asset_slice_sheet 切帧。\n"
-	if app.config_store.get_plugin_enabled("paper"):
-		p += "- 纸艺场景渲染（papercraft 风格，顶栏「工具 → 纸艺场景」）：做纸艺立体书/纸模型/绘本风的背景、标题画面或循环动画时，先用 paper_scene_get 看结构，再用 paper_scene_edit 批量布景（纸片 kind=card/house/tree/pine/hill/cloud/fence/tower/bush/sun，按 depth 从远到近 0.1→0.95 分层；光 azimuth 决定投影方向、elevation/intensity 决定投影长度与明暗），paper_scene_check 自检（丰富度/曝光/对比/纸片/投影/动态），达标后 paper_scene_render 导出 PNG 或精灵表。完整方法论与参数见内置 skill「papercraft」（先 skill_read 读正文）。\n"
 	if app.config_store.get_plugin_enabled("pixel"):
-		p += "- 像素场景渲染（pixelcore 风格，顶栏「工具 → 像素场景」）：做像素风背景、标题画面、过场或循环动画时，先用 pixel_scene_get 看结构，再用 pixel_scene_edit 批量调整层/表面/材质/光照/点光源/循环帧，pixel_scene_check 做无头自检（色板吸附/曝光/对比/动态），达标后用 pixel_scene_render 导出 PNG 或精灵表。画法：先铺天空渐变 → 远景/地面 → 物件（rect/ellipse/polygon + material/form/pattern + cast_shadow 投影）→ 点光源与发光材质，再调主光方位/仰角/环境光/雾/泛光；大色块 + 清晰明暗关系 + 有限色板优先，不要堆噪声；要做动画用 loop.frames 与 anim{bob,sway} 做无缝循环。\n"
+		p += "- 像素场景渲染（pixelcore 风格，顶栏「画板 → 烘焙」）：做像素风背景、标题画面、过场或循环动画时，先用 pixel_scene_get 看结构，再用 pixel_scene_edit 批量调整层/表面/材质/光照/点光源/循环帧，pixel_scene_check 做无头自检（色板吸附/曝光/对比/动态），达标后用 pixel_scene_render 导出 PNG 或精灵表。画法：先铺天空渐变 → 远景/地面 → 物件（rect/ellipse/polygon + material/form/pattern + cast_shadow 投影）→ 点光源与发光材质，再调主光方位/仰角/环境光/雾/泛光；大色块 + 清晰明暗关系 + 有限色板优先，不要堆噪声；要做动画用 loop.frames 与 anim{bob,sway} 做无缝循环。\n"
 	p += "- 用「开发 → 项目」页里的项目主要内容、范围和提醒便签提醒自己不要跑偏，但那是参考，不是用户本轮指令。\n\n"
 	var tool_lines: Array = []
 	if app.config_store.get_plugin_enabled("sfx"):
-		tool_lines.append("- 音效库（顶栏「工具 → 音效」）：sfx_list 查看；sfx_import 登记/导入 wav/ogg/mp3（复制到 res://audio/sfx/<id>）；sfx_update 调音量/音高/循环；sfx_remove 移出列表。音效 id 统一引用为 sfx.<id>（如 sfx.hit）。")
-	if app.config_store.get_plugin_enabled("levels"):
-		tool_lines.append("- 快速关卡（顶栏「工具 → 关卡」）：level_get 读关卡与字符图；level_edit 批量画瓦片/矩形/放实体（create/select/update/set_tile/paint_rect/place_object/remove_object/clear/remove_level）；level_export 导出 .tscn 原型场景或 .json。瓦片：0 空、1 草、2 土、3 石、4 水、5 木、6 墙、7 路、8 危险；实体：spawn/enemy/coin/item/door/npc/checkpoint/trigger。")
+		tool_lines.append("- 音效库（顶栏「工具 → 命名空间 → 音效库」）：sfx_list 查看；sfx_import 登记/导入 wav/ogg/mp3（复制到 res://audio/sfx/<id>）；sfx_update 调音量/音高/循环；sfx_remove 移出列表。音效 id 统一引用为 sfx.<id>（如 sfx.hit）。")
 	if app.config_store.get_plugin_enabled("atlas"):
 		tool_lines.append("- 素材质检（atlas 规范，配合内置 skill：asset-core / sprite-gen / tileset-gen / animation2d-gen / greenscreen 等）：asset_inspect 查图片尺寸/透明/包围盒/留白/色板/无缝平铺/2 的幂与提示；asset_greenscreen 纯色背景抠透明 PNG（去溢色）；asset_slice_sheet 均匀网格精灵表切片导出。生成或拿到素材后先质检再接入项目。")
-	if app.config_store.get_plugin_enabled("paper"):
-		tool_lines.append("- 纸艺场景（顶栏「工具 → 纸艺场景」）：paper_scene_get 查天空/地面/光照/纸片结构；paper_scene_edit 批量操作（reset_demo/patch/set_light/set_loop/add_piece/update_piece/remove_piece/clear_pieces）；paper_scene_check 无头自检（丰富度/曝光/对比/高光/暗部/纸片/投影/循环动态）；paper_scene_render 导出 PNG 或精灵表。适合纸艺立体书/折纸/绘本风场景与循环过场。")
 	if app.config_store.get_plugin_enabled("pixel"):
-		tool_lines.append("- 像素场景（顶栏「工具 → 像素场景」）：pixel_scene_get 查层/表面/光照/灯结构；pixel_scene_edit 批量操作（reset_demo/set_env/set_loop/set_size/set_palette/set_lights/add_layer/remove_layer/add_surface/update_surface/remove_surface）；pixel_scene_check 无头自检（色板吸附/丰富度/曝光/对比/高光/暗部/循环动态）；pixel_scene_render 导出 PNG 或精灵表。适合像素风场景背景、标题画面、循环过场。")
+		tool_lines.append("- 像素场景（顶栏「画板 → 烘焙」）：pixel_scene_get 查层/表面/光照/灯结构；pixel_scene_edit 批量操作（reset_demo/set_env/set_loop/set_size/set_palette/set_lights/add_layer/remove_layer/add_surface/update_surface/remove_surface）；pixel_scene_check 无头自检（色板吸附/丰富度/曝光/对比/高光/暗部/循环动态）；pixel_scene_render 导出 PNG 或精灵表。适合像素风场景背景、标题画面、循环过场。")
 	if app.config_store.get_plugin_enabled("nameids"):
-		tool_lines.append("- 命名空间（顶栏「工具 → 命名空间」）：namespace_list 查统一 id（sfx.* / level.* / 自定义 ui.* 等）；namespace_set 新增/更新/删除自定义键并重新生成 res://scripts/pf_namespace.gd（PFNamespace.resolve(id)）与 res://scripts/pf_audio.gd（PFAudio.play(self, \"sfx.xxx\")）。写游戏代码引用音效/关卡时优先用这些命名空间 id。")
+		tool_lines.append("- 命名空间（顶栏「工具 → 命名空间」，数据存 res://conf/namespace/*.ns）：namespace_list 查 id → 路径（sfx.* / music.* / pic.* / ui.* 等）；namespace_set 新增/更新/删除自定义键并重新生成 .ns 与 res://scripts/pf_namespace.gd（PFNamespace.resolve(id) / substitute(文本) 导出替换）与 res://scripts/pf_audio.gd（PFAudio.play(self, \"sfx.xxx\")）。写游戏代码引用音效/资源时优先用命名空间 id，让路径集中管理。")
 	if not tool_lines.is_empty():
 		p += "## 平板端开发工具链（顶栏「工具」页；覆盖从美术/配乐/音效/关卡到 3D 白盒的快速原型流程）\n" + "\n".join(tool_lines) + "\n\n"
 	if app.skills != null and app.config_store.get_plugin_enabled("skills"):
 		var skill_cat: String = str(app.skills.catalog_text())
 		if skill_cat != "":
 			p += "## 内置 AI Skills（专家技能手册；做对应任务先 skill_read 再动手）\n"
-			p += "下面是随插件内置的开源 Agent Skills 目录（pixelcore = 像素画，papercraft = 纸艺立体书，atlas = 游戏素材生成规范）。做这些任务前，必须先调用 skill_read(id=\"…\") 读取完整正文（长文按返回的 next_offset 继续翻页直到 done=true；参考文件用 part=\"references/xxx.md\" 或 skill_search 按关键词找），再按 skill 里的工作流、数值、自检清单执行，并配合下方工具落地（像素场景 / 纸艺场景 / 素材质检）。不要只看目录就凭印象做。\n"
+			p += "下面是随插件内置的开源 Agent Skills 目录（pixelcore = 像素画，atlas = 游戏素材生成规范）。做这些任务前，必须先调用 skill_read(id=\"…\") 读取完整正文（长文按返回的 next_offset 继续翻页直到 done=true；参考文件用 part=\"references/xxx.md\" 或 skill_search 按关键词找），再按 skill 里的工作流、数值、自检清单执行，并配合下方工具落地（画板烘焙 / 素材质检）。不要只看目录就凭印象做。\n"
 			p += skill_cat + "\n\n"
 	if app.config_store.get_plugin_enabled("mcp"):
 		p += "## MCP 工具（Settings → MCP 配置；完整说明见 docs/MCP_TOOLS.md）\n" + McpDocs.prompt_hint() + "\n\n"

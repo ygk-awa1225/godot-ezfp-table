@@ -4,13 +4,15 @@
 # 本文件为独立原创实现，不依赖任何第三方代码或音频素材。
 # =============================================================================
 extends VBoxContainer
-## 工具 → 命名空间：统一 id（sfx.* / level.* / 自定义）一览与自定义键；
+## 工具 → 命名空间：音效库（sfx.*）与统一 id（sfx.* / 自定义）一览、自定义键；
 ## 自动生成 res://scripts/pf_namespace.gd 与 pf_audio.gd 供游戏代码按 id 引用。
 
 const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 const Util = preload("res://addons/tablet_forge_core/core/util.gd")
+const SfxView = preload("res://addons/tablet_forge_tools/ui/sfx_view.gd")
 
 var app
+var sfx_view
 var scroll: ScrollContainer
 var list_box: VBoxContainer
 var status_lbl: Label
@@ -25,7 +27,25 @@ func build(p_app) -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 8)
-	add_child(UIKit.label("命名空间：把音效（sfx.hit）、关卡（level.level1）和自定义常量（ui.title、gfx.player）统一成点分 id，并生成可直接在游戏里用的脚本。改完音效 / 关卡后点「生成代码」即可刷新。", 12, UIKit.MUTED, true))
+	add_child(UIKit.label("命名空间：id 与路径的对照表，按域名存成 conf/namespace/*.ns 纯文本（music.ns、pic.ns、ui.ns…，每行 id = 路径）。写代码用 id，导出或运行时自动替换成地址：PFNamespace.resolve(\"music.bgm\") / PFNamespace.substitute(文本) 批量替换。下方「音效库」可导入 / 试听 / 调参，改动后点「生成代码」同步 .ns 并刷新脚本。", 12, UIKit.MUTED, true))
+
+	var sfx_section := UIKit.panel(UIKit.CARD, 10, UIKit.BORDER_SOFT, 1, Vector4(10, 8, 10, 8))
+	var sfx_col := UIKit.vbox(6)
+	sfx_section.add_child(sfx_col)
+	var sfx_head := UIKit.flow(6, 4)
+	var sfx_toggle := UIKit.button("▾ 音效库（sfx.*）", "tab", true)
+	sfx_head.add_child(sfx_toggle)
+	sfx_col.add_child(sfx_head)
+	sfx_view = SfxView.new()
+	sfx_view.custom_minimum_size = Vector2(0, 260)
+	sfx_view.build(app)
+	sfx_col.add_child(sfx_view)
+	sfx_toggle.pressed.connect(func():
+		var on: bool = not bool(sfx_view.visible)
+		sfx_view.visible = on
+		sfx_toggle.text = ("▾ " if on else "▸ ") + "音效库（sfx.*）"
+	)
+	add_child(sfx_section)
 
 	var bar := UIKit.flow(6, 5)
 	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -45,7 +65,7 @@ func build(p_app) -> void:
 	var add_card := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER_SOFT, 1, Vector4(12, 10, 12, 10))
 	var av := UIKit.vbox(6)
 	add_card.add_child(av)
-	av.add_child(UIKit.label("添加 / 更新自定义键（不能用保留前缀 sfx. / level.）", 12, UIKit.TEXT2))
+	av.add_child(UIKit.label("添加 / 更新自定义键（不能用保留前缀 sfx.；按域名保存到 conf/namespace/<域名>.ns）", 12, UIKit.TEXT2))
 	var row := UIKit.flow(6, 5)
 	key_edit = UIKit.line_edit("键，如 ui.title")
 	key_edit.custom_minimum_size = Vector2(130, 42)
@@ -75,6 +95,9 @@ func build(p_app) -> void:
 	if app != null and app.namespaces != null:
 		if not app.namespaces.changed.is_connected(_on_ns_changed):
 			app.namespaces.changed.connect(_on_ns_changed)
+	if app != null and app.sfx != null:
+		if not app.sfx.changed.is_connected(_on_ns_changed):
+			app.sfx.changed.connect(_on_ns_changed)
 	_build_ok = true
 	_rebuild()
 
@@ -83,6 +106,9 @@ func _exit_tree() -> void:
 	if app != null and app.namespaces != null and is_instance_valid(app.namespaces):
 		if app.namespaces.changed.is_connected(_on_ns_changed):
 			app.namespaces.changed.disconnect(_on_ns_changed)
+	if app != null and app.sfx != null and is_instance_valid(app.sfx):
+		if app.sfx.changed.is_connected(_on_ns_changed):
+			app.sfx.changed.disconnect(_on_ns_changed)
 
 
 func on_shown() -> void:
@@ -103,7 +129,7 @@ func _set_status(text: String) -> void:
 func _merged() -> Array:
 	if app == null or app.namespaces == null:
 		return []
-	return app.namespaces.list_merged(app.sfx.list_items(), app.levels.list_levels())
+	return app.namespaces.list_merged(app.sfx.list_items(), [])
 
 
 func _rebuild() -> void:
@@ -112,17 +138,15 @@ func _rebuild() -> void:
 	UIKit.clear_children(list_box)
 	var entries: Array = _merged()
 	var sfx_n := 0
-	var level_n := 0
 	var custom_n := 0
 	for e in entries:
 		match str(e.get("source", "")):
 			"sfx": sfx_n += 1
-			"level": level_n += 1
 			"custom": custom_n += 1
-	_set_status("共 %d 条：音效 %d · 关卡 %d · 自定义 %d" % [entries.size(), sfx_n, level_n, custom_n])
+	_set_status("共 %d 条：音效 %d · 自定义 %d" % [entries.size(), sfx_n, custom_n])
 	if entries.is_empty():
 		var empty := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER_SOFT, 1, Vector4(14, 14, 14, 14))
-		empty.add_child(UIKit.label("还没有命名空间条目。先在「音效」登记音效或「关卡」创建关卡，或在上面添加一个自定义键（如 ui.title）。", 12, UIKit.MUTED, true))
+		empty.add_child(UIKit.label("还没有命名空间条目。先在上方「音效库」登记音效，或添加一个自定义键（如 ui.title）。", 12, UIKit.MUTED, true))
 		list_box.add_child(empty)
 		return
 	for e in entries:
@@ -184,16 +208,16 @@ func _on_add() -> void:
 
 
 func _do_export() -> void:
-	var exp: Dictionary = app.namespaces.export_code(app.sfx.list_items(), app.levels.list_levels())
+	var exp: Dictionary = app.namespaces.export_code(app.sfx.list_items(), [])
 	if not bool(exp.get("ok", false)):
 		_set_status("生成失败：" + str(exp.get("error", "")))
 		return
 	app.notify_files_changed()
-	_set_status("已生成 res://scripts/pf_namespace.gd 与 pf_audio.gd：共 %d 条（音效 %d 条）。用法：PFNamespace.resolve(\"level.level1\") / PFAudio.play(self, \"sfx.hit\")" % [int(exp.get("count", 0)), int(exp.get("sfx_count", 0))])
+	_set_status("已更新 conf/namespace/*.ns 并生成 pf_namespace.gd / pf_audio.gd：共 %d 条（音效 %d 条）。运行时 PFNamespace.resolve(\"music.bgm\") 取地址，substitute(文本) 批量替换。" % [int(exp.get("count", 0)), int(exp.get("sfx_count", 0))])
 
 
 func _auto_export() -> bool:
-	var exp: Dictionary = app.namespaces.export_code(app.sfx.list_items(), app.levels.list_levels(), false)
+	var exp: Dictionary = app.namespaces.export_code(app.sfx.list_items(), [], false)
 	if bool(exp.get("ok", false)):
 		app.notify_files_changed()
 		return true

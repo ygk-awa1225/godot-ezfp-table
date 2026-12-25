@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-平板%20%2F%20桌面-orange)](#安装)
 
-面向**平板端完整游戏开发**的 Godot 编辑器插件套件，由 **1 个共享内核库 + AI 助手 + 5 个顶栏工具插件**（共 7 个目录）组成。把 `addons/` 下需要的目录复制进任意 Godot 4.7 工程并在项目设置里启用即可使用：开发页定项目内容与设计规格，画板 / 配乐 / 3D 白盒 / 音效库 / 关卡 / 像素与纸艺场景把项目做到底，AI 助手作为可选的右侧面板在需要时协助读写项目、跑工具与检查素材。全部工具数据写入工程内 `res://.tablet_forge/`，随工程提交、迁移与协作。
+面向**平板端完整游戏开发**的 Godot 编辑器插件套件，由 **1 个共享内核库 + AI 助手 + 5 个顶栏工具插件**（共 7 个目录）组成。把 `addons/` 下需要的目录复制进任意 Godot 4.7 工程并在项目设置里启用即可使用：开发页定项目内容与设计规格，画板 / 配乐 / 3D 白盒 / 命名空间（含音效库）把项目做到底；画板内置像素场景「烘焙」出图，AI 助手作为可选的右侧面板在需要时协助读写项目、跑工具与检查素材。全部工具数据写入工程内 `res://.tablet_forge/`，随工程提交、迁移与协作。
 
 纯 GDScript，无第三方依赖，实测基线 **Godot 4.7.2-stable**，MIT 协议。
 
@@ -14,12 +14,12 @@
 | 能力 | 说明 |
 |---|---|
 | AI 助手 | 右侧停靠面板 + 全屏专注浮层（在检查器同区显示为「AI 助手」页签）；对话区可内嵌可编辑画布 / 卷帘，改文件走严格权限审批与沙箱回滚；支持上下文裁剪 / 摘要、费用上限、按需增量快照 |
-| 内置 AI Skills | 仅供 AI 按需读取的生成类专家技能：**pixelcore**（像素画/场景生成）、**papercraft**（纸艺立体书生成）、**atlas**（精灵/背景/动画/图块/UI 图标/角色一致性/3D/PBR/抠图等素材生成）；系统提示只给目录，AI 用 `skill_list / skill_read / skill_search` 按需分段读全文 |
+| 内置 AI Skills | 仅供 AI 按需读取的生成类专家技能：**pixelcore**（像素画/场景生成）、**atlas**（精灵/背景/动画/图块/UI 图标/角色一致性/3D/PBR/抠图等素材生成）；系统提示只给目录，AI 用 `skill_list / skill_read / skill_search` 按需分段读全文 |
 | 开发页（默认主页面） | 顶栏「开发」：首标签「项目」维护项目主要内容与 14 项设计规格（AI 每轮按它工作），工作台画布拆节点、记想法 + 参考图标注；「AI」标签为开发助手对话与 AI 标注/整理流程；「统计」汇总步骤 / 标注 / 守则进度与过程计数 |
 | 画板 | 像素画工作室 + 整图编辑：**右侧「颜色 / 工具 / 图层 / 动画 / 文件」五个栏目常驻展开**（颜色首屏可见，不弹抽屉、不折叠，窄屏自适应压缩侧栏保住画布宽度）；滑块配触屏步进按钮，改变画布尺寸**保留已画内容且可撤销**；顶栏「保存到项目」按导出倍率输出 PNG、多帧同时输出精灵表，「发送给 AI」先确认再发起请求；真像素层、混合模式、帧时间轴、洋葱皮、镜像对称、选区变换、渐变与精灵表导出 |
 | 配乐 | 触控轨道编辑器：`Main 主旋律` 与「旋律 1..N」是统一高度、统一步数的轨道行，按住拖入编排、长按打开卷帘；卷帘覆盖完整 MIDI 0–127 音域（加宽纵向音域滑块 + 加高横向时间滑块），**卷帘与编排支持双指捏合缩放与平移**；调式锁定、每轨包络、自由步 A/B 循环、21 种旋律音色 + 16 件鼓、双声道、WAV/MIDI 导入导出 |
 | 3D 白盒 | 顶栏「3D 白盒」（与 Godot 原生「3D」区分）：点选/拖动/旋转/缩放体块（box / sphere / cylinder / capsule / plane / prism），**单指旋转、双指捏合缩放与平移**；导出带 `StaticBody3D` / `CollisionShape3D` / `Camera3D` / `DirectionalLight3D` 的可运行 `.tscn` |
-| 工具链 | 顶栏「工具」：**音效**（导入/试听/调参，`sfx.<id>` 引用）、**关卡**（瓦片 + 实体快速关卡编辑器，导出带 `StaticBody2D` / `CollisionPolygon2D` / `Camera2D` 的 `.tscn` 与 `.json`）、**命名空间**（生成 `pf_namespace.gd` / `pf_audio.gd`，自动导出不覆盖手改脚本，手动导出才覆盖）、**像素场景**（pixelcore 风格声明式渲染 + 自检 + PNG/精灵表）、**纸艺场景**（papercraft 风格折纸立体书场景 + 自检 + PNG/精灵表）；场景渲染在后台线程执行，不卡编辑器 |
+| 工具链 | 顶栏「工具」：**命名空间（含音效库）**（导入/试听/调参音效，`sfx.<id>` 引用；id → 路径按域名存 `conf/namespace/*.ns`，生成 `pf_namespace.gd` / `pf_audio.gd`，运行时 `resolve` / `substitute` 导出替换，自动导出不覆盖手改脚本，手动导出才覆盖）；场景渲染在后台线程执行，不卡编辑器 |
 | 素材质检 | 按 atlas 规范：`asset_inspect`（透明/包围盒/留白/色板/无缝平铺/2 的幂）、`asset_greenscreen`（绿幕抠图去溢色）、`asset_slice_sheet`（均匀网格精灵表切片） |
 | AI 设置 | 模型与计费、上下文/预算、默认注入句子、全部插件（实时开关各独立插件 + 界面大小 / 字体包 / 自定义字体文件 / 屏幕常亮 / 切后台保存 / 默认进入开发页 / 触屏自动全屏）、权限与高危（AI 权限「完全 / 默认 / 无」+ 按插件开放 AI 修改）、AI 功能开关、虚拟命令、MCP 配置与文档、资源导入、关于 |
 
@@ -27,19 +27,19 @@
 
 | 插件目录 | 名称 | 负责 |
 |---|---|---|
-| `tablet_forge_core/` | 像素工坊核心（共享内核库） | 公共运行时 `App`、项目配置、权限网关、沙箱、记忆/会话、模型代理、MCP、内置工具、虚拟命令、配乐引擎、UIKit、内置 Skills 与全部数据/渲染模块（`pixel_scene` / `paper_scene` / `asset_toolkit` / `sfx_library` / `level_store` / `namespace_registry` / `blockout3d` / `skills_library`）、`glue.gd` 跨模块约定。不注册主屏幕 |
+| `tablet_forge_core/` | 像素工坊核心（共享内核库） | 公共运行时 `App`、项目配置、权限网关、沙箱、记忆/会话、模型代理、MCP、内置工具、虚拟命令、配乐引擎、UIKit、内置 Skills 与全部数据/渲染模块（`pixel_scene` / `asset_toolkit` / `sfx_library` / `namespace_registry` / `blockout3d` / `skills_library`）、`glue.gd` 跨模块约定。不注册主屏幕 |
 | `tablet_forge/` | AI 助手 | 右侧停靠 AI 面板 + 全屏浮层 + AI 设置/记忆/沙箱页 + 快速画板（无顶栏主屏幕） |
 | `tablet_forge_lab/` | 像素开发 | 顶栏「开发」主屏幕：项目内容 / 工作台画布 / AI / 统计 |
-| `tablet_forge_art/` | 像素画板 | 顶栏「画板」主屏幕：右侧常驻栏目 + 保存到项目 / 发送给 AI + 整图编辑 |
+| `tablet_forge_art/` | 像素画板 | 顶栏「画板」主屏幕：右侧常驻栏目 + 保存到项目 / 发送给 AI + 整图编辑 + 像素场景烘焙 |
 | `tablet_forge_music/` | 像素配乐 | 顶栏「配乐」主屏幕：触控轨道编辑器 + 完整音域卷帘 + 属性抽屉 |
 | `tablet_forge_3d/` | 像素 3D 白盒 | 顶栏「3D 白盒」主屏幕：体块编辑、单指旋转 / 双指缩放、导出带碰撞相机灯光的场景 |
-| `tablet_forge_tools/` | 像素工具链 | 顶栏「工具」主屏幕：音效 / 关卡 / 命名空间 / 像素场景 / 纸艺场景 |
+| `tablet_forge_tools/` | 像素工具链 | 顶栏「工具」主屏幕：命名空间（含音效库） |
 
 每个功能插件都是独立 `EditorPlugin`，互不直接引用；它们只共享 `tablet_forge_core` 的公共库，并通过 `App`（`AppScript.shared()`）单例与信号通信：`open_tool`（打开主屏幕）、`ui_request`（`ai_artifact` / `ai_settings` / `art_to_ai` 等）、`focus_panel_requested`、`files_changed`、`ui_scale_changed`、`ui_font_changed`。
 
 ## 内置 Skills 与文档
 
-- 内置技能原文位于 `addons/tablet_forge_core/skills/`：`pixelcore/`（含 16 篇 references）、`papercraft/`（含 17 篇 references）、`atlas/`（10 个生成类子 skill）。技能只给 AI 用，不提供人工浏览页。
+- 内置技能原文位于 `addons/tablet_forge_core/skills/`：`pixelcore/`（含 16 篇 references）、`atlas/`（10 个生成类子 skill）。技能只给 AI 用，不提供人工浏览页。
 - 系统提示只注入技能目录与使用规则；AI 需要时调用 `skill_read`（支持 `offset` 分页与 `part="references/xxx.md"` 读参考文件）或 `skill_search` 搜关键词。
 - 自定义技能：把 `<技能名>/SKILL.md`（带 `name` / `description` frontmatter）放到项目内 `res://.tablet_forge/skills/`，会自动出现在技能目录里。
 - MCP 工具使用文档见 [docs/MCP_TOOLS.md](docs/MCP_TOOLS.md)（也可在 AI 面板 设置 → MCP 配置 里展开、复制）。
@@ -63,10 +63,7 @@ res://.tablet_forge/
 ├── music_project.json   # 配乐曲目 / 轨道 / 音符 / 混音 / 效果
 ├── blockout3d.json      # 3D 白盒体块
 ├── sfx.json             # 音效库登记（音频文件本体在 res://audio/sfx/）
-├── levels.json          # 快速关卡
-├── namespaces.json      # 命名空间自定义键
-├── pixel_scene.json     # 像素场景
-├── paper_scene.json     # 纸艺场景
+├── pixel_scene.json     # 像素场景（画板「烘焙」数据）
 ├── boards/              # 画板保存的工程内画布（PNG / 图像编辑数据）
 └── …                    # AI 会话 / 快照 / 记忆 / 审计与其它运行时数据
 ```
@@ -80,18 +77,20 @@ addons/
 ├── tablet_forge_core/        # 共享内核库（公共代码，不注册主屏幕）
 │   ├── core/                 #   app / config / security / sandbox / ledger / memory / session_store /
 │   │                         #   providers / mcp / agent / tools / vcmd / skills_library /
-│   │                         #   music_studio / blockout3d / sfx_library / level_store /
-│   │                         #   namespace_registry / pixel_scene / paper_scene / asset_toolkit / util
-│   ├── skills/               #   内置 Agent Skills 原文（pixelcore / papercraft / atlas）
+│   │                         #   music_studio / blockout3d / sfx_library /
+│   │                         #   namespace_registry / pixel_scene / asset_toolkit / util
+│   ├── skills/               #   内置 Agent Skills 原文（pixelcore / atlas）
 │   ├── ui/ui_kit.gd          #   共享 UI 组件（纯文字样式 / 字体 / 缩放 / 虚拟键盘兜底）
 │   ├── glue.gd               #   跨模块约定
 │   └── version.gd            #   由 tools/version.py 生成
 ├── tablet_forge/             # 独立插件：AI 助手（ui/ 主面板 / 对话 / 设置 / 记忆 / 沙箱 / 快速画板）
 ├── tablet_forge_lab/         # 独立插件：开发页（lab_view / lab_flow / lab_canvas）
-├── tablet_forge_art/         # 独立插件：画板（ui/board_view + pixel_canvas + whiteboard）
+├── tablet_forge_art/         # 独立插件：画板（ui/board_view + pixel_canvas + whiteboard + bake_view）
 ├── tablet_forge_music/       # 独立插件：配乐（ui/music_view + piano_roll + arrange_view + 包络 / 波形 / 电平）
 ├── tablet_forge_3d/          # 独立插件：3D 白盒（ui/blockout_view）
-├── tablet_forge_tools/       # 独立插件：工具链（ui/tools_view + sfx_view + level_view + namespace_view + pixel_view + paper_view）
+├── tablet_forge_tools/       # 独立插件：工具链（ui/tools_view + sfx_view + namespace_view）
+conf/
+└── namespace/                # 命名空间：music.ns / pic.ns / ui.ns…（每行 id = 路径，导出与运行时自动替换成地址）
 docs/                         # MCP_TOOLS.md
 ```
 

@@ -19,10 +19,8 @@ const MusicStudio = preload("res://addons/tablet_forge_core/core/music_studio.gd
 const VirtualCmd = preload("res://addons/tablet_forge_core/core/vcmd.gd")
 const Blockout3D = preload("res://addons/tablet_forge_core/core/blockout3d.gd")
 const PixelScene = preload("res://addons/tablet_forge_core/core/pixel_scene.gd")
-const PaperScene = preload("res://addons/tablet_forge_core/core/paper_scene.gd")
 const SkillsLibrary = preload("res://addons/tablet_forge_core/core/skills_library.gd")
 const SfxLibrary = preload("res://addons/tablet_forge_core/core/sfx_library.gd")
-const LevelStore = preload("res://addons/tablet_forge_core/core/level_store.gd")
 const NamespaceRegistry = preload("res://addons/tablet_forge_core/core/namespace_registry.gd")
 const ToolRegistry = preload("res://addons/tablet_forge_core/core/tools.gd")
 const AgentLoop = preload("res://addons/tablet_forge_core/core/agent.gd")
@@ -53,10 +51,8 @@ var music
 var vcmd
 var blockout3d
 var sfx
-var levels
 var namespaces
 var pixel_scene
-var paper_scene
 var skills
 var tools
 var agent
@@ -133,10 +129,8 @@ func dispose() -> void:
 	vcmd = null
 	blockout3d = null
 	sfx = null
-	levels = null
 	namespaces = null
 	pixel_scene = null
-	paper_scene = null
 	skills = null
 
 
@@ -162,11 +156,9 @@ func _init(p_host: Node) -> void:
 	music = MusicStudio.new(data_dir)
 	vcmd = VirtualCmd.new(data_dir)
 	sfx = SfxLibrary.new(project_root)
-	levels = LevelStore.new(project_root)
 	namespaces = NamespaceRegistry.new(project_root)
 	blockout3d = Blockout3D.new(project_root)
 	pixel_scene = PixelScene.new(project_root)
-	paper_scene = PaperScene.new(project_root)
 	skills = SkillsLibrary.new(project_root)
 	tools = ToolRegistry.new(self)
 	agent = AgentLoop.new(self)

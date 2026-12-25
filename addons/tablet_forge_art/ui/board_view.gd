@@ -4,7 +4,7 @@
 # 本文件为独立原创实现，不依赖任何第三方代码或音频素材。
 # =============================================================================
 extends VBoxContainer
-## 完整像素画板（Godot 顶栏「画板」主屏幕）：像素画工作室 + 整图图像编辑器。
+## 完整像素画板（Godot 顶栏「画板」主屏幕）：像素画工作室 + 整图图像编辑器 + 像素场景烘焙。
 ## 像素画：真像素画布、多图层（可见性/不透明度/合并/排序）、多帧动画（缩略图帧条、洋葱皮、播放）、
 ## 多工具（铅笔/橡皮/油漆桶/直线/矩形/椭圆/渐变/取色/矩形选区/移动/抓手）、复制粘贴与变换、
 ## 双轴镜像、撤销/重做、整数倍最近邻导出与精灵表。全部为本项目独立实现。
@@ -15,6 +15,7 @@ const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 const PixelCanvas = preload("res://addons/tablet_forge_art/ui/pixel_canvas.gd")
 const Whiteboard = preload("res://addons/tablet_forge_art/ui/whiteboard.gd")
+const BakeView = preload("res://addons/tablet_forge_art/ui/bake_view.gd")
 
 signal notify(text: String)
 signal fullscreen_requested(on: bool)
@@ -31,6 +32,8 @@ var submode: String = "pixel"
 var mode_btns: Dictionary = {}
 var pixel_root: VBoxContainer
 var image_root: VBoxContainer
+var bake_root: VBoxContainer
+var bake_view
 
 # ---- 像素画 ----
 var px_path_edit: LineEdit
@@ -126,10 +129,17 @@ func build(p_app) -> void:
 	image_root = UIKit.vbox(8)
 	image_root.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	image_root.visible = false
+	bake_root = UIKit.vbox(8)
+	bake_root.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	bake_root.visible = false
 	add_child(pixel_root)
 	add_child(image_root)
+	add_child(bake_root)
 	_build_pixel_editor()
 	_build_image_editor()
+	bake_view = BakeView.new()
+	bake_view.build(app)
+	bake_root.add_child(bake_view)
 	_restore_state()
 	set_submode("pixel")
 	_on_art_resized()
@@ -197,7 +207,7 @@ func _build_top() -> void:
 	row.custom_minimum_size = Vector2(0, 44)
 	var title := UIKit.label("画板", 16, UIKit.TEXT)
 	row.add_child(title)
-	for item in [["pixel", "像素画"], ["image", "图像编辑"]]:
+	for item in [["pixel", "像素画"], ["image", "图像编辑"], ["bake", "烘焙"]]:
 		var b := UIKit.button(item[1], "tab", true)
 		b.custom_minimum_size = Vector2(78, 40)
 		b.pressed.connect(set_submode.bind(item[0]))
@@ -230,11 +240,13 @@ func set_fullscreen_state(on: bool) -> void:
 
 
 func set_submode(mode: String) -> void:
-	submode = "image" if mode == "image" else "pixel"
+	submode = mode if mode in ["pixel", "image", "bake"] else "pixel"
 	if pixel_root != null:
 		pixel_root.visible = submode == "pixel"
 	if image_root != null:
 		image_root.visible = submode == "image"
+	if bake_root != null:
+		bake_root.visible = submode == "bake"
 	for k in mode_btns.keys():
 		if k == submode:
 			UIKit.set_tab_active(mode_btns[k])

@@ -40,7 +40,7 @@ func _notification(what: int) -> void:
 			if _bound_app.get("agent") != null and _bound_app.agent != null:
 				_bound_app.agent.save_now()
 			# 配乐等延迟保存的改动在切后台时必须立即落盘，避免移动端丢数据
-			for key in ["music", "blockout3d", "levels", "sfx", "namespaces", "pixel_scene", "paper_scene", "vcmd", "memory", "ledger"]:
+			for key in ["music", "blockout3d", "sfx", "namespaces", "pixel_scene", "vcmd", "memory", "ledger"]:
 				var obj = _bound_app.get(key)
 				if obj == null:
 					continue

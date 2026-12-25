@@ -4,7 +4,7 @@
 # 本文件为独立原创实现，不依赖任何第三方代码或音频素材。
 # =============================================================================
 extends RefCounted
-## 快速命名空间：把音效（sfx.xxx）、关卡（level.xxx）与用户自定义键（如 ui.title）统一成
+## 快速命名空间：把音效（sfx.xxx）与用户自定义键（如 ui.title）统一成
 ## 点分 id，并生成两份可直接在游戏里用的脚本：
 ##   res://scripts/pf_namespace.gd  —— 统一 id → 值/路径（PFNamespace.resolve("sfx.hit")）
 ##   res://scripts/pf_audio.gd      —— 按 id 播放音效（PFAudio.play(self, "sfx.hit")）
@@ -13,11 +13,11 @@ signal changed
 
 const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 
-const RESERVED_NAMESPACES := ["sfx", "level"]
+const RESERVED_NAMESPACES := ["sfx"]
 const MAX_CUSTOM := 200
 
 var project_root: String = ""
-var path: String = ""
+var dir_path: String = ""
 var custom: Dictionary = {}
 var last_error: String = ""
 
@@ -25,46 +25,100 @@ var last_error: String = ""
 func _init(p_project_root: String = "") -> void:
 	project_root = Util.norm_for_compare(p_project_root) if p_project_root != "" else ""
 	if project_root != "":
-		path = project_root.path_join(".tablet_forge").path_join("namespaces.json")
+		dir_path = project_root.path_join("conf").path_join("namespace")
 	load_data()
 
 
 func load_data() -> void:
 	custom = {}
-	if path == "" or not FileAccess.file_exists(path):
+	if dir_path == "" or not DirAccess.dir_exists_absolute(dir_path):
 		return
-	var raw = Util.read_json(path, {})
-	if typeof(raw) != TYPE_DICTIONARY:
+	var da := DirAccess.open(dir_path)
+	if da == null:
 		return
-	var entries = raw.get("entries", {})
-	if typeof(entries) == TYPE_DICTIONARY:
-		for k in entries.keys():
-			var key := normalize_key(str(k))
-			if key == "":
+	for fname in da.get_files():
+		if not fname.ends_with(".ns"):
+			continue
+		var domain := fname.trim_suffix(".ns")
+		var txt := FileAccess.get_file_as_string(dir_path.path_join(fname))
+		for line in txt.split("\n"):
+			var raw := line.strip_edges()
+			if raw == "" or raw.begins_with("#"):
 				continue
-			var e = entries[k]
-			if typeof(e) == TYPE_DICTIONARY:
-				custom[key] = {"value": str(e.get("value", "")).substr(0, 300), "note": str(e.get("note", "")).substr(0, 120)}
-	# 旧版本或异常数据：去掉保留前缀
-	for k in custom.keys():
-		if str(k).split(".")[0] in RESERVED_NAMESPACES:
-			custom.erase(k)
+			var eq := raw.find("=")
+			if eq <= 0:
+				continue
+			var kid := raw.substr(0, eq).strip_edges()
+			var rest := raw.substr(eq + 1).strip_edges()
+			var note := ""
+			var hash_pos := rest.find(" #")
+			if hash_pos >= 0:
+				note = rest.substr(hash_pos + 2).strip_edges()
+				rest = rest.substr(0, hash_pos).strip_edges()
+			var key := normalize_key(kid if kid.contains(".") else domain + "." + kid)
+			if key == "" or rest == "":
+				continue
+			custom[key] = {"value": rest.substr(0, 300), "note": note.substr(0, 120)}
 
 
-func save_data() -> bool:
-	if path == "":
+## 把 custom 条目按域名写回 conf/namespace/<domain>.ns；auto_entries 为音效库等自动条目（写入 music.ns 自动区）。
+func save_data(auto_entries: Array = []) -> bool:
+	if dir_path == "":
 		return false
-	var out_custom: Dictionary = {}
+	if not DirAccess.dir_exists_absolute(dir_path):
+		var mk := DirAccess.make_dir_recursive_absolute(dir_path)
+		if mk != OK and mk != ERR_ALREADY_EXISTS:
+			last_error = "无法创建 " + dir_path
+			return false
+	var groups: Dictionary = {}
 	for k in custom.keys():
-		var e: Dictionary = custom[k]
-		out_custom[k] = {"value": str(e.get("value", "")), "note": str(e.get("note", ""))}
-	var dir := path.get_base_dir()
-	if not DirAccess.dir_exists_absolute(dir):
-		DirAccess.make_dir_recursive_absolute(dir)
-	var ok: bool = Util.write_json(path, {"version": 1, "entries": out_custom, "updated": Util.now_iso()})
+		var domain := str(k).split(".")[0]
+		if not groups.has(domain):
+			groups[domain] = []
+		groups[domain].append([k, custom[k]])
+	var auto: Dictionary = {}
+	for e in auto_entries:
+		if typeof(e) != TYPE_DICTIONARY or str(e.get("source", "")) != "sfx":
+			continue
+		auto[str(e.get("id", ""))] = {"value": str(e.get("value", "")), "note": "音效库"}
+	var music_keys: Array = auto.keys()
+	music_keys.sort()
+	var written: Array = []
+	for domain in groups.keys():
+		var fname := dir_path.path_join(str(domain) + ".ns")
+		if domain == "music":
+			var lines: Array = ["# 像素工坊命名空间 · music（id = 路径，# 后为备注）", "# 自动区：音效库同步（重新生成会更新）"]
+			for aid in music_keys:
+				var info: Dictionary = auto[aid]
+				lines.append("%s = %s" % [str(aid), str(info.get("value", ""))])
+			lines.append("")
+			lines.append("# 自定义区")
+			var rows: Array = groups[domain]
+			rows.sort_custom(func(a, b): return str(a[0]) < str(b[0]))
+			for r in rows:
+				lines.append(_ns_line(str(r[0]), r[1]))
+			if Util.write_text_atomic(fname, "\n".join(lines) + "\n"):
+				written.append(fname)
+		else:
+			var lines2: Array = ["# 像素工坊命名空间 · " + str(domain) + "（id = 路径，# 后为备注）"]
+			var rows2: Array = groups[domain]
+			rows2.sort_custom(func(a, b): return str(a[0]) < str(b[0]))
+			for r2 in rows2:
+				lines2.append(_ns_line(str(r2[0]), r2[1]))
+			if Util.write_text_atomic(fname, "\n".join(lines2) + "\n"):
+				written.append(fname)
+	var ok := written.size() == groups.size()
 	if ok:
 		changed.emit()
+	else:
+		last_error = "部分 .ns 文件写入失败"
 	return ok
+
+
+static func _ns_line(key: String, e: Dictionary) -> String:
+	var note := str(e.get("note", ""))
+	var line := "%s = %s" % [key, str(e.get("value", ""))]
+	return line + ("    # " + note if note != "" else "")
 
 
 ## 规范化为「命名空间.名字」：小写、只保留 a-z 0-9 _ 和单个点；没有点时补 app. 前缀。
@@ -116,7 +170,7 @@ func set_entry(raw_id: String, value: String, note: String = "") -> Dictionary:
 		return {"ok": false, "error": "命名空间键无效：例如 hit_area 或 ui.title"}
 	var ns := str(key.split(".")[0])
 	if ns in RESERVED_NAMESPACES:
-		return {"ok": false, "error": "sfx.* 与 level.* 由音效库 / 关卡编辑器自动生成，请换一个命名空间（如 ui.title、gfx.player）"}
+		return {"ok": false, "error": "sfx.* 由音效库自动生成，请换一个命名空间（如 ui.title、gfx.player）"}
 	if not custom.has(key) and custom.size() >= MAX_CUSTOM:
 		return {"ok": false, "error": "自定义命名空间已满（上限 %d 条）" % MAX_CUSTOM}
 	custom[key] = {"value": value.strip_edges().substr(0, 300), "note": note.strip_edges().substr(0, 120)}
@@ -181,6 +235,9 @@ func export_code(sfx_items: Array, level_items: Array, allow_overwrite: bool = t
 	if project_root == "":
 		return {"ok": false, "error": "未设置项目根目录"}
 	var merged := list_merged(sfx_items, level_items)
+	# 同步 conf/namespace/*.ns（自定义键按域名分文件，音效自动条目进 music.ns 自动区）
+	if not save_data(merged):
+		return {"ok": false, "error": "无法写 conf/namespace/*.ns：" + last_error}
 	var entries: Dictionary = {}
 	var sfx_map: Dictionary = {}
 	for e in merged:
@@ -197,8 +254,9 @@ func export_code(sfx_items: Array, level_items: Array, allow_overwrite: bool = t
 			return {"ok": false, "error": "无法创建 scripts 目录"}
 	var ns_code := '''extends RefCounted
 class_name PFNamespace
-## 由像素工坊自动生成（顶栏「工具 → 命名空间」）。重新生成会覆盖本文件。
-## 用法：PFNamespace.resolve("sfx.hit") 取路径 / 值；PFNamespace.ids("sfx") 列出某命名空间全部 id。
+## 由像素工坊自动生成（顶栏「工具 → 命名空间」，数据源 conf/namespace/*.ns）。重新生成会覆盖本文件。
+## 用法：PFNamespace.resolve("sfx.hit") 取路径 / 值；PFNamespace.ids("music") 列出某域全部 id；
+##       PFNamespace.substitute(text) 把文本里的 id 批量替换成地址（导出替换）。
 
 const ENTRIES := %s
 
@@ -220,6 +278,19 @@ static func ids(ns: String = "") -> Array:
 		var e = ENTRIES[k]
 		if typeof(e) == TYPE_DICTIONARY and (ns == "" or str(e.get("namespace", "")) == ns):
 			out.append(k)
+	return out
+
+
+## 导出替换：把文本里出现的命名空间 id（music.bgm / sfx.hit / ui.title 等）替换成实际地址。
+## 按 id 长度从长到短替换，避免短 id 误替换长 id 的一部分。
+static func substitute(text: String) -> String:
+	var out := text
+	var order: Array = ENTRIES.keys()
+	order.sort_custom(func(a, b): return a.length() > b.length())
+	for k in order:
+		var v = ENTRIES[k].get("value", "") if typeof(ENTRIES[k]) == TYPE_DICTIONARY else ""
+		if v != null and str(v) != "":
+			out = out.replace(k, str(v))
 	return out
 ''' % JSON.stringify(entries, "\t")
 	var audio_code := '''extends Node
@@ -296,4 +367,4 @@ static func play(parent: Node, id: String, volume_scale: float = 1.0, pitch_scal
 		return {"ok": false, "error": "无法写入 scripts/pf_namespace.gd"}
 	if not Util.write_text_atomic(au_abs, audio_code):
 		return {"ok": false, "error": "无法写入 scripts/pf_audio.gd"}
-	return {"ok": true, "count": entries.size(), "sfx_count": sfx_map.size(), "files": ["res://scripts/pf_namespace.gd", "res://scripts/pf_audio.gd"]}
+	return {"ok": true, "count": entries.size(), "sfx_count": sfx_map.size(), "files": ["res://conf/namespace/*.ns", "res://scripts/pf_namespace.gd", "res://scripts/pf_audio.gd"]}

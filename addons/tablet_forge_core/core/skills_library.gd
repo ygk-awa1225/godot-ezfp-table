@@ -1,5 +1,5 @@
 extends RefCounted
-## 内置 AI Skill 库：pixelcore / papercraft / atlas 等 Agent Skills 原文 + 用户自定义技能。
+## 内置 AI Skill 库：pixelcore / atlas 等 Agent Skills 原文 + 用户自定义技能。
 ## 只做“发现 + 分段读取 + 检索”，供系统提示给目录、由 AI 用 skill_read 按需读全文，避免撑爆上下文。
 
 signal changed
@@ -119,8 +119,6 @@ static func _group_of(dir_abs: String, builtin: bool) -> String:
 	var low := dir_abs.replace("\\", "/").to_lower()
 	if low.find("/pixelcore") >= 0:
 		return "pixelcore"
-	if low.find("/papercraft") >= 0:
-		return "papercraft"
 	if low.find("/atlas") >= 0:
 		return "atlas"
 	return "builtin" if builtin else "custom"
@@ -319,10 +317,9 @@ func catalog_text(max_desc: int = 150) -> String:
 		if not groups.has(g):
 			groups[g] = []
 		(groups[g] as Array).append(it)
-	var order := ["pixelcore", "papercraft", "atlas", "builtin", "custom"]
+	var order := ["pixelcore", "atlas", "builtin", "custom"]
 	var titles := {
 		"pixelcore": "像素画 / 像素场景（pixelcore）",
-		"papercraft": "纸艺立体书 / 纸模型（papercraft）",
 		"atlas": "游戏素材生成与质检规范（atlas）",
 		"builtin": "其他内置",
 		"custom": "用户自定义（res://.tablet_forge/skills）",

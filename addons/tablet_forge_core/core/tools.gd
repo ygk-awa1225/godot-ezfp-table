@@ -9,12 +9,11 @@ extends RefCounted
 
 const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 const PixelScene = preload("res://addons/tablet_forge_core/core/pixel_scene.gd")
-const PaperScene = preload("res://addons/tablet_forge_core/core/paper_scene.gd")
 const AssetToolkit = preload("res://addons/tablet_forge_core/core/asset_toolkit.gd")
 const MusicStudio = preload("res://addons/tablet_forge_core/core/music_studio.gd")
 
 const IGNORED_DIRS := [".godot", ".tablet_forge", ".git", ".svn", ".hg"]
-const MUTATING := ["write_file", "delete_path", "move_path", "make_dir", "fetch_url", "edit_scene", "create_scene", "project_setting_set", "run_command", "image_edit", "music_export_wav", "music_export_midi", "music_import_midi", "blockout3d_edit", "blockout3d_export", "sfx_import", "sfx_update", "sfx_remove", "level_edit", "level_export", "namespace_set", "pixel_scene_edit", "pixel_scene_render", "paper_scene_edit", "paper_scene_render", "asset_greenscreen", "asset_slice_sheet"]
+const MUTATING := ["write_file", "delete_path", "move_path", "make_dir", "fetch_url", "edit_scene", "create_scene", "project_setting_set", "run_command", "image_edit", "music_export_wav", "music_export_midi", "music_import_midi", "blockout3d_edit", "blockout3d_export", "sfx_import", "sfx_update", "sfx_remove", "namespace_set", "pixel_scene_edit", "pixel_scene_render", "asset_greenscreen", "asset_slice_sheet"]
 const HELPER_TOOLS := ["list_dir", "read_file", "search_files"]
 
 var app
@@ -97,39 +96,26 @@ func get_openai_tools() -> Array:
 		t.append(_fn("music_export_midi", "把当前配乐导出为标准 MIDI 文件（format 1，多轨，含速度与鼓通道），可导入 DAW 或继续编辑。song=true 时导出整首歌曲编排。默认存到 res://audio/theme.mid；覆盖已有文件需确认。", {"path": _p_string("输出 .mid 路径"), "song": _p_bool("是否按歌曲编排导出整首（默认 false）")}, []))
 		t.append(_fn("music_import_midi", "从项目内或已授权路径的 .mid 文件导入 MIDI，替换当前配乐工程（按通道拆分为最多 8 轨，鼓通道 10 映射到鼓组，按音域自动生成钢琴卷帘行，量化到 16 分音符）。", {"path": _p_string("要导入的 .mid / .midi 路径")}, ["path"]))
 	if _on("sfx"):
-		t.append(_fn("sfx_list", "列出音效库（顶栏「工具 → 音效」）：每条的 id（代码里引用为 sfx.<id>）、标题、项目内路径、音量、音高、是否循环。", {}))
+		t.append(_fn("sfx_list", "列出音效库（顶栏「工具 → 命名空间 → 音效库」）：每条的 id（代码里引用为 sfx.<id>）、标题、项目内路径、音量、音高、是否循环。", {}))
 		t.append(_fn("sfx_import", "把一个音频文件登记到音效库（wav / ogg / mp3，≤30MB）。src 可为项目内 res:// 路径或经授权的项目外路径；copy=true 时复制到 res://audio/sfx/<id>.<ext>；id 留空则从文件名生成（小写字母/数字/下划线），重名自动加后缀；overwrite=true 且 id 已存在时替换该条目并另存文件名。返回最终 id 与路径。", {"src": _p_string("音频文件路径（res:// 或已授权的外部路径）"), "id": _p_string("可选音效 id，如 hit / jump / coin"), "title": _p_string("可选显示名"), "copy": _p_bool("是否复制到项目 res://audio/sfx/（默认 true）"), "overwrite": _p_bool("id 已存在时是否替换条目（默认 false）"), "tags": _p_string("可选标签"), "loop": _p_bool("是否循环")}, ["src"]))
 		t.append(_fn("sfx_update", "修改音效条目的标题 / 音量（0-2）/ 音高（0.25-4）/ 是否循环 / 标签。", {"id": _p_string("音效 id（如 hit）"), "title": _p_string("标题"), "volume": {"type": "number", "description": "音量倍率 0-2"}, "pitch": {"type": "number", "description": "音高倍率 0.25-4"}, "loop": _p_bool("是否循环"), "tags": _p_string("标签")}, ["id"]))
 		t.append(_fn("sfx_remove", "把音效条目从音效库移出（不删除音频文件本身）。", {"id": _p_string("音效 id")}, ["id"]))
-	if _on("levels"):
-		t.append(_fn("level_get", "读取快速关卡数据（顶栏「工具 → 关卡」）：不传 id 时返回关卡列表与当前关卡；传 id 返回该关卡。返回含宽度/高度/tile_size、tiles 网格及字符图、objects 实体（kind：spawn/enemy/coin/item/door/npc/checkpoint/trigger）。", {"id": _p_string("可选关卡 id")}, []))
-		t.append(_fn("level_edit", "编辑快速关卡并保存到 res://.tablet_forge/levels.json（不直接改项目代码；用户在顶栏「工具 → 关卡」看到并可继续画）。operations 按顺序执行，任一失败则全部回滚。支持 op：create（name,width 40,height 22,tile_size 32）、select（id）、update（id?, name?, width?, height?, tile_size?，改尺寸保留内容）、set_tile（id?, x, y, tile 0-8）、paint_rect（id?, x,y,w,h,tile）、place_object（id?, kind, x, y, name?，同格替换）、remove_object（id?, x,y 或 obj_id）、clear（id?）、remove_level（id）。tile 0 空 / 1 草 / 2 土 / 3 石 / 4 水 / 5 木 / 6 墙 / 7 路 / 8 危险。", {"operations": _p_arr("操作数组，如 [{\"op\":\"paint_rect\",\"x\":0,\"y\":18,\"w\":40,\"h\":4,\"tile\":2}]", {"type": "object"})}, ["operations"]))
-		t.append(_fn("level_export", "把关卡导出为可运行原型：path 以 .tscn 结尾导出 Node2D 场景（瓦片按行合并为 Polygon2D，实体为带 kind meta 的 Marker2D）；以 .json 结尾导出关卡 JSON。默认 res://levels/<id>.tscn。覆盖已有文件需确认并会先记入回合快照。", {"id": _p_string("关卡 id，留空为当前关卡"), "path": _p_string("输出路径 .tscn 或 .json，默认 res://levels/<id>.tscn")}, []))
 	if _on("nameids"):
-		t.append(_fn("namespace_list", "列出统一命名空间 id：sfx.<id>（音效路径、音量、音高、循环）、level.<id>（关卡数据）、以及用户自定义 app.* / ui.* 等；可传 namespace 过滤（如 sfx / level / ui）。", {"namespace": _p_string("可选命名空间过滤")}, []))
-		t.append(_fn("namespace_set", "维护自定义命名空间并生成代码脚本（res://scripts/pf_namespace.gd 与 res://scripts/pf_audio.gd）。op=set 新增/更新 id（如 ui.title → “像素勇者” 或 res:// 路径；不能使用保留的 sfx./level. 前缀）；op=remove 删除自定义 id；op=export 只重新生成脚本。默认每次都会重新生成脚本（刷新 sfx./level. 条目）。", {"op": _p_string("set / remove / export，默认 set"), "id": _p_string("命名空间 id，如 ui.title"), "value": _p_string("值或 res:// 路径"), "note": _p_string("可选备注")}, []))
+		t.append(_fn("namespace_list", "列出命名空间 id → 路径对照（数据存 conf/namespace/*.ns 纯文本）：sfx.<id>（音效路径、音量、音高、循环）与用户自定义 music.* / pic.* / ui.* 等；可传 namespace 过滤（如 sfx / music / pic / ui）。", {"namespace": _p_string("可选命名空间过滤")}, []))
+		t.append(_fn("namespace_set", "维护命名空间（id → 路径，按域名保存到 res://conf/namespace/<域名>.ns，如 music.ns / pic.ns / ui.ns）并生成代码脚本（res://scripts/pf_namespace.gd 与 res://scripts/pf_audio.gd）。op=set 新增/更新 id（如 pic.hero → res://art/hero.png；不能使用保留的 sfx. 前缀）；op=remove 删除自定义 id；op=export 只重新生成 .ns 与脚本（同步音效库到 music.ns）。运行时 PFNamespace.resolve(id) 解析地址，PFNamespace.substitute(text) 把文本里的 id 批量替换成地址。", {"op": _p_string("set / remove / export，默认 set"), "id": _p_string("命名空间 id，如 pic.hero / ui.title"), "value": _p_string("值或 res:// 路径"), "note": _p_string("可选备注")}, []))
 	if _on("blockout3d"):
 		t.append(_fn("blockout3d_get", "读取当前 3D 白盒设计（顶栏「3D」页）：返回对象列表与摘要。每个对象有 id、name、kind（box 方块 / sphere 球体 / cylinder 圆柱 / capsule 胶囊 / plane 平面 / prism 棱柱）、pos [x,y,z]、rot [x,y,z]（角度）、size [x,y,z]、color（#RRGGBB）。用于 3D 关卡 / 场景布局规划、以及导出场景前检查。", {}))
 		t.append(_fn("blockout3d_edit", "编辑 3D 白盒对象并保存到 res://.tablet_forge/blockout3d.json（不直接改项目代码；用户可在顶栏「3D」页看到并继续拖动 / 改参数）。operations 按顺序执行，任一失败则全部不保存。支持 op：add（name, kind, pos, rot, size, color，可带 id）、update（id + 要改的字段）、remove（id）、clear（清空全部）、set_camera（yaw, pitch, distance, target）。坐标单位约等于米；平面 plane 只用 x/z 缩放。最多 160 个对象；导出 .tscn 用 blockout3d_export。", {"operations": _p_arr("操作数组，如 [{\"op\":\"add\",\"name\":\"地面\",\"kind\":\"box\",\"size\":[12,0.2,12]}]", {"type": "object"})}, ["operations"]))
 		t.append(_fn("blockout3d_export", "把当前 3D 白盒导出为可继续在 Godot 里细化的 .tscn 场景（每个对象一个带基础材质与变换的 MeshInstance3D，根节点 Node3D）。只能写到项目内 res:// 且以 .tscn 结尾；已存在文件按“修改场景”权限策略确认。导出前会记入回合快照。", {"path": _p_string("输出 .tscn 路径，默认 res://scenes/blockout.tscn")}, []))
-	if _on("paper"):
-		t.append(_fn("paper_scene_get", "读取纸艺立体书场景（顶栏「工具 → 纸艺场景」，papercraft 风格声明式渲染）当前结构：画布/地平线、天空三段色、印刷地面与印纹、光照（方位/高度/强度）、循环帧与模式、全部纸片 P0..Pn（种类 kind、位置 x/y、宽高 w/h、深度 depth、折起 fold、摆动 sway、延迟 delay、颜色 color/accent/second/window）。只查看不渲染图像。", {}))
-		t.append(_fn("paper_scene_edit", "编辑纸艺场景并保存到 res://.tablet_forge/paper_scene.json（用户可在顶栏「工具 → 纸艺场景」看到预览并调参）。operations 按顺序执行，任一失败全部回滚。支持 op：reset_demo；patch（顶层局部合并：name/size[宽,高]/horizon 0.4-0.8/sky{top,bottom,haze}/ground{color,print:none|dots|lines,ink,shadow}/light{azimuth 0-360, elevation 8-88, intensity 0.2-1.8}/loop{frames 1-16, fps 1-24, mode:sway|rise}）；add_piece（name, kind=card/house/tree/pine/hill/cloud/fence/tower/bush/sun, x, y(地面折痕线), w, h, depth 0-1 远到近, fold 0-1 折起程度, sway 0-1 摆动幅度, delay 0-1 相位, color, accent, second, window）；update_piece（piece 下标 + 要改字段）；remove_piece（piece）；clear_pieces；set_light（azimuth/elevation/intensity）；set_loop（frames/fps/mode）。光照方位 az=0 光从右、90 从上、180 从左，决定纸片投影方向与长度；把纸片按 depth 从小到大分层布景（远山/云 0.1-0.2，房屋树 0.3-0.5，近景 0.7-0.95）。", {"operations": _p_arr("操作数组，如 [{\"op\":\"add_piece\",\"kind\":\"house\",\"x\":210,\"y\":200,\"w\":70,\"h\":56,\"depth\":0.5,\"color\":\"#d06a52\",\"accent\":\"#8f3f31\"}]", {"type": "object"})}, ["operations"]))
-		t.append(_fn("paper_scene_check", "对当前纸艺场景做无头自检（不写文件）：渲染全部循环帧并返回检查项（画面丰富度、曝光合理、明暗对比、高光不过曝、暗部不死黑、纸片主体、投影落纸、循环有动态）与指标（平均亮度/对比度/色块数/纸片数/投影覆盖率/动态像素占比）及通过结论。反复编辑后先 check 再导图。", {}))
-		t.append(_fn("paper_scene_render", "渲染当前纸艺场景并可选导出 PNG 到项目内 res:// 路径：sheet=false 导出首帧单图，sheet=true 把全部循环帧拼成网格精灵表（每帧按原尺寸，最多 8 列）。不传 path 时只渲染并返回自检结果。覆盖已有文件会确认并先记入回合快照。", {"path": _p_string("输出 .png 路径（res:// 开头），留空则只渲染自检不写文件"), "sheet": _p_bool("true=导出精灵表（全部循环帧），false=只导出首帧")}, []))
-	if _on("atlas"):
-		t.append(_fn("asset_inspect", "素材质检（atlas 规范）：读取项目内 res:// 图片（png/jpg/webp），返回尺寸、是否带 alpha、透明占比、非透明主体包围盒与四边留白、亮度对比、量化色板与主色、左右/上下无缝平铺评分（1=完全无缝，适合图块/背景/贴图）、是否 2 的幂，以及贴边/留白不对称/非 2 的幂等提示。", {"path": _p_string("图片路径（res:// 开头），如 res://art/player.png")}, ["path"]))
-		t.append(_fn("asset_greenscreen", "绿幕/纯色背景抠图（atlas greenscreen）：把纯色背景上的图抠成透明 PNG，并去掉边缘溢色（绿幕去绿边）。key 留空或 auto 时自动取四角平均色；tolerance 0.02-0.6（默认 0.18，越大抠得越狠）；输出为项目内 res:// .png，覆盖已有文件会确认并先记入回合快照。", {"src": _p_string("源图路径（res:// 开头）"), "output": _p_string("输出 PNG 路径（res:// 开头）"), "key": _p_string("背景键色 #rrggbb 或 auto（默认 auto）"), "tolerance": {"type": "number", "description": "容差 0.02-0.6，默认 0.18"}, "despill": _p_bool("是否去溢色，默认 true")}, ["src", "output"]))
-		t.append(_fn("asset_slice_sheet", "把均匀网格精灵表/动画表按 cols×rows 切片导出为独立帧 PNG 到 out_dir；返回切片尺寸、文件名列表与剩余像素。默认不覆盖已有帧（overwrite=true 才覆盖并先记入回合快照）。适合 atlas 的 sprite-gen / animation2d-gen 产出的整齐网格表。", {"src": _p_string("精灵表路径（res:// 开头）"), "cols": _p_int("横向格数（≥1）"), "rows": _p_int("纵向格数（≥1）"), "out_dir": _p_string("输出目录（res://，默认 res://assets/sliced）"), "prefix": _p_string("文件名前缀，默认 frame"), "overwrite": _p_bool("已存在时覆盖，默认 false")}, ["src", "cols", "rows"]))
 	if _on("skills"):
-		t.append(_fn("skill_list", "列出内置 AI Skills（pixelcore 像素画、papercraft 纸艺立体书、atlas 游戏素材规范）与自定义技能（res://.tablet_forge/skills）。返回 id、简介、字数与文件数；做对应任务前先选 skill 再用 skill_read 读全文。", {"group": _p_string("可选：只列某个分组 pixelcore / papercraft / atlas / builtin / custom")}))
-		t.append(_fn("skill_read", "读取指定 skill 的正文或参考文件（分页，默认每次 6000 字）。part 默认 \"skill\"（SKILL.md），读参考文件用如 part=\"references/light.md\" 或只写 \"light\"；返回 next_offset，done=false 时用同样的 id/part 与 offset=next_offset 继续读直到 done=true。", {"id": _p_string("技能 id，如 pixelcore / papercraft / sprite-gen"), "part": _p_string("文件：skill（默认）或 references/xxx.md"), "offset": _p_int("起始字符偏移，默认 0", {"minimum": 0}), "limit": _p_int("本次最多返回字符数 400-12000，默认 6000", {"minimum": 400, "maximum": 12000})}, ["id"]))
+		t.append(_fn("skill_list", "列出内置 AI Skills（pixelcore 像素画、atlas 游戏素材规范）与自定义技能（res://.tablet_forge/skills）。返回 id、简介、字数与文件数；做对应任务前先选 skill 再用 skill_read 读全文。", {"group": _p_string("可选：只列某个分组 pixelcore / atlas / builtin / custom")}))
+		t.append(_fn("skill_read", "读取指定 skill 的正文或参考文件（分页，默认每次 6000 字）。part 默认 \"skill\"（SKILL.md），读参考文件用如 part=\"references/light.md\" 或只写 \"light\"；返回 next_offset，done=false 时用同样的 id/part 与 offset=next_offset 继续读直到 done=true。", {"id": _p_string("技能 id，如 pixelcore / sprite-gen"), "part": _p_string("文件：skill（默认）或 references/xxx.md"), "offset": _p_int("起始字符偏移，默认 0", {"minimum": 0}), "limit": _p_int("本次最多返回字符数 400-12000，默认 6000", {"minimum": 400, "maximum": 12000})}, ["id"]))
 		t.append(_fn("skill_search", "在所有技能文档中按关键词搜索（不区分大小写），返回 skill id / 文件 / 行号 / 匹配行（最多 30 条）。适合只知道概念（如 cast_shadow、hinge、9-slice）想找对应规则时。", {"query": _p_string("关键词"), "id": _p_string("可选：只在某个技能里搜")}, ["query"]))
 	if _on("pixel"):
-		t.append(_fn("pixel_scene_get", "读取像素场景（顶栏「工具 → 像素场景」，pixelcore 风格声明式渲染）当前结构：画布尺寸、色板、环境光照（主光方位/高度/强度/颜色、环境光、填充光、雾、泛光、色板吸附、抖动）、循环帧/帧率、各层 L0/L1… 的表面 S0/S1…（形状 rect/ellipse/polygon、位置/尺寸/点集、颜色/渐变、material、form、pattern、投影、动画）及点光源。只查看结构，不渲染图像。", {}))
-		t.append(_fn("pixel_scene_edit", "编辑像素场景并保存到 res://.tablet_forge/pixel_scene.json（不直接改项目代码；用户可在顶栏「工具 → 像素场景」看到预览并调参）。operations 按顺序执行，任一失败全部回滚。支持 op：reset_demo（重置为内置示例）；set_env（environment 局部合并：sky_top/sky_bottom/ambient/ambient_strength/key{azimuth 0-360 水平方位, elevation 5-85 仰角, color, intensity}/fill{color,intensity}/haze{color,density}/bloom/snap/dither）；set_loop（frames 1-24, fps 2-24）；set_size（width 64-640, height 48-360）；set_palette（palette:[#hex...] 或 preset: sweetie/pico/gb/endesga）；set_lights（lights:[{at:[x,y],color,radius,intensity,flicker}]）；add_layer（name, depth 0-1）；remove_layer（layer）；add_surface（layer, surface:{...}）；update_surface（layer, surface, patch:{...}）；remove_surface（layer, surface）。surface 字段：shape=rect（at[x,y], size[w,h]）/ ellipse（at[cx,cy], size[rx,ry]）/ polygon（points[[x,y]...]）；color=#RRGGBB；gradient=[上,下] 可选；material=solid/matte/wood/foliage/metal/glass/water/lamp/unlit；form=flat/round/bevel；pattern=none/bricks/stripes/planks/checker/noise 及 pattern_scale/pattern_strength；cast_shadow/cast_len/cast_strength、contact、receive/gloss/emissive/light_through、anim{bob,sway,cycles,phase}。坐标单位为像素（原点左上）。", {"operations": _p_arr("操作数组，如 [{\"op\":\"add_surface\",\"layer\":3,\"surface\":{\"name\":\"箱子\",\"shape\":\"rect\",\"at\":[20,110],\"size\":[18,18],\"color\":\"#ef7d57\",\"material\":\"wood\",\"form\":\"bevel\",\"cast_shadow\":true}},{\"op\":\"set_env\",\"key\":{\"azimuth\":120,\"intensity\":1.1}}]", {"type": "object"})}, ["operations"]))
+		t.append(_fn("pixel_scene_get", "读取像素场景（顶栏「画板 → 烘焙」，pixelcore 风格声明式渲染）当前结构：画布尺寸、色板、环境光照（主光方位/高度/强度/颜色、环境光、填充光、雾、泛光、色板吸附、抖动）、循环帧/帧率、各层 L0/L1… 的表面 S0/S1…（形状 rect/ellipse/polygon、位置/尺寸/点集、颜色/渐变、material、form、pattern、投影、动画）及点光源。只查看结构，不渲染图像。", {}))
+		t.append(_fn("pixel_scene_edit", "编辑像素场景并保存到 res://.tablet_forge/pixel_scene.json（不直接改项目代码；用户可在顶栏「画板 → 烘焙」看到预览并调参）。operations 按顺序执行，任一失败全部回滚。支持 op：reset_demo（重置为内置示例）；set_env（environment 局部合并：sky_top/sky_bottom/ambient/ambient_strength/key{azimuth 0-360 水平方位, elevation 5-85 仰角, color, intensity}/fill{color,intensity}/haze{color,density}/bloom/snap/dither）；set_loop（frames 1-24, fps 2-24）；set_size（width 64-640, height 48-360）；set_palette（palette:[#hex...] 或 preset: sweetie/pico/gb/endesga）；set_lights（lights:[{at:[x,y],color,radius,intensity,flicker}]）；add_layer（name, depth 0-1）；remove_layer（layer）；add_surface（layer, surface:{...}）；update_surface（layer, surface, patch:{...}）；remove_surface（layer, surface）。surface 字段：shape=rect（at[x,y], size[w,h]）/ ellipse（at[cx,cy], size[rx,ry]）/ polygon（points[[x,y]...]）；color=#RRGGBB；gradient=[上,下] 可选；material=solid/matte/wood/foliage/metal/glass/water/lamp/unlit；form=flat/round/bevel；pattern=none/bricks/stripes/planks/checker/noise 及 pattern_scale/pattern_strength；cast_shadow/cast_len/cast_strength、contact、receive/gloss/emissive/light_through、anim{bob,sway,cycles,phase}。坐标单位为像素（原点左上）。", {"operations": _p_arr("操作数组，如 [{\"op\":\"add_surface\",\"layer\":3,\"surface\":{\"name\":\"箱子\",\"shape\":\"rect\",\"at\":[20,110],\"size\":[18,18],\"color\":\"#ef7d57\",\"material\":\"wood\",\"form\":\"bevel\",\"cast_shadow\":true}},{\"op\":\"set_env\",\"key\":{\"azimuth\":120,\"intensity\":1.1}}]", {"type": "object"})}, ["operations"]))
 		t.append(_fn("pixel_scene_check", "对当前像素场景做无头自检（不写文件）：渲染全部循环帧并返回检查项（色板吸附、画面丰富度、曝光合理、明暗对比、高光不过曝、暗部不死黑、循环有动态）与指标（平均亮度/对比度/颜色数/动态像素占比）及通过/未通过结论。迭代画面后先用它确认是否达标。", {}))
-		t.append(_fn("pixel_scene_render", "渲染当前像素场景并可选导出 PNG 到项目内 res:// 路径：sheet=false 导出首帧静态图，sheet=true 把所有循环帧拼成网格精灵表（每帧按原尺寸，最多 8 列）。不传 path 时只渲染并返回自检结果。覆盖已有文件会确认并先记入回合快照。渲染结果可在顶栏「工具 → 像素场景」查看。", {"path": _p_string("输出 .png 路径（res:// 开头），留空则只渲染自检不写文件"), "sheet": _p_bool("true=导出精灵表（全部循环帧），false=只导出首帧")}, []))
+		t.append(_fn("pixel_scene_render", "渲染当前像素场景并可选导出 PNG 到项目内 res:// 路径：sheet=false 导出首帧静态图，sheet=true 把所有循环帧拼成网格精灵表（每帧按原尺寸，最多 8 列）。不传 path 时只渲染并返回自检结果。覆盖已有文件会确认并先记入回合快照。渲染结果可在顶栏「画板 → 烘焙」查看。", {"path": _p_string("输出 .png 路径（res:// 开头），留空则只渲染自检不写文件"), "sheet": _p_bool("true=导出精灵表（全部循环帧），false=只导出首帧")}, []))
 	if _on("quick_board"):
 		t.append(_fn("ask_board", "弹出快速像素画板向用户提问：可带选项、可编辑像素画布、可写文字答复。适合确认造型方向、画草图/示意、在方案里选一个或听想法。可传 initial_image（项目内或插件数据目录的图片路径）先放一版画面，用户能直接在画面上改。问题应简短明确；用户提交后你会收到文字答复与编辑后的截图路径（若模型支持视觉还会附截图）。", {"question": _p_string("要问用户的问题"), "options": _p_arr("可选选项（最多 5 个），用户可点选并在文字框补充", {"type": "string"}), "initial_image": _p_string("可选：先放一版用户可直接修改的画面（项目内或插件数据目录的图片路径）"), "allow_draw": _p_bool("是否显示像素画布，默认 true"), "allow_text": _p_bool("是否显示文字输入框，默认 true")}, ["question"]))
 	if _on("vcmds"):
@@ -195,10 +181,8 @@ class ConfigCatalog:
 			{"key": "vcmds", "name": "虚拟命令"},
 			{"key": "blockout3d", "name": "AI 3D 白盒编辑"},
 			{"key": "sfx", "name": "AI 音效库"},
-			{"key": "levels", "name": "AI 快速关卡"},
 			{"key": "nameids", "name": "AI 命名空间"},
 			{"key": "pixel", "name": "AI 像素场景渲染"},
-			{"key": "paper", "name": "AI 纸艺场景渲染"},
 			{"key": "atlas", "name": "AI 素材质检工具"},
 			{"key": "skills", "name": "内置 AI Skills"},
 			{"key": "shell", "name": "终端命令"}
@@ -330,15 +314,6 @@ func execute(name: String, args: Dictionary, ctx: Dictionary = {}) -> Dictionary
 		"sfx_remove":
 			if not _on("sfx"): return _off("sfx")
 			return _exec_sfx_remove(args)
-		"level_get":
-			if not _on("levels"): return _off("levels")
-			return _exec_level_get(args)
-		"level_edit":
-			if not _on("levels"): return _off("levels")
-			return _exec_level_edit(args)
-		"level_export":
-			if not _on("levels"): return _off("levels")
-			return await _exec_level_export(args, local)
 		"namespace_list":
 			if not _on("nameids"): return _off("nameids")
 			return _exec_namespace_list(args)
@@ -363,18 +338,6 @@ func execute(name: String, args: Dictionary, ctx: Dictionary = {}) -> Dictionary
 		"asset_slice_sheet":
 			if not _on("atlas"): return _off("atlas")
 			return await _exec_asset_slice_sheet(args, ctx)
-		"paper_scene_get":
-			if not _on("paper"): return _off("paper")
-			return _exec_paper_scene_get()
-		"paper_scene_edit":
-			if not _on("paper"): return _off("paper")
-			return _exec_paper_scene_edit(args)
-		"paper_scene_check":
-			if not _on("paper"): return _off("paper")
-			return _exec_paper_scene_check()
-		"paper_scene_render":
-			if not _on("paper"): return _off("paper")
-			return await _exec_paper_scene_render(args, ctx)
 		"pixel_scene_get":
 			if not _on("pixel"): return _off("pixel")
 			return _exec_pixel_scene_get()
@@ -2119,7 +2082,7 @@ func _exec_sfx_import(a: Dictionary, ctx: Dictionary) -> Dictionary:
 		app.notify_files_changed()
 	var item: Dictionary = res.get("item", {})
 	app.data_changed.emit("sfx")
-	return _ok("已登记音效 sfx.%s（%s）→ %s%s。代码里用 PFAudio.play(self, \"sfx.%s\") 播放；用户可在顶栏「工具 → 音效」试听与微调。" % [str(item.get("id", "")), str(item.get("title", "")), str(item.get("path", "")), "（已复制到项目）" if bool(res.get("copied", false)) else "", str(item.get("id", ""))], "音效 sfx.%s 已登记" % str(item.get("id", "")), {"id": str(item.get("id", "")), "path": str(item.get("path", "")), "item": item})
+	return _ok("已登记音效 sfx.%s（%s）→ %s%s。代码里用 PFAudio.play(self, \"sfx.%s\") 播放；用户可在顶栏「工具 → 命名空间 → 音效库」试听与微调。" % [str(item.get("id", "")), str(item.get("title", "")), str(item.get("path", "")), "（已复制到项目）" if bool(res.get("copied", false)) else "", str(item.get("id", ""))], "音效 sfx.%s 已登记" % str(item.get("id", "")), {"id": str(item.get("id", "")), "path": str(item.get("path", "")), "item": item})
 
 
 func _exec_sfx_update(a: Dictionary) -> Dictionary:
@@ -2152,178 +2115,11 @@ func _exec_sfx_remove(a: Dictionary) -> Dictionary:
 	return _err("音效 id 不存在：" + id)
 
 
-func _level_grid_text(lv: Dictionary) -> String:
-	var w := int(lv.get("width", 0))
-	var h := int(lv.get("height", 0))
-	var tiles: Array = lv.get("tiles", [])
-	var marks := ["·", "草", "土", "石", "水", "木", "墙", "路", "危"]
-	var lines: Array = []
-	for y in range(h):
-		var row := ""
-		for x in range(w):
-			row += str(marks[clampi(int(tiles[y * w + x]), 0, 8)])
-		lines.append(row)
-	return "\n".join(lines)
-
-
-func _level_meta(lv: Dictionary) -> Dictionary:
-	var out := lv.duplicate(true)
-	out.erase("tiles")
-	out["tiles_size"] = (lv.get("tiles", []) as Array).size()
-	return out
-
-
-func _exec_level_get(a: Dictionary) -> Dictionary:
-	if app.levels == null:
-		return _err("关卡数据不可用")
-	var want := str(a.get("id", ""))
-	var list: Array = app.levels.list_levels()
-	if want != "":
-		var lv: Dictionary = app.levels.get_level(want)
-		if lv.is_empty():
-			return _err("关卡不存在：" + want)
-		var text := "关卡 %s（%s）：%d×%d，tile_size=%d，实体 %d 个\n图例：%s\n%s\n实体：%s" % [str(lv.get("id", "")), str(lv.get("name", "")), int(lv.get("width", 0)), int(lv.get("height", 0)), int(lv.get("tile_size", 32)), (lv.get("objects", []) as Array).size(), "· 空 / 草 土 石 水 木 墙 路 危", _level_grid_text(lv), JSON.stringify(lv.get("objects", []))]
-		return _ok(text, "关卡 %s（%d×%d）" % [str(lv.get("id", "")), int(lv.get("width", 0)), int(lv.get("height", 0))], {"level": _level_meta(lv), "objects": lv.get("objects", []), "tiles": lv.get("tiles", [])})
-	var cur: Dictionary = app.levels.get_level("")
-	var text2 := "关卡 %d 个（当前：%s）：\n%s" % [list.size(), str(cur.get("id", "无")), JSON.stringify(list)]
-	if not cur.is_empty():
-		text2 += "\n当前关卡图例：· 空 / 草 土 石 水 木 墙 路 危\n" + _level_grid_text(cur) + "\n实体：" + JSON.stringify(cur.get("objects", []))
-	return _ok(text2, "关卡 %d 个" % list.size(), {"levels": list, "active": _level_meta(cur) if not cur.is_empty() else {}, "tiles": cur.get("tiles", []) if not cur.is_empty() else []})
-
-
-func _restore_levels(backup_levels: Array, backup_active: String) -> void:
-	app.levels.levels = backup_levels
-	app.levels.active_id = backup_active
-	app.levels.save_data()
-
-
-func _exec_level_edit(a: Dictionary) -> Dictionary:
-	if app.levels == null:
-		return _err("关卡数据不可用")
-	var ops = a.get("operations", [])
-	if typeof(ops) != TYPE_ARRAY:
-		return _err("operations 必须是数组")
-	var backup_levels: Array = app.levels.levels.duplicate(true)
-	var backup_active: String = app.levels.active_id
-	var applied: Array = []
-	for i in range((ops as Array).size()):
-		var raw = ops[i]
-		if typeof(raw) != TYPE_DICTIONARY:
-			_restore_levels(backup_levels, backup_active)
-			return _err("operations[%d] 不是对象" % i, {"applied": applied})
-		var o: Dictionary = raw
-		var op := str(o.get("op", "")).to_lower()
-		var lid := str(o.get("id", ""))
-		match op:
-			"create":
-				var res: Dictionary = app.levels.create_level(str(o.get("name", "")), int(o.get("width", 40)), int(o.get("height", 22)), int(o.get("tile_size", 32)), true)
-				if not bool(res.get("ok", false)):
-					_restore_levels(backup_levels, backup_active)
-					return _err("operations[%d] create 失败：%s" % [i, str(res.get("error", ""))], {"applied": applied})
-				applied.append("create " + str(res.get("id", "")))
-			"select":
-				if not app.levels.select_level(lid):
-					_restore_levels(backup_levels, backup_active)
-					return _err("operations[%d] select 找不到关卡：%s" % [i, lid], {"applied": applied})
-				applied.append("select " + lid)
-			"update":
-				var res2: Dictionary = app.levels.update_level_meta(lid, o)
-				if not bool(res2.get("ok", false)):
-					_restore_levels(backup_levels, backup_active)
-					return _err("operations[%d] update 失败：%s" % [i, str(res2.get("error", ""))], {"applied": applied})
-				applied.append("update " + (lid if lid != "" else app.levels.active_id))
-			"set_tile":
-				if not app.levels.set_tile(lid, int(o.get("x", -1)), int(o.get("y", -1)), int(o.get("tile", 0)), true):
-					_restore_levels(backup_levels, backup_active)
-					return _err("operations[%d] set_tile 失败（坐标越界或关卡不存在）" % i, {"applied": applied})
-				applied.append("set_tile (%d,%d)=%d" % [int(o.get("x", -1)), int(o.get("y", -1)), int(o.get("tile", 0))])
-			"paint_rect":
-				if app.levels._level_ref(lid).is_empty():
-					_restore_levels(backup_levels, backup_active)
-					return _err("operations[%d] paint_rect 关卡不存在：%s" % [i, lid], {"applied": applied})
-				var n: int = app.levels.paint_rect(lid, int(o.get("x", 0)), int(o.get("y", 0)), int(o.get("w", 1)), int(o.get("h", 1)), int(o.get("tile", 0)), true)
-				applied.append("paint_rect %d 格" % n)
-			"place_object":
-				var res3: Dictionary = app.levels.place_object(lid, str(o.get("kind", "")), int(o.get("x", 0)), int(o.get("y", 0)), str(o.get("name", "")), true)
-				if not bool(res3.get("ok", false)):
-					_restore_levels(backup_levels, backup_active)
-					return _err("operations[%d] place_object 失败：%s" % [i, str(res3.get("error", ""))], {"applied": applied})
-				applied.append("place_object " + str(o.get("kind", "")))
-			"remove_object":
-				var removed := false
-				if str(o.get("obj_id", "")) != "":
-					removed = app.levels.remove_object_by_id(lid, str(o.get("obj_id", "")), true)
-				else:
-					removed = app.levels.remove_object_at(lid, int(o.get("x", -1)), int(o.get("y", -1)), true)
-				if not removed:
-					_restore_levels(backup_levels, backup_active)
-					return _err("operations[%d] remove_object 找不到目标" % i, {"applied": applied})
-				applied.append("remove_object")
-			"clear":
-				if not app.levels.clear_level(lid, true):
-					_restore_levels(backup_levels, backup_active)
-					return _err("operations[%d] clear 关卡不存在：%s" % [i, lid], {"applied": applied})
-				applied.append("clear")
-			"remove_level":
-				if not app.levels.remove_level(lid):
-					_restore_levels(backup_levels, backup_active)
-					return _err("operations[%d] remove_level 找不到关卡：%s" % [i, lid], {"applied": applied})
-				applied.append("remove_level " + lid)
-			_:
-				_restore_levels(backup_levels, backup_active)
-				return _err("operations[%d] 不支持的 op：%s（可用 create/select/update/set_tile/paint_rect/place_object/remove_object/clear/remove_level）" % [i, op], {"applied": applied})
-	var cur: Dictionary = app.levels.get_level("")
-	app.data_changed.emit("level")
-	return _ok("已执行 %d 个操作：%s\n当前关卡 %s（%d×%d），实体 %d 个。\n%s" % [applied.size(), "、".join(applied), str(cur.get("id", "")), int(cur.get("width", 0)), int(cur.get("height", 0)), (cur.get("objects", []) as Array).size(), _level_grid_text(cur)], "关卡已更新（%d 个操作）" % applied.size(), {"applied": applied, "active": _level_meta(cur) if not cur.is_empty() else {}})
-
-
-func _exec_level_export(a: Dictionary, ctx: Dictionary) -> Dictionary:
-	if app.levels == null:
-		return _err("关卡数据不可用")
-	var lid := str(a.get("id", ""))
-	var lv: Dictionary = app.levels.get_level(lid)
-	if lv.is_empty():
-		return _err("关卡不存在：请先创建关卡或用 level_edit create")
-	var actual_id := str(lv.get("id", ""))
-	var path := str(a.get("path", "")).strip_edges()
-	if path == "":
-		path = "res://levels/%s.tscn" % actual_id
-	if not path.begins_with("res://"):
-		return _err("只能导出到项目内 res:// 路径")
-	if path.begins_with("res://.tablet_forge") or path.begins_with("res://addons/tablet_forge"):
-		return _err("不能导出到受保护目录")
-	if not (path.ends_with(".tscn") or path.ends_with(".json")):
-		return _err("导出路径必须是 .tscn 或 .json")
-	var abs_path: String = ProjectSettings.globalize_path(path)
-	var exists := FileAccess.file_exists(abs_path)
-	if path.ends_with(".tscn"):
-		var ok: bool = await app.security.require_operation("scene_edit", "导出快速关卡场景", "关卡：%s（%s）\n导出：%s%s" % [actual_id, str(lv.get("name", "")), path, "\n（文件已存在，将被覆盖）" if exists else ""], ctx, {"type": "path", "key": path})
-		if not ok:
-			return _err("用户拒绝导出关卡场景：" + path)
-		var snap: Dictionary = _snapshot_before(ctx, [abs_path] if exists else [])
-		if not bool(snap.get("ok", false)):
-			return _err("导出前快照失败：" + str(snap.get("error", "")))
-		var res: Dictionary = app.levels.export_scene(actual_id, path)
-		if not bool(res.get("ok", false)):
-			return _err("导出失败：" + str(res.get("error", "")))
-		return _ok("已导出关卡 %s 到 %s（瓦片节点 %d 个、实体 %d 个）。可在 Godot 里打开 .tscn 继续加碰撞、脚本与玩法。" % [actual_id, path, int(res.get("tile_nodes", 0)), int(res.get("object_nodes", 0))], "关卡已导出到 " + path, {"path": path, "tile_nodes": int(res.get("tile_nodes", 0)), "object_nodes": int(res.get("object_nodes", 0))})
-	var auth: Dictionary = await app.security.authorize_path(path, "write", "level_export", ctx)
-	if not bool(auth.get("ok", false)):
-		return _err("没有写入权限：" + str(auth.get("error", "")))
-	var snap2: Dictionary = _snapshot_before(ctx, [abs_path] if exists else [])
-	if not bool(snap2.get("ok", false)):
-		return _err("导出前快照失败：" + str(snap2.get("error", "")))
-	var res2: Dictionary = app.levels.export_json(actual_id, path)
-	if not bool(res2.get("ok", false)):
-		return _err("导出失败：" + str(res2.get("error", "")))
-	return _ok("已导出关卡 JSON 到 %s。" % path, "关卡 JSON 已导出到 " + path, {"path": path})
-
-
 func _exec_namespace_list(a: Dictionary) -> Dictionary:
 	if app.namespaces == null:
 		return _err("命名空间不可用")
 	var filt := str(a.get("namespace", "")).strip_edges()
-	var merged: Array = app.namespaces.list_merged(app.sfx.list_items(), app.levels.list_levels())
+	var merged: Array = app.namespaces.list_merged(app.sfx.list_items(), [])
 	var lines: Array = []
 	for e in merged:
 		var d: Dictionary = e
@@ -2354,7 +2150,7 @@ func _exec_namespace_set(a: Dictionary) -> Dictionary:
 		msg = "按要求重新生成脚本"
 	else:
 		return _err("不支持的 op：" + op + "（可用 set / remove / export）")
-	var exp: Dictionary = app.namespaces.export_code(app.sfx.list_items(), app.levels.list_levels())
+	var exp: Dictionary = app.namespaces.export_code(app.sfx.list_items(), [])
 	if not bool(exp.get("ok", false)):
 		return _err("保存成功，但生成脚本失败：" + str(exp.get("error", "")), {"export": exp})
 	app.notify_files_changed()
@@ -2530,7 +2326,7 @@ func _exec_pixel_scene_get() -> Dictionary:
 	if app.pixel_scene == null:
 		return _err("像素场景模块不可用")
 	app.pixel_scene.ensure_default(false)
-	return _ok("像素场景（顶栏「工具 → 像素场景」）：\n%s\n\n工作流建议：先定构图与色板 → 调主光/环境光/填充光/雾/泛光 → 给突出物件加 cast_shadow 与点光源 → pixel_scene_check 自检（色板吸附/曝光/对比/动态）→ 必要时 pixel_scene_render 导出 PNG 或精灵表。" % app.pixel_scene.structure_text(), "像素场景：" + app.pixel_scene.summary_text(), {"summary": app.pixel_scene.summary_text()})
+	return _ok("像素场景（顶栏「画板 → 烘焙」）：\n%s\n\n工作流建议：先定构图与色板 → 调主光/环境光/填充光/雾/泛光 → 给突出物件加 cast_shadow 与点光源 → pixel_scene_check 自检（色板吸附/曝光/对比/动态）→ 必要时 pixel_scene_render 导出 PNG 或精灵表。" % app.pixel_scene.structure_text(), "像素场景：" + app.pixel_scene.summary_text(), {"summary": app.pixel_scene.summary_text()})
 
 
 func _exec_pixel_scene_edit(a: Dictionary) -> Dictionary:
@@ -2723,114 +2519,6 @@ func _exec_skill_search(a: Dictionary) -> Dictionary:
 		lines.append("- [%s · %s:%d] %s" % [str(m["id"]), str(m["part"]), int(m["line"]), str(m["text"])])
 	var text := "「%s」命中 %d 条%s：\n%s" % [q, matches.size(), "（已截断）" if bool(r.get("truncated", false)) else "", "\n".join(lines)]
 	return _ok(text, "「%s」命中 %d 条" % [q, matches.size()], {"matches": matches})
-
-# ===========================================================================
-# 纸艺场景（paper_*）：声明式纸片/折痕立起/投影/循环 → CPU 渲染 + 自检
-# ===========================================================================
-
-func _exec_paper_scene_get() -> Dictionary:
-	if app.paper_scene == null:
-		return _err("纸艺场景模块不可用")
-	app.paper_scene.ensure_default(false)
-	return _ok("纸艺场景（顶栏「工具 → 纸艺场景」）：\n%s\n\n工作流建议：先定画布/地平线与天空、地面三色 → 按 depth 从远到近铺纸片（山/云 → 房/树 → 近景）→ 调光照 azimuth/elevation/intensity 让投影方向与长度合理 → paper_scene_check 自检（丰富度/曝光/对比/投影/动态）→ paper_scene_render 导出 PNG 或精灵表。" % app.paper_scene.structure_text(), "纸艺场景：" + app.paper_scene.summary_text(), {"summary": app.paper_scene.summary_text()})
-
-
-func _exec_paper_scene_edit(a: Dictionary) -> Dictionary:
-	if app.paper_scene == null:
-		return _err("纸艺场景模块不可用")
-	var mgr = app.paper_scene
-	var ops = a.get("operations", [])
-	if typeof(ops) != TYPE_ARRAY:
-		return _err("operations 必须是数组")
-	var backup: Dictionary = mgr.get_scene()
-	var applied: Array = []
-	for i in range((ops as Array).size()):
-		var raw = ops[i]
-		if typeof(raw) != TYPE_DICTIONARY:
-			mgr.scene = backup.duplicate(true)
-			mgr.save_data()
-			return _err("operations[%d] 不是对象" % i, {"applied": applied})
-		var o: Dictionary = raw
-		var op := str(o.get("op", "")).to_lower()
-		var res: Dictionary = {"ok": true}
-		var patch: Dictionary = o.duplicate(true)
-		patch.erase("op")
-		match op:
-			"reset_demo":
-				res = mgr.reset_demo()
-			"set_light":
-				res = mgr.set_light(patch)
-			"set_loop":
-				res = mgr.set_loop(patch)
-			"patch":
-				res = mgr.patch_scene(patch)
-			"add_piece":
-				res = mgr.add_piece(patch)
-			"update_piece":
-				res = mgr.update_piece(int(o.get("piece", -1)), patch)
-			"remove_piece":
-				res = mgr.remove_piece(int(o.get("piece", -1)))
-			"clear_pieces":
-				res = mgr.clear_pieces()
-			_:
-				res = {"ok": false, "error": "不支持的 op：%s（可用 reset_demo / patch / set_light / set_loop / add_piece / update_piece / remove_piece / clear_pieces）" % op}
-		if not bool(res.get("ok", false)):
-			mgr.scene = backup.duplicate(true)
-			mgr.save_data()
-			return _err("operations[%d] %s 失败：%s" % [i, op, str(res.get("error", ""))], {"applied": applied})
-		applied.append(op)
-	var text := "已执行 %d 个操作：%s\n当前场景：%s\n%s" % [applied.size(), "、".join(applied), mgr.summary_text(), mgr.structure_text()]
-	app.data_changed.emit("paper_scene")
-	return _ok(text, "纸艺场景已更新：" + mgr.summary_text(), {"applied": applied, "summary": mgr.summary_text()})
-
-
-func _exec_paper_scene_check() -> Dictionary:
-	if app.paper_scene == null:
-		return _err("纸艺场景模块不可用")
-	app.paper_scene.ensure_default(false)
-	var r: Dictionary = app.paper_scene.check_report()
-	if not bool(r.get("ok", false)):
-		return _err("纸艺场景自检失败：" + str(r.get("error", "")))
-	var text := PaperScene.checks_text(r) + "\n渲染耗时 %d ms（%d×%d，%d 帧）" % [int(r.get("ms", 0)), int((r.get("size", [0, 0]) as Array)[0]), int((r.get("size", [0, 0]) as Array)[1]), int(r.get("frames", 1))]
-	var ok := str(r.get("verdict", "")) == "pass"
-	return _ok(text, "纸艺场景自检：" + ("通过" if ok else "未通过"), {"verdict": str(r.get("verdict", "")), "metrics": r.get("metrics", {}), "checks": r.get("checks", []), "failed": r.get("failed", []), "ms": int(r.get("ms", 0))})
-
-
-func _exec_paper_scene_render(a: Dictionary, ctx: Dictionary) -> Dictionary:
-	if app.paper_scene == null:
-		return _err("纸艺场景模块不可用")
-	app.paper_scene.ensure_default(false)
-	var path := str(a.get("path", "")).strip_edges()
-	var sheet := bool(a.get("sheet", false))
-	if path == "":
-		var r: Dictionary = app.paper_scene.check_report()
-		if not bool(r.get("ok", false)):
-			return _err("纸艺场景渲染失败：" + str(r.get("error", "")))
-		var rtext := PaperScene.checks_text(r) + "\n渲染耗时 %d ms（未写文件；传 path 可导出 res:// 内 PNG）" % int(r.get("ms", 0))
-		return _ok(rtext, "纸艺场景渲染完成（未导出文件）", {"verdict": str(r.get("verdict", "")), "metrics": r.get("metrics", {}), "checks": r.get("checks", []), "failed": r.get("failed", []), "ms": int(r.get("ms", 0))})
-	if not path.begins_with("res://") or not path.to_lower().ends_with(".png"):
-		return _err("导出路径必须是项目内 res:// 开头、.png 结尾的路径")
-	if path.begins_with("res://.tablet_forge") or path.begins_with("res://addons/tablet_forge"):
-		return _err("不能导出到受保护目录")
-	var abs_path: String = ProjectSettings.globalize_path(path)
-	var exists := FileAccess.file_exists(abs_path)
-	var auth: Dictionary = await app.security.authorize_path(path, "write", "paper_scene_render", ctx)
-	if not bool(auth.get("ok", false)):
-		return _err("没有写入权限：" + str(auth.get("error", "")))
-	var snap: Dictionary = _snapshot_before(ctx, [abs_path] if exists else [])
-	if not bool(snap.get("ok", false)):
-		return _err("导出前快照失败：" + str(snap.get("error", "")))
-	var res: Dictionary = app.paper_scene.export_png(path, sheet)
-	if not bool(res.get("ok", false)):
-		return _err("导出失败：" + str(res.get("error", "")))
-	var failed: Array = []
-	for c in res.get("checks", []):
-		if not bool(c.get("ok", false)):
-			failed.append(str(c.get("name", "")))
-	var chk := {"verdict": str(res.get("verdict", "")), "metrics": res.get("metrics", {}), "checks": res.get("checks", []), "failed": failed}
-	var text := "已渲染并导出纸艺场景到 %s（%d×%d%s，%d 帧，渲染 %d ms）。\n%s" % [path, int((res.get("size", [0, 0]) as Array)[0]), int((res.get("size", [0, 0]) as Array)[1]), "，精灵表" if bool(res.get("sheet", false)) else "", int(res.get("frames", 1)), int(res.get("render_ms", 0)), PaperScene.checks_text(chk)]
-	app.data_changed.emit("paper_scene")
-	return _ok(text, "纸艺场景已导出到 " + path, {"path": path, "sheet": bool(res.get("sheet", false)), "frames": int(res.get("frames", 1)), "verdict": str(res.get("verdict", "")), "metrics": res.get("metrics", {}), "checks": res.get("checks", [])})
 
 # ===========================================================================
 # 素材质检与后处理（asset_*）：atlas 规范落地工具
