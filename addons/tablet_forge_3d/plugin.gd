@@ -61,6 +61,13 @@ func _enter_tree() -> void:
 		view.fullscreen_requested.connect(_on_view_fullscreen)
 		if not app.ui_scale_changed.is_connected(_on_ui_scale_changed):
 			app.ui_scale_changed.connect(_on_ui_scale_changed)
+		if not app.data_changed.is_connected(_on_data_changed):
+			app.data_changed.connect(_on_data_changed)
+
+
+func _on_data_changed(kind: String) -> void:
+	if kind == "blockout3d" and view != null and is_instance_valid(view):
+		view._reload_all()
 
 
 func _make_visible(visible: bool) -> void:
@@ -173,6 +180,8 @@ func _exit_tree() -> void:
 	if app != null:
 		if app.ui_scale_changed.is_connected(_on_ui_scale_changed):
 			app.ui_scale_changed.disconnect(_on_ui_scale_changed)
+		if app.data_changed.is_connected(_on_data_changed):
+			app.data_changed.disconnect(_on_data_changed)
 	if view != null and is_instance_valid(view):
 		if view.get_parent() != null:
 			view.get_parent().remove_child(view)

@@ -66,6 +66,8 @@ func _enter_tree() -> void:
 		app.open_tool.connect(_on_open_tool)
 		if not app.ui_scale_changed.is_connected(_on_ui_scale_changed):
 			app.ui_scale_changed.connect(_on_ui_scale_changed)
+		if not app.data_changed.is_connected(_on_data_changed):
+			app.data_changed.connect(_on_data_changed)
 	# 开发页是整个工作台的主页面：编辑器打开后默认切到「开发」。
 	call_deferred("_select_lab_as_main_screen")
 
@@ -79,6 +81,11 @@ func _select_lab_as_main_screen() -> void:
 	await get_tree().create_timer(0.35).timeout
 	if is_inside_tree() and root != null and is_instance_valid(root):
 		EditorInterface.set_main_screen_editor("开发")
+
+
+func _on_data_changed(_kind: String) -> void:
+	if view != null and is_instance_valid(view):
+		view._refresh_all()
 
 
 func _make_visible(visible: bool) -> void:
@@ -211,6 +218,8 @@ func _exit_tree() -> void:
 			app.open_tool.disconnect(_on_open_tool)
 		if app.ui_scale_changed.is_connected(_on_ui_scale_changed):
 			app.ui_scale_changed.disconnect(_on_ui_scale_changed)
+		if app.data_changed.is_connected(_on_data_changed):
+			app.data_changed.disconnect(_on_data_changed)
 	if view != null and is_instance_valid(view):
 		if view.get_parent() != null:
 			view.get_parent().remove_child(view)

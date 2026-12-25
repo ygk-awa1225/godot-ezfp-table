@@ -199,20 +199,36 @@ static func read_json(path: String, fallback):
 	return data
 
 
-static func write_json(path: String, data) -> bool:
+static func write_text_atomic(path: String, txt: String) -> bool:
 	var dir := path.get_base_dir()
 	if dir != "" and not DirAccess.dir_exists_absolute(dir):
-		var mk := DirAccess.make_dir_recursive_absolute(dir)
-		if mk != OK:
+		if DirAccess.make_dir_recursive_absolute(dir) != OK:
 			push_error("Tablet Forge: 无法创建目录 " + dir)
 			return false
-	var f := FileAccess.open(path, FileAccess.WRITE)
+	# 先写临时文件再原子替换，避免移动端被系统杀进程时留下半截文件导致数据损坏
+	var tmp := path + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
 		push_error("Tablet Forge: 无法写入 " + path + " (" + str(FileAccess.get_open_error()) + ")")
 		return false
-	f.store_string(JSON.stringify(data, "\t"))
+	f.store_string(txt)
 	f.close()
+	if DirAccess.rename_absolute(tmp, path) == OK:
+		return true
+	# Windows 等不允许覆盖重命名的平台回退为直接写入
+	var f2 := FileAccess.open(path, FileAccess.WRITE)
+	if f2 == null:
+		DirAccess.remove_absolute(tmp)
+		push_error("Tablet Forge: 无法写入 " + path + " (" + str(FileAccess.get_open_error()) + ")")
+		return false
+	f2.store_string(txt)
+	f2.close()
+	DirAccess.remove_absolute(tmp)
 	return true
+
+
+static func write_json(path: String, data) -> bool:
+	return write_text_atomic(path, JSON.stringify(data, "\t"))
 
 
 static func sanitize_filename(name: String) -> String:

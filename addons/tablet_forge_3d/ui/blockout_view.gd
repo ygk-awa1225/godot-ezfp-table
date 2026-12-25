@@ -806,13 +806,16 @@ func _on_view_gui_input(event: InputEvent) -> void:
 			_pinch_dist = (pts[0] as Vector2).distance_to(pts[1] as Vector2)
 			_pinch_mid = ((pts[0] as Vector2) + (pts[1] as Vector2)) * 0.5
 		else:
-			if _pinch_active and _touch_pts.is_empty():
+			if _pinch_active:
 				_pinch_active = false
-			elif not _pinch_active:
-				if st.pressed:
-					_press_view(st.position, MOUSE_BUTTON_LEFT, true)
-				else:
-					_release_view()
+				# 捏合后抬起一指时，让剩余手指直接接管单指操作，不必全部抬手重按
+				if _touch_pts.size() == 1:
+					var rem: Array = _touch_pts.values()
+					_press_view(rem[0] as Vector2, MOUSE_BUTTON_LEFT, true)
+			elif st.pressed:
+				_press_view(st.position, MOUSE_BUTTON_LEFT, true)
+			else:
+				_release_view()
 		viewport_container.accept_event()
 	elif event is InputEventScreenDrag:
 		var sd := event as InputEventScreenDrag
@@ -822,8 +825,11 @@ func _on_view_gui_input(event: InputEvent) -> void:
 			var pts: Array = _touch_pts.values()
 			var d: float = (pts[0] as Vector2).distance_to(pts[1] as Vector2)
 			var mid: Vector2 = ((pts[0] as Vector2) + (pts[1] as Vector2)) * 0.5
-			if _pinch_dist > 1.0:
-				_zoom_camera(clampf((_pinch_dist - d) * 0.05, -2.0, 2.0), false)
+			if _pinch_dist > 1.0 and d > 1.0:
+				var cam_d: Dictionary = app.blockout3d.camera
+				var ratio: float = clampf(_pinch_dist / d, 0.5, 2.0)
+				cam_d["distance"] = clampf(float(cam_d.get("distance", 16.0)) * ratio, 2.0, 120.0)
+				_apply_camera()
 			_pinch_dist = d
 			# 双指平移中心：旋转镜头视角（移动模式下不动物体）
 			if not _moving:

@@ -39,8 +39,19 @@ func _notification(what: int) -> void:
 		if typeof(bg) == TYPE_DICTIONARY and bool(bg.get("autosave_on_focus_out", true)):
 			if _bound_app.get("agent") != null and _bound_app.agent != null:
 				_bound_app.agent.save_now()
-			if _bound_app.get("blockout3d") != null and _bound_app.blockout3d != null:
-				_bound_app.blockout3d.save_data()
+			# 配乐等延迟保存的改动在切后台时必须立即落盘，避免移动端丢数据
+			for key in ["music", "blockout3d", "levels", "sfx", "namespaces", "pixel_scene", "paper_scene", "vcmd", "memory", "ledger"]:
+				var obj = _bound_app.get(key)
+				if obj == null:
+					continue
+				if key == "music":
+					obj.save_pattern()
+				elif obj.has_method("save_data"):
+					obj.save_data()
+				elif obj.has_method("save_items"):
+					obj.save_items()
+				elif obj.has_method("save_store"):
+					obj.save_store()
 			_bound_app.save_config()
 
 

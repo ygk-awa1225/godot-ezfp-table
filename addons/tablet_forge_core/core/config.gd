@@ -4,6 +4,7 @@
 # 本文件为独立原创实现，不依赖任何第三方代码或音频素材。
 # =============================================================================
 extends RefCounted
+const Util = preload("res://addons/tablet_forge_core/core/util.gd")
 ## 项目级配置（res://.tablet_forge/config.json）与凭据（user://tablet_ai_forge/secrets.json）。
 ## 配置里永远不保存 API Key / MCP Token，密钥单独存放，避免随项目提交泄露。
 
@@ -235,29 +236,17 @@ func _read_json_with_error(path: String, fallback):
 
 func save() -> bool:
 	last_error = ""
-	var dir := config_path.get_base_dir()
-	if not DirAccess.dir_exists_absolute(dir):
-		DirAccess.make_dir_recursive_absolute(dir)
-	var f := FileAccess.open(config_path, FileAccess.WRITE)
-	if f == null:
+	if not Util.write_json(config_path, config):
 		last_error = "无法写入配置文件：" + config_path
 		return false
-	f.store_string(JSON.stringify(config, "\t"))
-	f.close()
 	return true
 
 
 func save_secrets() -> bool:
 	last_error = ""
-	var dir := secrets_path.get_base_dir()
-	if not DirAccess.dir_exists_absolute(dir):
-		DirAccess.make_dir_recursive_absolute(dir)
-	var f := FileAccess.open(secrets_path, FileAccess.WRITE)
-	if f == null:
+	if not Util.write_json(secrets_path, secrets):
 		last_error = "无法写入凭据文件：" + secrets_path
 		return false
-	f.store_string(JSON.stringify(secrets, "\t"))
-	f.close()
 	return true
 
 

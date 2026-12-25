@@ -31,6 +31,7 @@ const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 
 signal ui_request(action: String, payload: Dictionary)
 signal files_changed
+signal data_changed(kind: String)
 signal open_tool(kind: String, payload: Dictionary)
 signal focus_panel_requested(tab: String)
 signal ui_scale_changed

@@ -1793,8 +1793,9 @@ func _export_current_to_project() -> Dictionary:
 		DirAccess.make_dir_recursive_absolute(parent2)
 	# 光栅化放到工作线程，避免大图导出时编辑器界面卡死数秒
 	var wb = image_board
+	var view_size: Vector2 = wb.size
 	var box: Array = []
-	var tid: int = WorkerThreadPool.add_task(func(): box.append(wb.export_image()))
+	var tid: int = WorkerThreadPool.add_task(func(): box.append(wb.export_image(view_size)))
 	while not WorkerThreadPool.is_task_completed(tid):
 		await get_tree().process_frame
 	var out: Image = box[0] if not box.is_empty() else Image.new()

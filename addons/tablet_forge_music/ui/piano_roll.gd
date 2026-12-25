@@ -616,8 +616,8 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 			return
 		if _pinch_active:
-			if _touch_pts.is_empty():
-				_pinch_active = false
+			# 捏合后抬起一指即结束捏合，剩余手指的下一次拖动可直接生效
+			_pinch_active = false
 			accept_event()
 			return
 		var mb := InputEventMouseButton.new()

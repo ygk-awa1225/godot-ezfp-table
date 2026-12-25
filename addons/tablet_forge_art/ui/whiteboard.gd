@@ -436,10 +436,12 @@ func load_strokes(arr) -> void:
 # 导出：背景图 + 笔画合成
 # ---------------------------------------------------------------------------
 
-func export_image() -> Image:
+func export_image(canvas_size: Vector2 = Vector2.ZERO) -> Image:
 	var out_w := 0
 	var out_h := 0
 	var img: Image
+	if canvas_size == Vector2.ZERO:
+		canvas_size = size
 	if bg_image != null:
 		out_w = bg_image.get_width()
 		out_h = bg_image.get_height()
@@ -453,8 +455,8 @@ func export_image() -> Image:
 		if img.get_width() != out_w or img.get_height() != out_h:
 			img.resize(out_w, out_h, Image.INTERPOLATE_BILINEAR)
 	else:
-		var sw := maxf(size.x, 320.0)
-		var sh := maxf(size.y, 200.0)
+		var sw := maxf(canvas_size.x, 320.0)
+		var sh := maxf(canvas_size.y, 200.0)
 		var base_w := clampf(sw * 2.0, 640.0, 2048.0)
 		out_w = int(round(base_w))
 		out_h = int(round(base_w * sh / sw))

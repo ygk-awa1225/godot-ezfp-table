@@ -292,14 +292,8 @@ static func play(parent: Node, id: String, volume_scale: float = 1.0, pitch_scal
 			return {"ok": false, "error": "scripts/pf_audio.gd 已被手工修改，自动导出不覆盖；请点「导出脚本」手动更新", "needs_confirm": true}
 		if FileAccess.file_exists(ns_abs) and FileAccess.file_exists(au_abs):
 			return {"ok": true, "count": entries.size(), "sfx_count": sfx_map.size(), "unchanged": true}
-	var f1 := FileAccess.open(ns_abs, FileAccess.WRITE)
-	if f1 == null:
+	if not Util.write_text_atomic(ns_abs, ns_code):
 		return {"ok": false, "error": "无法写入 scripts/pf_namespace.gd"}
-	f1.store_string(ns_code)
-	f1.close()
-	var f2 := FileAccess.open(au_abs, FileAccess.WRITE)
-	if f2 == null:
+	if not Util.write_text_atomic(au_abs, audio_code):
 		return {"ok": false, "error": "无法写入 scripts/pf_audio.gd"}
-	f2.store_string(audio_code)
-	f2.close()
 	return {"ok": true, "count": entries.size(), "sfx_count": sfx_map.size(), "files": ["res://scripts/pf_namespace.gd", "res://scripts/pf_audio.gd"]}

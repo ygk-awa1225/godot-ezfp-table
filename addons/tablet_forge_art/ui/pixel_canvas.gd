@@ -1986,6 +1986,10 @@ func _handle_touch(st: InputEventScreenTouch) -> void:
 		else:
 			_touch_pinch_dist = _touch_pair_dist()
 			_touch_pinch_mid = _touch_pair_mid()
+			# 双指松一指后恢复单指平移时，同步锚点避免画布瞬间跳变
+			var rem: Array = _touch_points.values()
+			if not rem.is_empty():
+				_pan_last = rem[0] as Vector2
 
 
 func _handle_touch_drag(sd: InputEventScreenDrag) -> void:

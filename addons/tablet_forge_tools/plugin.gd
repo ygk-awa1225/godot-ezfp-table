@@ -61,6 +61,14 @@ func _enter_tree() -> void:
 		view.fullscreen_requested.connect(_on_view_fullscreen)
 		if not app.ui_scale_changed.is_connected(_on_ui_scale_changed):
 			app.ui_scale_changed.connect(_on_ui_scale_changed)
+		if not app.data_changed.is_connected(_on_data_changed):
+			app.data_changed.connect(_on_data_changed)
+
+
+func _on_data_changed(kind: String) -> void:
+	# AI 修改工具链数据后刷新当前已打开的子页，避免界面仍显示旧数据
+	if view != null and is_instance_valid(view) and kind in ["sfx", "namespace", "level", "pixel_scene", "paper_scene"]:
+		view.on_shown()
 
 
 func _make_visible(visible: bool) -> void:
@@ -173,6 +181,8 @@ func _exit_tree() -> void:
 	if app != null:
 		if app.ui_scale_changed.is_connected(_on_ui_scale_changed):
 			app.ui_scale_changed.disconnect(_on_ui_scale_changed)
+		if app.data_changed.is_connected(_on_data_changed):
+			app.data_changed.disconnect(_on_data_changed)
 	if view != null and is_instance_valid(view):
 		if view.get_parent() != null:
 			view.get_parent().remove_child(view)

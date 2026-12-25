@@ -1951,6 +1951,7 @@ func _exec_image_edit(a: Dictionary, ctx: Dictionary) -> Dictionary:
 	if save_err != OK:
 		return _err("保存图片失败（错误码 %d）" % save_err)
 	app.notify_files_changed()
+	app.data_changed.emit("image")
 	var show_path := Util.abs_to_res(out_abs, app.project_root) if Util.is_inside(out_abs, app.project_root) else out_abs
 	# 工具本身是完整编辑器；AI 调用后只弹“精简预览卡”，由用户点开完整工具继续改。
 	app.ui_request.emit("ai_artifact", {"kind": "image", "data": {"path": show_path, "summary": "AI 已更新图片 · %d×%d" % [img.get_width(), img.get_height()]}})
@@ -2036,6 +2037,7 @@ func _exec_blockout3d_edit(a: Dictionary) -> Dictionary:
 				_restore_blockout(backup, backup_cam)
 				return _err("operations[%d] 不支持的 op：%s（可用 add / update / remove / clear / set_camera）" % [i, op], {"applied": applied})
 	mgr.save_data()
+	app.data_changed.emit("blockout3d")
 	var text := "已执行 %d 个操作：%s\n当前白盒对象 %d 个（ids: %s）：\n%s" % [applied.size(), "、".join(applied), mgr.objects.size(), ", ".join(_blockout_ids()), mgr.describe()]
 	return _ok(text, "3D 白盒已更新（%d 个对象）" % mgr.objects.size(), {"count": mgr.objects.size(), "ids": _blockout_ids(), "applied": applied})
 
@@ -2116,6 +2118,7 @@ func _exec_sfx_import(a: Dictionary, ctx: Dictionary) -> Dictionary:
 			return _err("无法记录音效文件快照，已取消导入：" + str(snap.get("error", "")))
 		app.notify_files_changed()
 	var item: Dictionary = res.get("item", {})
+	app.data_changed.emit("sfx")
 	return _ok("已登记音效 sfx.%s（%s）→ %s%s。代码里用 PFAudio.play(self, \"sfx.%s\") 播放；用户可在顶栏「工具 → 音效」试听与微调。" % [str(item.get("id", "")), str(item.get("title", "")), str(item.get("path", "")), "（已复制到项目）" if bool(res.get("copied", false)) else "", str(item.get("id", ""))], "音效 sfx.%s 已登记" % str(item.get("id", "")), {"id": str(item.get("id", "")), "path": str(item.get("path", "")), "item": item})
 
 
@@ -2135,6 +2138,7 @@ func _exec_sfx_update(a: Dictionary) -> Dictionary:
 	if not bool(res.get("ok", false)):
 		return _err(str(res.get("error", "更新失败")))
 	var it: Dictionary = res.get("item", {})
+	app.data_changed.emit("sfx")
 	return _ok("已更新 sfx.%s：%s" % [str(it.get("id", "")), JSON.stringify(it)], "音效 sfx.%s 已更新" % str(it.get("id", "")), {"item": it})
 
 
@@ -2143,6 +2147,7 @@ func _exec_sfx_remove(a: Dictionary) -> Dictionary:
 		return _err("音效库不可用")
 	var id := str(a.get("id", ""))
 	if app.sfx.remove_item(id):
+		app.data_changed.emit("sfx")
 		return _ok("已从音效库移出 sfx.%s（磁盘上的音频文件保留）。" % id, "音效 sfx.%s 已移出" % id)
 	return _err("音效 id 不存在：" + id)
 
@@ -2268,6 +2273,7 @@ func _exec_level_edit(a: Dictionary) -> Dictionary:
 				_restore_levels(backup_levels, backup_active)
 				return _err("operations[%d] 不支持的 op：%s（可用 create/select/update/set_tile/paint_rect/place_object/remove_object/clear/remove_level）" % [i, op], {"applied": applied})
 	var cur: Dictionary = app.levels.get_level("")
+	app.data_changed.emit("level")
 	return _ok("已执行 %d 个操作：%s\n当前关卡 %s（%d×%d），实体 %d 个。\n%s" % [applied.size(), "、".join(applied), str(cur.get("id", "")), int(cur.get("width", 0)), int(cur.get("height", 0)), (cur.get("objects", []) as Array).size(), _level_grid_text(cur)], "关卡已更新（%d 个操作）" % applied.size(), {"applied": applied, "active": _level_meta(cur) if not cur.is_empty() else {}})
 
 
@@ -2352,6 +2358,7 @@ func _exec_namespace_set(a: Dictionary) -> Dictionary:
 	if not bool(exp.get("ok", false)):
 		return _err("保存成功，但生成脚本失败：" + str(exp.get("error", "")), {"export": exp})
 	app.notify_files_changed()
+	app.data_changed.emit("namespace")
 	return _ok("%s；已生成 %s（共 %d 条，其中音效 %d 条）。代码里可用 PFNamespace.resolve(id) 与 PFAudio.play(self, \"sfx.xxx\")。" % [msg, "、".join(PackedStringArray(exp.get("files", []))), int(exp.get("count", 0)), int(exp.get("sfx_count", 0))], msg + "；已生成命名空间脚本", {"export": exp})
 
 
@@ -2596,6 +2603,7 @@ func _exec_pixel_scene_edit(a: Dictionary) -> Dictionary:
 			return _err("operations[%d] %s 失败：%s" % [i, op, str(res.get("error", ""))], {"applied": applied})
 		applied.append(op)
 	var text := "已执行 %d 个操作：%s\n当前场景：%s\n%s" % [applied.size(), "、".join(applied), mgr.summary_text(), mgr.structure_text()]
+	app.data_changed.emit("pixel_scene")
 	return _ok(text, "像素场景已更新：" + mgr.summary_text(), {"applied": applied, "summary": mgr.summary_text()})
 
 
@@ -2644,6 +2652,7 @@ func _exec_pixel_scene_render(a: Dictionary, ctx: Dictionary) -> Dictionary:
 			failed.append(str(c.get("name", "")))
 	var chk := {"verdict": str(res.get("verdict", "")), "metrics": res.get("metrics", {}), "checks": res.get("checks", []), "failed": failed}
 	var text := "已渲染并导出像素场景到 %s（%d×%d%s，%d 帧，渲染 %d ms）。\n%s" % [path, int((res.get("size", [0, 0]) as Array)[0]), int((res.get("size", [0, 0]) as Array)[1]), "，精灵表" if bool(res.get("sheet", false)) else "", int(res.get("frames", 1)), int(res.get("render_ms", 0)), PixelScene.checks_text(chk)]
+	app.data_changed.emit("pixel_scene")
 	return _ok(text, "像素场景已导出到 " + path, {"path": path, "sheet": bool(res.get("sheet", false)), "frames": int(res.get("frames", 1)), "verdict": str(res.get("verdict", "")), "metrics": res.get("metrics", {}), "checks": res.get("checks", [])})
 
 # ===========================================================================
@@ -2771,6 +2780,7 @@ func _exec_paper_scene_edit(a: Dictionary) -> Dictionary:
 			return _err("operations[%d] %s 失败：%s" % [i, op, str(res.get("error", ""))], {"applied": applied})
 		applied.append(op)
 	var text := "已执行 %d 个操作：%s\n当前场景：%s\n%s" % [applied.size(), "、".join(applied), mgr.summary_text(), mgr.structure_text()]
+	app.data_changed.emit("paper_scene")
 	return _ok(text, "纸艺场景已更新：" + mgr.summary_text(), {"applied": applied, "summary": mgr.summary_text()})
 
 
@@ -2819,6 +2829,7 @@ func _exec_paper_scene_render(a: Dictionary, ctx: Dictionary) -> Dictionary:
 			failed.append(str(c.get("name", "")))
 	var chk := {"verdict": str(res.get("verdict", "")), "metrics": res.get("metrics", {}), "checks": res.get("checks", []), "failed": failed}
 	var text := "已渲染并导出纸艺场景到 %s（%d×%d%s，%d 帧，渲染 %d ms）。\n%s" % [path, int((res.get("size", [0, 0]) as Array)[0]), int((res.get("size", [0, 0]) as Array)[1]), "，精灵表" if bool(res.get("sheet", false)) else "", int(res.get("frames", 1)), int(res.get("render_ms", 0)), PaperScene.checks_text(chk)]
+	app.data_changed.emit("paper_scene")
 	return _ok(text, "纸艺场景已导出到 " + path, {"path": path, "sheet": bool(res.get("sheet", false)), "frames": int(res.get("frames", 1)), "verdict": str(res.get("verdict", "")), "metrics": res.get("metrics", {}), "checks": res.get("checks", [])})
 
 # ===========================================================================
