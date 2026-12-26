@@ -30,6 +30,8 @@
 
 为避免后续 AI 误删核心入口，仓库提供四张实跑截图标注（`docs/ui-guardrails/`）与机器可读规范 `docs/ui_guardrails.json`：红框 +「禁止删去」标记的控件与区块，后续修改界面时**一律不得删去、隐藏或整体搬移**，只允许调整对齐、间距、紧凑度与尺寸。详细规则见 [docs/UI_GUARDRAILS.md](docs/UI_GUARDRAILS.md)。
 
+配套一键验证与截图预设见 [docs/PRESET_SCRIPTS.md](docs/PRESET_SCRIPTS.md)：`tools/pf all`（语法 + 运行时探针 + 四视图截图 + 审计）、`tools/pf shot`、`tools/pf dump --match=...`、`tools/pf guardrails`、`tools/pf diff --before=...`、`tools/pf pack`。
+
 ## 插件组成
 
 | 插件目录 | 名称 | 负责 |

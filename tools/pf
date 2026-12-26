@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# 像素工坊 Pixel Forge · 预设快速脚本统一入口
+# 用法: tools/pf <命令> [参数...]   运行 tools/pf help 查看全部预设
+set -euo pipefail
+
+PF_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PF_PRESETS="$PF_REPO/tools/presets"
+PF_WORK="${PF_WORK_DIR:-${TMPDIR:-/tmp}/pf-preset-preview}"
+PF_SHOTS="${PF_SHOT_DIR:-$PF_REPO/.pf-shots}"
+PF_RES="${PF_RES:-1280x800}"
+
+usage() {
+  cat <<'EOF'
+像素工坊预设快速脚本 · tools/pf <命令> [参数]
+
+  help                     显示本帮助
+  env                      检查 Godot / Xvfb / 预览工程路径
+  syntax | check           全量 GDScript 语法检查
+  shot   [视图...]         实跑截图（支持 --tab=音效 --mtab=音色 --scroll --out=DIR --res=1280x800）
+  dump   [视图...]         导出可见控件树与坐标（支持 --json --match=关键字）
+  probe  [ui|core|all]     运行时回调探针 / 核心导出回归
+  audit  [--spec=JSON]     审计：死控件、断链信号、不可达函数、4.7 API 残留、规范删除项残留
+  api47                    快捷：只扫描 Godot 4.7 废弃 API 残留
+  guardrails [选项]        由规范 JSON + 截图生成「禁止删去」红框标注图
+  diff   --before=DIR      改动前 / 改动后截图左右对比
+  pack   [输出.zip]        按 VERSION 打包当前工作树（排除 .git 与临时目录）
+  all                      一键：syntax + probe all + shot + audit
+  clean                    清理临时预览工程
+
+视图名: music art blockout3d tools
+环境变量: GODOT_BIN（指定 Godot 4.7 二进制）、PF_RES、PF_SHOT_DIR、PF_WORK_DIR
+
+示例:
+  tools/pf syntax
+  tools/pf shot music,art --mtab=音色 --scroll
+  tools/pf dump music --match=步长
+  tools/pf probe ui music,art
+  tools/pf audit --spec=/path/to/spec.json
+  tools/pf guardrails --shots=.pf-shots
+EOF
+}
+
+find_godot() {
+  if [ -n "${GODOT_BIN:-}" ] && [ -x "$GODOT_BIN" ]; then printf '%s\n' "$GODOT_BIN"; return; fi
+  for c in godot godot4 Godot_v4.7.2-stable_linux.x86_64; do
+    if command -v "$c" >/dev/null 2>&1; then command -v "$c"; return; fi
+  done
+  local cand
+  for cand in "$HOME"/.local/bin/godot* /opt/godot*/godot* /usr/local/bin/godot*; do
+    if [ -x "$cand" ]; then printf '%s\n' "$cand"; return; fi
+  done
+  return 1
+}
+
+GODOT="$(find_godot || true)"
+
+xvfb_cmd() {
+  XVFB_CMD=()
+  if [ "${PF_NO_XVFB:-0}" = "1" ]; then
+    return 0
+  fi
+  if command -v xvfb-run >/dev/null 2>&1; then
+    # Linux 沙箱/无头环境下 DISPLAY 可能是无效值，默认始终走 Xvfb；
+    # 需要真实桌面时设置 PF_NO_XVFB=1
+    XVFB_CMD=(xvfb-run -a -s "-screen 0 1400x900x24")
+  elif [ -z "${DISPLAY:-}" ]; then
+    echo "[pf] 错误：无 DISPLAY 且未安装 xvfb-run（Linux 无头环境需 sudo apt install xvfb）" >&2
+    return 1
+  fi
+}
+
+setup_preview() {
+  mkdir -p "$PF_WORK" "$PF_SHOTS" "$PF_WORK/tmp" "$PF_WORK/shots"
+  cp -f "$PF_PRESETS/godot/"* "$PF_WORK/"
+  mv -f "$PF_WORK/preview_project.godot" "$PF_WORK/project.godot"
+  rm -rf "$PF_WORK/addons"
+  ln -s "$PF_REPO/addons" "$PF_WORK/addons"
+}
+
+require_godot() {
+  if [ -z "$GODOT" ]; then
+    echo "[pf] 未找到 Godot 4.7 可执行文件。请设置 GODOT_BIN 或将 godot 加入 PATH。" >&2
+    echo "[pf] 例如: GODOT_BIN=/path/to/Godot_v4.7.2-stable_linux.x86_64 tools/pf all" >&2
+    exit 2
+  fi
+}
+
+filter_log() {
+  grep -vE "ObjectDB|resources still in use|V-Sync|Resumed function|Attempting to make child" || true
+}
+
+cmd="${1:-help}"; shift || true
+
+case "$cmd" in
+  help|h|-h|--help)
+    usage ;;
+  env)
+    echo "repo    = $PF_REPO"
+    echo "godot   = ${GODOT:-未找到（可设置 GODOT_BIN）}"
+    echo "xvfb    = $(command -v xvfb-run || echo '无需/未安装')"
+    echo "work    = $PF_WORK"
+    echo "shots   = $PF_SHOTS"
+    echo "res     = $PF_RES"
+    [ -n "$GODOT" ] && "$GODOT" --version ;;
+  syntax|check)
+    require_godot
+    total=0; fail=0
+    while IFS= read -r f; do
+      total=$((total+1))
+      out="$("$GODOT" --headless --check-only --script "$f" 2>&1 || true)"
+      if printf '%s\n' "$out" | grep -qE "ERROR|Parse Error|error"; then
+        echo "[FAIL] $f"
+        printf '%s\n' "$out" | filter_log | tail -8
+        fail=$((fail+1))
+      fi
+    done < <(find "$PF_REPO/addons" -name "*.gd" | sort)
+    echo "[pf] syntax: checked=$total failed=$fail"
+    [ "$fail" -eq 0 ] ;;
+  shot)
+    require_godot
+    setup_preview
+    xvfb_cmd
+    args=("$@")
+    if [ "${#args[@]}" -eq 0 ] || [[ ! "${args[0]}" =~ ^(music|art|blockout3d|tools)(,|$)$ ]]; then
+      args=("music,art,blockout3d,tools" "${args[@]}")
+    fi
+    # shellcheck disable=SC2086
+    PF_SHOT_DIR="$PF_SHOTS" timeout 180 "${XVFB_CMD[@]}" "$GODOT" --path "$PF_WORK" \
+      --rendering-driver opengl3 --resolution "$PF_RES" -- "${args[@]}" 2>&1 | filter_log
+    echo "[pf] shots -> $PF_SHOTS" ;;
+  dump)
+    require_godot
+    setup_preview
+    xvfb_cmd
+    PF_SCRIPT_ARGS="$(IFS=,; echo "$*")" timeout 120 "${XVFB_CMD[@]}" "$GODOT" --path "$PF_WORK" --headless \
+      --rendering-driver opengl3 --resolution "$PF_RES" --script dump_visible.gd 2>&1 | filter_log ;;
+  probe)
+    require_godot
+    setup_preview
+    xvfb_cmd
+    kind="${1:-all}"; [ "$#" -gt 0 ] && shift || true
+    run_probe() {
+      local label="$1" marker="$2" tlimit="$3"; shift 3
+      echo "[pf] $label"
+      PF_LABEL="$label" PF_MARKER="$marker" PF_TIMEOUT_S="$tlimit" \
+        python3 "$PF_PRESETS/run_probe.py" \
+        "${XVFB_CMD[@]}" "$GODOT" --path "$PF_WORK" --headless \
+        --rendering-driver opengl3 --resolution "$PF_RES" "$@"
+    }
+    run_ui() { PF_SCRIPT_ARGS="$(IFS=,; echo "$*")" run_probe "probe ui" "[probe] ALL DONE" 120 --script probe_ui.gd; }
+    run_core() { run_probe "probe core" "[core] ALL DONE" 120 --script probe_core.gd; }
+    case "$kind" in
+      ui) run_ui "$@" ;;
+      core) run_core ;;
+      all) run_ui "$@"; run_core ;;
+      *) echo "[pf] probe 参数只能是 ui / core / all" >&2; exit 2 ;;
+    esac ;;
+  audit)
+    python3 "$PF_PRESETS/audit.py" "$@" ;;
+  api47)
+    python3 "$PF_PRESETS/audit.py" --only=api47 "$@" ;;
+  guardrails)
+    has_shots=0
+    for a in "$@"; do [[ "$a" == --shots=* ]] && has_shots=1; done
+    if [ "$has_shots" -eq 0 ]; then set -- "--shots=$PF_SHOTS" "$@"; fi
+    python3 "$PF_PRESETS/guardrails.py" "$@" ;;
+  diff)
+    python3 "$PF_PRESETS/compare.py" "$@" ;;
+  pack)
+    ver="$(tr -d '\r\n' < "$PF_REPO/VERSION")"
+    out="${1:-$(dirname "$PF_REPO")/godot-ezfp-table-v${ver}.zip}"
+    (cd "$PF_REPO" && zip -rq "$out" . -x ".git/*" ".git" ".pf-shots/*" ".pf-compare/*" ".*")
+    echo "[pf] packed $out ($(du -h "$out" | cut -f1))" ;;
+  all)
+    "$0" syntax
+    "$0" probe ui music,art,blockout3d,tools
+    "$0" probe core
+    "$0" shot
+    "$0" audit ;;
+  clean)
+    if [ -d "$PF_WORK" ]; then rm -rf "$PF_WORK"; echo "[pf] cleaned $PF_WORK"; fi ;;
+  *)
+    echo "[pf] 未知命令: $cmd（运行 tools/pf help）" >&2
+    exit 2 ;;
+esac
