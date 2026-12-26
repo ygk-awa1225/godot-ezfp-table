@@ -331,6 +331,11 @@ func set_tile(id: String, x: int, y: int, tile: int, autosave: bool = true) -> b
 		return false
 	var v := clampi(tile, 0, TILES.size() - 1)
 	var tiles: Array = lv.get("tiles", [])
+	var need: int = w * h
+	# 数据文件损坏 / 手工编辑导致 tiles 变短时补齐，避免直接索引越界崩溃
+	while tiles.size() < need:
+		tiles.append(0)
+	lv["tiles"] = tiles
 	tiles[y * w + x] = v
 	if autosave:
 		save_data()

@@ -154,8 +154,7 @@ var _save_timer: Timer
 ## 底部属性抽屉页签：方向改回「自下向上」纵向折叠，不再占用右侧视野。
 const INSPECTOR_TABS := [
 	["inst", "音色"], ["track", "轨道"], ["env", "包络"],
-	["scale", "调式"], ["mix", "混音"], ["fx", "效果"],
-	["loop", "循环"], ["export", "导出"]
+	["fx", "效果"], ["mix", "混音"], ["scale", "调式"]
 ]
 var inspector: PanelContainer
 var inspector_scroll: ScrollContainer
@@ -289,17 +288,32 @@ func build(p_app) -> void:
 	add_theme_constant_override("separation", 6)
 	set_process(false)
 
-	# ---------------- 顶部走带行（v2）：播放 / 当前打开 main▾ / 导入 · 新建 · 保存 · 导出 / 全屏 ----------------
-	var top := UIKit.flow(6, 4)
-	top.add_child(UIKit.label("配乐", 16, UIKit.TEXT))
-	mode_lbl = UIKit.label("标准", 11, UIKit.MUTED)
-	mode_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	top.add_child(mode_lbl)
+	# ---------------- 顶部走带行（按布局快照规整）----------------
+	# 左：播放（最左） ｜ 中：配乐 · 标准（窗口居中） ｜ 右：新建 · 导入 · 导出 · 保存 · 全屏 · 电平表 · 撤销 · 重做 · 节拍
+	var top := UIKit.hbox(6)
+	var top_sp_l := Control.new()
+	top_sp_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var top_sp_r := Control.new()
+	top_sp_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	play_btn = UIKit.button("播放", "primary")
 	play_btn.custom_minimum_size = Vector2(78, 42)
 	play_btn.tooltip_text = "播放 / 停止（空格）：播放全部轨道；开启循环区间后只循环 A–B"
 	play_btn.pressed.connect(_toggle_play)
 	top.add_child(play_btn)
+	top.add_child(top_sp_l)
+	var top_title := UIKit.hbox(6)
+	top_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top_title.add_child(UIKit.label("配乐", 16, UIKit.TEXT))
+	mode_lbl = UIKit.label("标准", 11, UIKit.MUTED)
+	mode_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top_title.add_child(mode_lbl)
+	top.add_child(top_title)
+	top.add_child(top_sp_r)
+	# 右侧文件按钮组：顺序按布局快照（新建 → 导入 → 导出 → 保存 → 全屏）
+	new_btn = UIKit.button("新建", "secondary", true)
+	new_btn.tooltip_text = "新建工程：标准 或 8bit 简化"
+	new_btn.pressed.connect(func(): new_dialog.popup_centered())
+	top.add_child(new_btn)
 	import_btn = UIKit.button("导入", "secondary", true)
 	import_btn.tooltip_text = "导入 MIDI 文件（替换当前工程，可撤销）"
 	import_btn.pressed.connect(func():
@@ -307,26 +321,19 @@ func build(p_app) -> void:
 			midi_dialog.popup_centered_ratio(0.6))
 	top.add_child(import_btn)
 	import_midi_btn = import_btn
-	new_btn = UIKit.button("新建", "secondary", true)
-	new_btn.tooltip_text = "新建工程：标准 或 8bit 简化"
-	new_btn.pressed.connect(func(): new_dialog.popup_centered())
-	top.add_child(new_btn)
+	export_btn = UIKit.button("导出", "secondary", true)
+	export_btn.tooltip_text = "导出全部轨道（WAV；需要 MIDI 可在导出对话框里选 .mid 路径）"
+	export_btn.pressed.connect(_on_export)
+	top.add_child(export_btn)
 	save_btn = UIKit.button("保存", "secondary", true)
 	save_btn.tooltip_text = "立即把当前配乐工程保存到 .tablet_forge/music.json"
 	save_btn.pressed.connect(_on_save_pressed)
 	top.add_child(save_btn)
-	export_btn = UIKit.button("导出", "secondary", true)
-	export_btn.tooltip_text = "导出全部轨道（WAV / MIDI 在底部「导出」属性里选）"
-	export_btn.pressed.connect(_on_export)
-	top.add_child(export_btn)
 	fs_btn = UIKit.button("全屏", "secondary", true)
 	fs_btn.custom_minimum_size = Vector2(52, 42)
 	fs_btn.tooltip_text = "全屏配乐工作台（盖住编辑器两侧面板）；再点或按 Esc 退出"
 	fs_btn.pressed.connect(func(): fullscreen_requested.emit(not is_fullscreen))
 	top.add_child(fs_btn)
-	var sp1 := Control.new()
-	sp1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(sp1)
 	meter = StereoMeter.new()
 	meter.tooltip_text = "左右声道输出电平（播放时实时跳动）"
 	top.add_child(meter)
@@ -344,6 +351,33 @@ func build(p_app) -> void:
 	metro_btn.tooltip_text = "节拍器：播放时每拍响一下（每 16 步第一拍重音）；不影响导出"
 	metro_btn.toggled.connect(_on_metro_toggled)
 	top.add_child(metro_btn)
+	# 按窗口宽度重新分配左右两个弹簧，让「配乐 · 标准」始终落在窗口正中
+	var top_balance := func():
+		var w: float = top.size.x
+		if w <= 1.0:
+			return
+		var l_w: float = play_btn.get_combined_minimum_size().x
+		var c_w: float = top_title.get_combined_minimum_size().x
+		var r_w := 0.0
+		var right_open := false
+		for ch in top.get_children():
+			if ch == top_sp_r:
+				right_open = true
+				continue
+			if right_open and ch is Control:
+				r_w += (ch as Control).get_combined_minimum_size().x
+		var sep := 6.0
+		var free: float = w - l_w - c_w - r_w - sep * float(top.get_child_count() - 1)
+		if free <= 0.0:
+			top_sp_l.size_flags_stretch_ratio = 1.0
+			top_sp_r.size_flags_stretch_ratio = 1.0
+			return
+		var a: float = clampf(w * 0.5 - l_w - sep - c_w * 0.5, 0.0, free)
+		top_sp_l.size_flags_stretch_ratio = maxf(a, 0.001)
+		top_sp_r.size_flags_stretch_ratio = maxf(free - a, 0.001)
+	top.resized.connect(top_balance)
+	top_title.minimum_size_changed.connect(top_balance)
+	top_balance.call_deferred()
 	add_child(top)
 	add_child(UIKit.hline())
 
@@ -365,13 +399,14 @@ func build(p_app) -> void:
 
 	# 底部横向属性页签栏（常驻一条，点开抽屉向上展开，不挡右侧视野）
 	inspector_rail = UIKit.hbox(4)
-	inspector_rail.custom_minimum_size = Vector2(0, 44)
+	inspector_rail.custom_minimum_size = Vector2(0, 36)
 	inspector_rail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for item in INSPECTOR_TABS:
 		var rkey := str(item[0])
 		var rb := UIKit.button(str(item[1]), "tab", true)
-		rb.custom_minimum_size = Vector2(64, 40)
-		rb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		# 底部下边栏 6 个页签：按快照靠左紧凑排列（68×32）
+		rb.custom_minimum_size = Vector2(68, 32)
+		rb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		rb.add_theme_font_size_override("font_size", 12)
 		rb.tooltip_text = "打开底部属性抽屉：「%s」" % str(item[1])
 		rb.pressed.connect(_on_inspector_rail.bind(rkey))
@@ -379,19 +414,20 @@ func build(p_app) -> void:
 		inspector_rail_btns[rkey] = rb
 	add_child(inspector_rail)
 
-	inspector = UIKit.panel(UIKit.CARD, 10, UIKit.BORDER, 1, Vector4(8, 6, 8, 6))
-	inspector.custom_minimum_size = Vector2(0, 240)
+	inspector = UIKit.panel(UIKit.CARD, 8, UIKit.BORDER, 1, Vector4(6, 4, 6, 4))
+	inspector.custom_minimum_size = Vector2(0, 196)
 	inspector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inspector.visible = true
 	add_child(inspector)
-	var ins_v := UIKit.vbox(4)
+	var ins_v := UIKit.vbox(2)
 	inspector.add_child(ins_v)
-	var ins_head := UIKit.hbox(4)
-	var ins_title := UIKit.label("属性", 12, UIKit.TEXT)
-	ins_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ins_head.add_child(ins_title)
+	var ins_head := UIKit.hbox(2)
+	# 抽屉头只留收起按钮（不显示「属性」标题）：右侧对齐，节省一行文字
+	var ins_head_sp := Control.new()
+	ins_head_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ins_head.add_child(ins_head_sp)
 	inspector_close_btn = UIKit.button("收起", "ghost", true)
-	inspector_close_btn.custom_minimum_size = Vector2(66, 40)
+	inspector_close_btn.custom_minimum_size = Vector2(52, 32)
 	inspector_close_btn.tooltip_text = "向下收起底部属性抽屉"
 	inspector_close_btn.pressed.connect(_close_inspector)
 	ins_head.add_child(inspector_close_btn)
@@ -403,7 +439,7 @@ func build(p_app) -> void:
 	inspector_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	inspector_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	ins_v.add_child(inspector_scroll)
-	inspector_sections = UIKit.vbox(4)
+	inspector_sections = UIKit.vbox(3)
 	inspector_sections.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inspector_scroll.add_child(inspector_sections)
 
@@ -535,7 +571,8 @@ func build(p_app) -> void:
 	)
 	grid_scroll.add_child(piano_roll)
 	pitch_vbar = VScrollBar.new()
-	pitch_vbar.custom_minimum_size = Vector2(44, 0)
+	# 右侧音域滑块按快照细化为 16 宽（原 44 宽太占卷帘横向空间）
+	pitch_vbar.custom_minimum_size = Vector2(16, 0)
 	pitch_vbar.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	pitch_vbar.min_value = 0
 	pitch_vbar.step = 1
@@ -545,7 +582,8 @@ func build(p_app) -> void:
 	pitch_vbar.value_changed.connect(_on_pitch_vbar_changed)
 	roll_stage.add_child(pitch_vbar)
 	roll_hbar = HScrollBar.new()
-	roll_hbar.custom_minimum_size = Vector2(0, 42)
+	# 底部时间滑块按快照细化为 16 高，把高度让给钢琴卷帘
+	roll_hbar.custom_minimum_size = Vector2(0, 16)
 	roll_hbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	roll_hbar.min_value = 0
 	roll_hbar.step = 1
@@ -555,12 +593,12 @@ func build(p_app) -> void:
 	# ---------------- 右侧属性面板的各节（外面套可折叠节标题，由 _make_inspector_section 挂载）----------------
 	# ---- 「音色」节：波形预览 + 平铺按钮网格 + 占空比 ----
 	var sec_inst := UIKit.vbox(6)
-	var inst_head := UIKit.flow(8, 4)
+	var inst_head := UIKit.flow(6, 3)
 	inst_head.add_child(UIKit.label("音色 · 直接点选", 12, UIKit.TEXT))
 	inst_cur_lbl = UIKit.label("", 11, UIKit.ACCENT)
 	inst_head.add_child(inst_cur_lbl)
 	sec_inst.add_child(inst_head)
-	inst_grid = UIKit.flow(6, 6)
+	inst_grid = UIKit.flow(4, 4)
 	inst_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sec_inst.add_child(inst_grid)
 	_build_inst_buttons()
@@ -568,15 +606,15 @@ func build(p_app) -> void:
 	wave_preview.custom_minimum_size = Vector2(0, 58)
 	wave_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sec_inst.add_child(wave_preview)
-	var shape_row := UIKit.flow(12, 6)
-	duty_grp = UIKit.hbox(6)
+	var shape_row := UIKit.flow(6, 4)
+	duty_grp = UIKit.hbox(4)
 	duty_grp.add_child(UIKit.label("占空比（波比）", 12, UIKit.MUTED))
 	duty_slider = HSlider.new()
 	duty_slider.min_value = 0
 	duty_slider.max_value = 50
 	duty_slider.step = 1
 	duty_slider.value = 0
-	duty_slider.custom_minimum_size = Vector2(150, 42)
+	duty_slider.custom_minimum_size = Vector2(150, 23)
 	duty_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	duty_slider.tooltip_text = "方波 / 脉冲波的占空比；滑块拉到 0 表示使用音色预设（方波 50%、脉冲25 25%、脉冲12 12.5%）"
 	duty_slider.value_changed.connect(_on_duty_changed)
@@ -651,22 +689,7 @@ func build(p_app) -> void:
 	solo_btn.toggled.connect(_on_solo_toggled)
 	row1.add_child(solo_btn)
 	sec_track.add_child(row1)
-	# 和弦类型：平铺 chip 行（取代下拉菜单）
-	var chord_row := UIKit.flow(6, 4)
-	chord_row.add_child(UIKit.label("和弦", 12, UIKit.MUTED))
-	chord_flow = UIKit.flow(4, 4)
-	chord_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for citem in CHORD_OPTS:
-		var ckey := str(citem[0])
-		var cb := UIKit.button(str(citem[1]), "tab")
-		cb.custom_minimum_size = Vector2(0, 42)
-		cb.add_theme_font_size_override("font_size", 11)
-		cb.tooltip_text = "单音自动叠成「%s」；卷帘里手动叠了多个音时以手写和弦为准" % str(citem[1])
-		cb.pressed.connect(_on_chord_type_pressed.bind(ckey))
-		chord_flow.add_child(cb)
-		chord_chips[ckey] = cb
-	chord_row.add_child(chord_flow)
-	sec_track.add_child(chord_row)
+	# 和弦类型 chip 行已移除（界面精简；和弦仍可由 AI 工具 chord_type 写入 / 卷帘手叠和弦）
 
 	# 采样器行（仅采样器轨道显示，自动换行避免窄屏裁切）
 	sampler_row = UIKit.flow(6, 4)
@@ -737,20 +760,7 @@ func build(p_app) -> void:
 	clear_track_btn.pressed.connect(_on_clear_track)
 	row2.add_child(clear_track_btn)
 	sec_track.add_child(row2)
-	# 时值（音符长度）：平板端明确入口 —— 新音符按所选长度绘制，选中音符后点数字直接套用；也能拖音符右缘
-	var len_row := UIKit.flow(6, 4)
-	len_row.add_child(UIKit.label("时值", 12, UIKit.MUTED))
-	for lv in LEN_OPTS:
-		var lb := UIKit.button(str(lv), "tab")
-		lb.custom_minimum_size = Vector2(36, 42)
-		lb.add_theme_font_size_override("font_size", 12)
-		lb.tooltip_text = "%d 步：新音符按这个长度画；选中音符时点一下改成这个长度" % int(lv)
-		lb.pressed.connect(_on_len_pressed.bind(int(lv)))
-		len_row.add_child(lb)
-		len_buttons[int(lv)] = lb
-	len_row_hint = UIKit.label("步 · 新音符长度 / 选中音符点数字套用（也可拖音符右缘）", 11, UIKit.FAINT)
-	len_row.add_child(len_row_hint)
-	sec_track.add_child(len_row)
+	# 时值 chip 行已移除：新音符长度仍可由卷帘上方「步长 − N ＋」设置，选中音符可拖右缘改时值
 	_make_inspector_section("track", "轨道", "rows", sec_track)
 
 	# 混音区：窄检查器里改为纵向四行（声像 / 延迟 / 音色低通 / 总音量），避免自动换行把标签和滑块拆散
@@ -930,24 +940,11 @@ func build(p_app) -> void:
 	if track_body_wrap != null and track_body_wrap.get_child_count() > 0:
 		track_body_wrap.get_child(0).add_child(sec_len)
 
-	# 导出（自动换行避免窄屏挤在一起）
-	var sec_export := UIKit.vbox(6)
-	var export_row := UIKit.flow(6, 4)
-	export_row.add_child(UIKit.label("导出", 12, UIKit.MUTED))
+	# 导出路径：不再占属性页签（顶栏「导出」导 WAV、「MIDI」导 MIDI），输入框只作隐藏的路径存储
 	export_edit = UIKit.line_edit("res://audio/theme.wav")
 	export_edit.text = "res://audio/theme.wav"
-	export_edit.custom_minimum_size = Vector2(200, 42)
-	export_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	export_row.add_child(export_edit)
-	var export_btn := UIKit.button("导出 WAV", "secondary", true)
-	export_btn.pressed.connect(_on_export)
-	export_row.add_child(export_btn)
-	var midi_btn := UIKit.button("导出 MIDI", "secondary", true)
-	midi_btn.tooltip_text = "导出标准 MIDI 文件（.mid）供其他音乐软件继续编辑"
-	midi_btn.pressed.connect(_on_export_midi)
-	export_row.add_child(midi_btn)
-	sec_export.add_child(export_row)
-	_make_inspector_section("export", "导出", "upload", sec_export)
+	export_edit.visible = false
+	add_child(export_edit)
 
 	# ---------------- 轨道包络（FamiStudio 式乐器包络宏）：起音 / 释音 / 颤音深度·速率·延迟 ----------------
 	var sec_env := UIKit.vbox(6)
@@ -1086,18 +1083,18 @@ func build(p_app) -> void:
 	sec_scale.add_child(scale_lock_btn)
 	scale_info_lbl = UIKit.label("", 11, UIKit.ACCENT, true)
 	sec_scale.add_child(scale_info_lbl)
-	_make_inspector_section("scale", "调式", "scale", sec_scale)
 
-	# ---------------- 循环区间 A/B（BeepBox / FamiStudio 式区间循环）----------------
-	var sec_loop := UIKit.vbox(6)
-	sec_loop.add_child(UIKit.label("先点卷帘选中起始步，再设 A / B 点；时间轴标尺显示循环区间，播放只在该区间内循环。", 11, UIKit.FAINT, true))
+	# ---------------- 循环区间 A/B（并入「调式」页签，不再单独占一个页签）----------------
+	sec_scale.add_child(UIKit.hline())
+	sec_scale.add_child(UIKit.label("循环区间（A–B）", 12, UIKit.TEXT))
+	sec_scale.add_child(UIKit.label("先点卷帘选中起始步，再设 A / B 点；时间轴标尺显示循环区间，播放只在该区间内循环。", 11, UIKit.FAINT, true))
 	loop_toggle_btn = UIKit.button("启用循环区间", "tab", true, "redo")
 	loop_toggle_btn.toggle_mode = true
 	loop_toggle_btn.custom_minimum_size = Vector2(0, 42)
 	loop_toggle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	loop_toggle_btn.tooltip_text = "开关循环区间；关闭时整首 / 当前乐段完整循环"
 	loop_toggle_btn.toggled.connect(_on_loop_toggled)
-	sec_loop.add_child(loop_toggle_btn)
+	sec_scale.add_child(loop_toggle_btn)
 	var lrow := UIKit.flow(6, 4)
 	loop_a_btn = UIKit.button("设 A 点", "secondary", true)
 	loop_a_btn.tooltip_text = "把循环起点 A 设在当前步（长按音符或点时间轴选步）"
@@ -1111,11 +1108,12 @@ func build(p_app) -> void:
 	loop_fit_btn.tooltip_text = "把循环区间恢复为整个歌曲长度"
 	loop_fit_btn.pressed.connect(_on_loop_fit_all)
 	lrow.add_child(loop_fit_btn)
-	sec_loop.add_child(lrow)
+	sec_scale.add_child(lrow)
 	loop_info_lbl = UIKit.label("", 11, UIKit.MUTED, true)
-	sec_loop.add_child(loop_info_lbl)
-	_make_inspector_section("loop", "循环", "redo", sec_loop)
+	sec_scale.add_child(loop_info_lbl)
+	_make_inspector_section("scale", "调式", "scale", sec_scale)
 	_order_inspector_sections()
+	_compact_inspector(inspector)
 
 	# ---------------- 底部状态栏（速度 / 摇摆 / 状态 / 快捷键提示）----------------
 	var foot := UIKit.panel(UIKit.PANEL, 10, UIKit.BORDER, 1, Vector4(8, 4, 8, 4))
@@ -1525,8 +1523,8 @@ func _build_inst_buttons() -> void:
 	for item in INST_OPTS:
 		var key := str(item[0])
 		var b := UIKit.button(str(item[1]), "tab")
-		b.custom_minimum_size = Vector2(0, 42)
-		b.add_theme_font_size_override("font_size", 12)
+		b.custom_minimum_size = Vector2(0, 32)
+		b.add_theme_font_size_override("font_size", 11)
 		b.tooltip_text = "选用音色：" + str(item[1])
 		b.pressed.connect(_on_inst_grid_pressed.bind(key))
 		inst_grid.add_child(b)
@@ -4264,20 +4262,20 @@ func _on_export() -> void:
 	status_lbl.text = "已导出 %s · %s · %.2f 秒" % [raw, Util.format_bytes(int(res.get("size", 0))), float(res.get("duration_sec", 0.0))]
 
 
-func _on_export_midi() -> void:
-	_stop_play()
-	var raw := export_edit.text.strip_edges()
-	if raw == "":
-		raw = "res://audio/theme.wav"
-	var base := raw.get_basename()
-	if base == "":
-		base = "res://audio/theme"
-	var mid_raw := base + ".mid"
-	var abs_path := _abs_export_path(mid_raw, "mid")
-	var res: Dictionary = app.music.export_midi(abs_path, _is_song_mode())
-	if not bool(res.get("ok", false)):
-		status_lbl.text = "MIDI 导出失败：" + str(res.get("error", ""))
-		return
-	app.notify_files_changed()
-	var scope_txt: String = "整首编排" if _is_song_mode() else ("当前调 " + _pat_display_name(int(_pattern().get("active_pattern", 0))))
-	status_lbl.text = "已导出 %s · %s · %d 轨" % [mid_raw, Util.format_bytes(int(res.get("size", 0))), int(res.get("tracks", 0))]
+func _compact_inspector(n: Node) -> void:
+	if n is Button or n is CheckBox or n is OptionButton or n is SpinBox:
+		var c := n as Control
+		var ms: Vector2 = c.custom_minimum_size
+		if ms.y >= 38.0:
+			var compact := Vector2(ms.x, 32)
+			c.custom_minimum_size = compact
+			c.set_meta("_cms_base", compact)
+	elif n is HSlider or n is VSlider:
+		var c := n as Control
+		var ms: Vector2 = c.custom_minimum_size
+		if ms.y >= 34.0:
+			var compact := Vector2(ms.x, 22)
+			c.custom_minimum_size = compact
+			c.set_meta("_cms_base", compact)
+	for ch in n.get_children():
+		_compact_inspector(ch)

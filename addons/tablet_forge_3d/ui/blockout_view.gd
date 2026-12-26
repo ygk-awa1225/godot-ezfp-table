@@ -85,8 +85,9 @@ func build(p_app) -> void:
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 10)
 	add_child(body)
-	_build_left(body)
+	# 按布局快照：体块列表 + 属性栏从左侧挪到右侧，3D 视口占左侧大块
 	_build_viewport(body)
+	_build_left(body)
 	_build_dialogs()
 	_build_ok = true
 	_reload_all()

@@ -7,6 +7,14 @@
 
 唯一事实源是仓库根目录的 [`VERSION`](VERSION)；修改与发版请用 `tools/version.py`（`bump test` 自动生成当前时间戳的测试版），它会同步全部 `plugin.cfg`、`version.gd`、README 徽章与本文件。测试版 GitHub Release 一律标记为 pre-release。
 
+## [Unreleased]
+
+- 按平板端布局快照规整四个主屏幕：配乐顶栏「播放靠左 · 标题居中 · 文件与撤销/重做/节拍靠右」、底部 6 页签紧凑靠左、滑块细化；画板左侧紧凑工具轨（竖排窄色板 + 3 列工具）、右侧栏紧凑且删除主副颜色；3D 白盒体块列表与属性栏移到右侧
+- 修复紧凑化尺寸在界面缩放时被 `UIKit.apply_tree` 还原的问题（压缩时同步 `_cms_base` 基准）
+- 修复 `level_store.set_tile` 在 tiles 数组长度不足时越界崩溃的问题
+- 清理删除 MIDI 按钮后遗留的不可达 `_on_export_midi` 界面函数（核心引擎 `export_midi` 保留）
+- 新增界面「禁止删去」标注图 + `docs/ui_guardrails.json` + `docs/UI_GUARDRAILS.md`，**明确标注可用于 AI 训练**与后续界面修改约束
+
 ## [0.0.2.202612251944] - 2026-12-25
 
 - 修复图像编辑导出在工作线程访问 Control.size 导致的线程违规与导出失败

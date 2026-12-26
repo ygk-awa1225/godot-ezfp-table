@@ -41,18 +41,17 @@ var px_size_slider: HSlider
 var px_size_lbl: Label
 var px_drawer_bodies: Dictionary = {}
 var px_sidebar: PanelContainer
-var px_use_secondary: bool = false
+## 左侧工具轨：竖排窄色板 + 3 列紧凑工具网格（按布局快照的摆放方式）。
+var px_tool_rail: VBoxContainer
+var px_tool_rail_wrap: PanelContainer
 var _size_before_drag: int = 64
 var px_fill_check: CheckBox
 var px_grid_check: CheckBox
 var px_canvas
 var px_status: Label
 var px_hover: Label
-var px_palette_row: HFlowContainer
-var px_picker: ColorPickerButton
-var px_second_picker: ColorPickerButton
+var px_palette_row: VBoxContainer
 var px_color: Color = Color("#F4F4F5")
-var px_color2: Color = Color("#1B1E27")
 var px_tool_btns: Dictionary = {}
 var px_layer_list: VBoxContainer
 var px_layer_count_lbl: Label
@@ -77,7 +76,6 @@ var px_blend_opt: OptionButton
 var px_fps_opt: OptionButton
 var px_preset_opt: OptionButton
 var px_sheet_mode_opt: OptionButton
-var px_color_hex: Label
 var px_help_popup: PopupPanel
 var px_timer: Timer
 var _play_backup_frame: int = -1
@@ -263,8 +261,8 @@ func _color_dot(col: Color, selected: bool, cb: Callable, size_px: int = 42) -> 
 const HELP_LINES := [
 	"工具  B 铅笔 · E 橡皮 · G 填充 · L 直线 · R 矩形 · O 椭圆 · T 渐变",
 	"      I 取色 · S 选区 · V 移动 · H 抓手",
-	"触控  右侧栏目常驻展开：工具 / 颜色 / 图层 / 动画 / 文件，全部可见",
-	"      单指绘制 · 长按画布取色 · 双指捏合缩放与平移 · 颜色栏目切换主 / 副色",
+	"触控  左侧工具轨常驻：色板 + 工具；右侧紧凑栏：调色板 / 编辑 / 图层 / 动画 / 文件",
+	"      单指绘制 · 长按画布取色 · 双指捏合缩放与平移 · 点色板直接换色",
 	"      笔刷粗细与画布尺寸均为拖动条；图层与动画直接列在右侧栏目里",
 	"桌面  右键 / Alt+左键取色 · 滚轮缩放 · 中键 / 抓手 / 空格平移 · 0 适应画布",
 	"      快捷键 Ctrl+Z 撤销 · Ctrl+Shift+Z 重做 · Ctrl+C / X / V 复制 / 剪切 / 粘贴",
@@ -278,6 +276,24 @@ func _build_pixel_editor() -> void:
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	pixel_root.add_child(row)
 
+	# 左侧工具轨：竖排窄色板 + 3 列紧凑工具网格（按快照摆放方式，总宽 152）
+	var rail_panel := PanelContainer.new()
+	rail_panel.name = "ArtToolRail"
+	px_tool_rail_wrap = rail_panel
+	rail_panel.add_theme_stylebox_override("panel", UIKit.style(UIKit.CARD, 10, UIKit.BORDER, 1, Vector4(6, 6, 6, 6)))
+	rail_panel.custom_minimum_size = Vector2(152, 0)
+	rail_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var rail_scroll := ScrollContainer.new()
+	rail_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rail_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	rail_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	rail_panel.add_child(rail_scroll)
+	px_tool_rail = UIKit.vbox(5)
+	px_tool_rail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rail_scroll.add_child(px_tool_rail)
+	row.add_child(rail_panel)
+
 	var center := UIKit.vbox(0)
 	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -289,7 +305,6 @@ func _build_pixel_editor() -> void:
 	px_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	px_canvas.custom_minimum_size = Vector2(260, 200)
 	px_canvas.set_color(px_color)
-	px_canvas.set_secondary_color(px_color2)
 	center.add_child(px_canvas)
 	px_canvas.changed.connect(_on_px_changed)
 	px_canvas.stroke_ended.connect(_on_px_stroke_ended)
@@ -337,11 +352,11 @@ func _drawer_slider(min_v: float, max_v: float, step_v: float, init_v: float, lb
 func _slider_row(sl: HSlider, step_v: float, on_commit: Callable = Callable()) -> Control:
 	var box := UIKit.hbox(4)
 	var minus := _mini_btn("－", func(): sl.value = clampf(sl.value - step_v, sl.min_value, sl.max_value))
-	minus.custom_minimum_size = Vector2(40, 44)
+	minus.custom_minimum_size = Vector2(36, 34)
 	box.add_child(minus)
 	box.add_child(sl)
 	var plus := _mini_btn("＋", func(): sl.value = clampf(sl.value + step_v, sl.min_value, sl.max_value))
-	plus.custom_minimum_size = Vector2(40, 44)
+	plus.custom_minimum_size = Vector2(36, 34)
 	box.add_child(plus)
 	if on_commit.is_valid():
 		var fire := func(): on_commit.call()
@@ -355,7 +370,7 @@ func _build_px_drawers() -> void:
 	px_sidebar = PanelContainer.new()
 	px_sidebar.name = "ArtSidebar"
 	px_sidebar.add_theme_stylebox_override("panel", UIKit.style(UIKit.CARD, 12, UIKit.BORDER, 1, Vector4(12, 10, 12, 10)))
-	px_sidebar.custom_minimum_size = Vector2(316, 0)
+	px_sidebar.custom_minimum_size = Vector2(268, 0)
 	px_sidebar.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -363,14 +378,14 @@ func _build_px_drawers() -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	px_sidebar.add_child(scroll)
-	var root := UIKit.vbox(12)
+	var root := UIKit.vbox(6)
 	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(root)
 	for item in PX_SECTIONS:
 		var key := str(item[0])
 		if key != str(PX_SECTIONS[0][0]):
 			root.add_child(UIKit.hline())
-		var body := UIKit.vbox(8)
+		var body := UIKit.vbox(5)
 		body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		root.add_child(body)
 		px_drawer_bodies[key] = body
@@ -380,40 +395,78 @@ func _build_px_drawers() -> void:
 	_build_drawer_layer(px_drawer_bodies["layer"])
 	_build_drawer_anim(px_drawer_bodies["anim"])
 	_build_drawer_file(px_drawer_bodies["file"])
+	_compact_controls(px_sidebar)
+	if px_tool_rail_wrap != null:
+		_compact_controls(px_tool_rail_wrap)
 
 
 func _drawer_header(body: VBoxContainer, title: String) -> void:
-	body.add_child(UIKit.label(title, 14, UIKit.TEXT, true))
+	body.add_child(UIKit.label(title, 12, UIKit.TEXT, true))
+
+
+## 平板端紧凑摆放：统一压缩侧栏内按钮/勾选/滑块的高度，一屏容纳更多控件。
+func _compact_controls(n: Node) -> void:
+	if n is Button or n is CheckBox or n is OptionButton:
+		var c := n as Control
+		var ms: Vector2 = c.custom_minimum_size
+		if ms.y >= 38.0:
+			var compact := Vector2(ms.x, 32)
+			c.custom_minimum_size = compact
+			# 同步 UIKit 记录的基准，否则用户改界面大小后会被还原成 42/44 高。
+			c.set_meta("_cms_base", compact)
+	elif n is HSlider:
+		var c := n as Control
+		var ms: Vector2 = c.custom_minimum_size
+		if ms.y >= 34.0:
+			var compact := Vector2(ms.x, 24)
+			c.custom_minimum_size = compact
+			c.set_meta("_cms_base", compact)
+	for ch in n.get_children():
+		_compact_controls(ch)
 
 
 func _build_drawer_tool(body: VBoxContainer) -> void:
-	_drawer_header(body, "绘制工具")
-	var undoredo := UIKit.hbox(6)
+	# 撤销 / 重做放右侧栏顶部；绘制工具按快照搬到画布左侧工具轨（3 列紧凑网格）
+	var undoredo := UIKit.hbox(4)
 	px_undo_btn = UIKit.button("撤销", "secondary", true)
-	px_undo_btn.custom_minimum_size = Vector2(0, 42)
+	px_undo_btn.custom_minimum_size = Vector2(0, 34)
 	px_undo_btn.pressed.connect(func(): px_canvas.undo())
 	undoredo.add_child(px_undo_btn)
 	px_redo_btn = UIKit.button("重做", "secondary", true)
-	px_redo_btn.custom_minimum_size = Vector2(0, 42)
+	px_redo_btn.custom_minimum_size = Vector2(0, 34)
 	px_redo_btn.pressed.connect(func(): px_canvas.redo())
 	undoredo.add_child(px_redo_btn)
 	body.add_child(undoredo)
 
+	var rail_box: VBoxContainer = px_tool_rail if px_tool_rail != null else body
+	var rail_top := UIKit.hbox(5)
+	# 左：竖排窄色板（快照色板 w20 h148 的窄条形态）
+	var pal_col := UIKit.vbox(2)
+	var pal_scroll := ScrollContainer.new()
+	pal_scroll.custom_minimum_size = Vector2(34, 150)
+	pal_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	pal_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	pal_scroll.add_child(pal_col)
+	rail_top.add_child(pal_scroll)
+	px_palette_row = pal_col
+	# 右：3 列工具网格
 	var tool_grid := GridContainer.new()
 	tool_grid.columns = 3
 	tool_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tool_grid.add_theme_constant_override("h_separation", 6)
-	tool_grid.add_theme_constant_override("v_separation", 6)
+	tool_grid.add_theme_constant_override("h_separation", 3)
+	tool_grid.add_theme_constant_override("v_separation", 3)
 	for item in RASTER_TOOLS:
 		var tname: String = item[0]
 		var b := UIKit.button(str(item[1]), "secondary", true)
-		b.custom_minimum_size = Vector2(0, 44)
+		b.custom_minimum_size = Vector2(34, 34)
+		b.add_theme_font_size_override("font_size", 11)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(_select_tool.bind(tname))
 		UIKit.set_tab_inactive(b)
 		tool_grid.add_child(b)
 		px_tool_btns[tname] = b
-	body.add_child(tool_grid)
+	rail_top.add_child(tool_grid)
+	rail_box.add_child(rail_top)
 
 	body.add_child(UIKit.hline())
 	_drawer_header(body, "笔刷与画布")
@@ -423,32 +476,32 @@ func _build_drawer_tool(body: VBoxContainer) -> void:
 	body.add_child(_slider_row(px_brush_slider, 1.0))
 
 	px_fill_check = UIKit.check_box("填充形状", false)
-	px_fill_check.custom_minimum_size = Vector2(0, 42)
+	px_fill_check.custom_minimum_size = Vector2(0, 34)
 	px_fill_check.toggled.connect(func(p): px_canvas.fill_shapes = p)
 	body.add_child(px_fill_check)
 
-	var opt_grid := UIKit.vbox(4)
+	var opt_grid := UIKit.vbox(2)
 	px_grid_check = UIKit.check_box("像素网格", true)
-	px_grid_check.custom_minimum_size = Vector2(0, 42)
+	px_grid_check.custom_minimum_size = Vector2(0, 34)
 	px_grid_check.toggled.connect(func(p): px_canvas.set_grid_visible(p))
 	opt_grid.add_child(px_grid_check)
 	px_sym_check = UIKit.check_box("左右对称", false)
-	px_sym_check.custom_minimum_size = Vector2(0, 42)
+	px_sym_check.custom_minimum_size = Vector2(0, 34)
 	px_sym_check.toggled.connect(func(p): px_canvas.set_symmetry_x(p))
 	opt_grid.add_child(px_sym_check)
 	px_sym_y_check = UIKit.check_box("上下对称", false)
-	px_sym_y_check.custom_minimum_size = Vector2(0, 42)
+	px_sym_y_check.custom_minimum_size = Vector2(0, 34)
 	px_sym_y_check.toggled.connect(func(p): px_canvas.set_symmetry_y(p))
 	opt_grid.add_child(px_sym_y_check)
 	px_onion_check = UIKit.check_box("洋葱皮", false)
-	px_onion_check.custom_minimum_size = Vector2(0, 42)
+	px_onion_check.custom_minimum_size = Vector2(0, 34)
 	px_onion_check.toggled.connect(func(p): px_canvas.set_onion_skin(p))
 	opt_grid.add_child(px_onion_check)
 	body.add_child(opt_grid)
 
 	body.add_child(UIKit.hline())
 	_drawer_header(body, "选区与变换")
-	var edit_flow := UIKit.flow(6, 6)
+	var edit_flow := UIKit.flow(4, 4)
 	edit_flow.add_child(_small_action("全选", func(): px_canvas.select_all()))
 	_px_cancel_sel_btn = _small_action("取消选区", func(): px_canvas.clear_selection())
 	_px_cancel_sel_btn.visible = false
@@ -479,46 +532,17 @@ func _build_drawer_tool(body: VBoxContainer) -> void:
 
 
 func _build_drawer_color(body: VBoxContainer) -> void:
-	_drawer_header(body, "调色板")
+	# 平板端不用主 / 副颜色：色板点选直接在左侧工具轨完成，右侧只留预设与色板维护。
 	px_preset_opt = UIKit.option_button()
-	px_preset_opt.custom_minimum_size = Vector2(0, 42)
+	px_preset_opt.custom_minimum_size = Vector2(0, 34)
 	px_preset_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for pn in PixelCanvas.PRESET_ORDER:
 		px_preset_opt.add_item(str(pn))
 	px_preset_opt.select(0)
 	px_preset_opt.item_selected.connect(_on_preset_selected)
 	body.add_child(px_preset_opt)
-	px_palette_row = UIKit.flow(6, 6)
-	body.add_child(px_palette_row)
 
-	body.add_child(UIKit.hline())
-	_drawer_header(body, "当前颜色")
-	var main_row := UIKit.hbox(6)
-	main_row.add_child(UIKit.label("主", 13, UIKit.MUTED))
-	px_picker = ColorPickerButton.new()
-	px_picker.custom_minimum_size = Vector2(44, 42)
-	px_picker.edit_alpha = false
-	px_picker.color_changed.connect(_on_px_picker_changed)
-	main_row.add_child(px_picker)
-	px_color_hex = UIKit.label("#F4F4F5", 12, UIKit.MUTED)
-	px_color_hex.custom_minimum_size = Vector2(76, 42)
-	px_color_hex.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	main_row.add_child(px_color_hex)
-	main_row.add_child(_small_action("用主色", func(): _set_use_secondary(false)))
-	body.add_child(main_row)
-
-	var sec_row := UIKit.hbox(6)
-	sec_row.add_child(UIKit.label("副", 13, UIKit.MUTED))
-	px_second_picker = ColorPickerButton.new()
-	px_second_picker.custom_minimum_size = Vector2(44, 42)
-	px_second_picker.edit_alpha = false
-	px_second_picker.color_changed.connect(_pick_px_secondary)
-	sec_row.add_child(px_second_picker)
-	sec_row.add_child(_small_action("用副色", func(): _set_use_secondary(true)))
-	sec_row.add_child(_small_action("⇄", func(): _swap_colors()))
-	body.add_child(sec_row)
-
-	var pal_btns := UIKit.flow(6, 6)
+	var pal_btns := UIKit.flow(4, 4)
 	pal_btns.add_child(_small_action("＋色", func(): _palette_add()))
 	pal_btns.add_child(_small_action("－色", func(): _palette_remove()))
 	pal_btns.add_child(_small_action("重置色板", func(): _palette_reset()))
@@ -526,7 +550,7 @@ func _build_drawer_color(body: VBoxContainer) -> void:
 
 
 func _build_drawer_layer(body: VBoxContainer) -> void:
-	_drawer_header(body, "图层")
+	# 图层节不再重复画「图层」大标题：下面的图层计数标签本身就带图层名，省一行空间
 	var layer_head := UIKit.hbox(6)
 	px_layer_count_lbl = UIKit.label("图层", 13, UIKit.TEXT, true)
 	px_layer_count_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -669,37 +693,7 @@ func _build_drawer_file(body: VBoxContainer) -> void:
 	body.add_child(opt_row)
 
 
-func _set_use_secondary(on: bool) -> void:
-	px_use_secondary = on
-	if px_canvas != null:
-		px_canvas.set_color(px_color2 if on else px_color)
-	_sync_pickers()
-	px_status.text = "当前使用%s绘制" % ("副色" if on else "主色")
 
-
-var _dot_hold_col: Color = Color.WHITE
-var _dot_hold_ms: int = 0
-var _dot_holding: bool = false
-var _dot_hold_fired: bool = false
-
-
-func _process(_delta: float) -> void:
-	if _dot_holding and Time.get_ticks_msec() - _dot_hold_ms >= 420:
-		_dot_holding = false
-		_dot_hold_fired = true
-		_pick_px_secondary(_dot_hold_col)
-		px_status.text = "长按设为副色 #" + px_color2.to_html(false).to_upper()
-
-
-func _begin_dot_hold(col: Color) -> void:
-	_dot_hold_col = col
-	_dot_hold_ms = Time.get_ticks_msec()
-	_dot_holding = true
-	_dot_hold_fired = false
-
-
-func _end_dot_hold() -> void:
-	_dot_holding = false
 
 
 func _build_help_popup() -> void:
@@ -865,72 +859,17 @@ func _rebuild_px_palette() -> void:
 	UIKit.clear_children(px_palette_row)
 	for c in px_canvas.palette:
 		var col: Color = c
-		var dot := _color_dot(col, col.to_rgba32() == px_color.to_rgba32(), _pick_px_color.bind(col), 42)
-		dot.tooltip_text = col.to_html(false) + "（点按主色 / 长按副色）"
-		dot.button_down.connect(_begin_dot_hold.bind(col))
-		dot.button_up.connect(_end_dot_hold)
-		dot.gui_input.connect(func(ev): _on_dot_input(ev, col))
+		var dot := _color_dot(col, col.to_rgba32() == px_color.to_rgba32(), _pick_px_color.bind(col), 28)
+		dot.tooltip_text = col.to_html(false)
 		px_palette_row.add_child(dot)
-	_sync_pickers()
-
-
-func _on_dot_input(ev: InputEvent, col: Color) -> void:
-	if ev is InputEventMouseButton:
-		var mb := ev as InputEventMouseButton
-		if mb.pressed and mb.button_index == MOUSE_BUTTON_RIGHT:
-			_pick_px_secondary(col)
-			accept_event()
-
-
-func _sync_pickers() -> void:
-	if px_picker != null:
-		px_picker.set_block_signals(true)
-		px_picker.color = px_color
-		px_picker.set_block_signals(false)
-	if px_second_picker != null:
-		px_second_picker.set_block_signals(true)
-		px_second_picker.color = px_color2
-		px_second_picker.set_block_signals(false)
-	if px_color_hex != null:
-		var cur: Color = px_color2 if px_use_secondary else px_color
-		px_color_hex.text = "#" + cur.to_html(false).to_upper()
 
 
 func _pick_px_color(c: Color) -> void:
-	if _dot_hold_fired:
-		_dot_hold_fired = false
-		return
-	px_use_secondary = false
 	px_color = c
 	if px_canvas != null:
 		px_canvas.set_color(c)
 		if px_canvas.tool == "picker":
 			_select_tool("pen")
-	_sync_pickers()
-	_rebuild_px_palette()
-
-
-func _pick_px_secondary(c: Color) -> void:
-	px_color2 = c
-	if px_canvas != null:
-		px_canvas.set_secondary_color(c)
-	_sync_pickers()
-
-
-func _swap_colors() -> void:
-	var tmp: Color = px_color
-	px_color = px_color2
-	px_color2 = tmp
-	if px_canvas != null:
-		px_canvas.set_color(px_color)
-		px_canvas.set_secondary_color(px_color2)
-	_sync_pickers()
-	_rebuild_px_palette()
-
-
-func _on_px_picker_changed(c: Color) -> void:
-	px_color = c
-	px_canvas.set_color(c)
 	_rebuild_px_palette()
 
 
