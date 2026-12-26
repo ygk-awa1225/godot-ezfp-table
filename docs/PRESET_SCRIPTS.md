@@ -27,6 +27,7 @@ GODOT_BIN=/path/to/Godot_v4.7.2-stable_linux.x86_64 tools/pf env
 | `probe` | 运行时回调探针与核心导出回归 | `ui` / `core` / `all`；`ui` 后可接视图名（不接则全 10 视图） |
 | `audit` | 死控件、信号断链、不可达函数、4.7 API 残留、规范删除项残留 | `--spec=原始UI修改JSON`、`--only=api47,signals`、`--json` |
 | `api47` | 只扫 Godot 4.7 废弃 API | 无 |
+| `ai` | 启动本地 OpenAI 兼容 mock，实跑 AI 全链路检查（配置 / 工具 / 计费 / 请求 / 工具循环 / 权限 / 省钱代理 / 界面） | 无 |
 | `guardrails` | 由 `docs/ui-guardrails/ui_guardrails.json` + 截图生成「禁止删去」红框图 | `--shots=DIR`、`--out=DIR`、`--config=PATH`、`--sync=""` |
 | `diff` | 改动前 / 改动后截图左右并排对比 | `--before=DIR`、`--after=DIR`、`--views=music,art`、`--out=DIR`、`--caption=说明` |
 | `pack` | 按 `VERSION` 打包当前工作树为 zip（排除 `.git`、`.pf-shots` 等隐藏目录） | `[输出.zip]` |
@@ -56,6 +57,9 @@ tools/pf audit --spec=/path/to/spec.json
 
 # 仅扫 Godot 4.7 废弃 API（emission_multiplier / RigidBody3D.mode / clamped）
 tools/pf api47
+
+# 检查 AI 功能是否正常（不消耗真实 API 额度，不改动磁盘配置）
+tools/pf ai
 
 # 规范图重生成（读取 docs/ui-guardrails/ui_guardrails.json，不硬编码红框坐标）
 tools/pf shot && tools/pf guardrails

@@ -15,7 +15,7 @@
 - 清理删除 MIDI 按钮后遗留的不可达 `_on_export_midi` 界面函数（核心引擎 `export_midi` 保留）
 - 新增界面「禁止删去」标注图 + `docs/ui_guardrails.json` + `docs/UI_GUARDRAILS.md`，**明确标注可用于 AI 训练**与后续界面修改约束
 - 排查并清理「多余 / 缺失 / 替换未清」项：删除配乐卷帘工具行多余的「步长 − N ＋」（音符长度由连续绘制决定）、整轨音调残留死代码（卷帘已自带音高）、顶栏隐藏的旧速度/摇摆 SpinBox、规范已删但仍显示的「占空比（波比）」标签，以及编排/折叠/和弦/小节复制等 50 余处未实例化控件变量与不可达回调；修正 3D 白盒对象列表移到右侧后仍提示「右侧视图或上方列表」的方向错误
-- 新增预设快速脚本入口 `tools/pf` 与 `tools/presets/`（`syntax` / `shot` / `dump` / `probe` / `audit` / `api47` / `guardrails` / `diff` / `pack` / `all`），并附 `docs/PRESET_SCRIPTS.md`：自动准备临时预览工程，消除每次手写的验证、截图、规范审计、标注与对比脚本
+- 新增预设快速脚本入口 `tools/pf` 与 `tools/presets/`（`syntax` / `shot` / `dump` / `probe` / `audit` / `api47` / `ai` / `guardrails` / `diff` / `pack` / `all`），并附 `docs/PRESET_SCRIPTS.md`：自动准备临时预览工程，消除每次手写的验证、截图、规范审计、标注与对比脚本；`tools/pf ai` 用本地 OpenAI 兼容 mock 实跑 29 项 AI 链路检查，不消耗真实额度
 
 ## [0.0.2.202612251944] - 2026-12-25
 

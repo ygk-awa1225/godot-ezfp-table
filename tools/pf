@@ -21,6 +21,7 @@ usage() {
   probe  [ui|core|all]     运行时回调探针 / 核心导出回归
   audit  [--spec=JSON]     审计：死控件、断链信号、不可达函数、4.7 API 残留、规范删除项残留
   api47                    快捷：只扫描 Godot 4.7 废弃 API 残留
+  ai                       启动本地 OpenAI 兼容 mock，实跑 AI 全链路检查
   guardrails [选项]        由规范 JSON + 截图生成「禁止删去」红框标注图
   diff   --before=DIR      改动前 / 改动后截图左右对比
   pack   [输出.zip]        按 VERSION 打包当前工作树（排除 .git 与临时目录）
@@ -159,6 +160,12 @@ case "$cmd" in
     python3 "$PF_PRESETS/audit.py" "$@" ;;
   api47)
     python3 "$PF_PRESETS/audit.py" --only=api47 "$@" ;;
+  ai)
+    require_godot
+    setup_preview
+    xvfb_cmd
+    python3 "$PF_PRESETS/ai_check.py" "${XVFB_CMD[@]}" "$GODOT" --path "$PF_WORK" --headless \
+      --rendering-driver opengl3 --resolution "$PF_RES" --script probe_ai.gd ;;
   guardrails)
     has_shots=0
     for a in "$@"; do [[ "$a" == --shots=* ]] && has_shots=1; done
