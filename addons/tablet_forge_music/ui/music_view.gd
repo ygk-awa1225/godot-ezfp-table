@@ -42,36 +42,23 @@ var playing: bool = false
 var player: AudioStreamPlayer
 var audition_player: AudioStreamPlayer
 var play_btn: Button
-var bpm_spin: SpinBox
-var swing_spin: SpinBox
 var step16_btn: Button
 var step32_btn: Button
 var step64_btn: Button
 var step128_btn: Button
 var track_tabs_scroll: ScrollContainer
 var track_tabs: VBoxContainer
-## 「音色」栏目（取代原来的下拉菜单）：平铺网格 + 波形预览 + 音调 / 占空比
+## 「音色」栏目（取代原来的下拉菜单）：平铺网格 + 波形预览 + 占空比
 var inst_btn: Button
 var inst_grid: HFlowContainer
 var inst_buttons: Dictionary = {}
 var inst_cur_lbl: Label
 var wave_preview
-var tune_slider: HSlider
-var tune_label: Label
 var duty_slider: HSlider
 var duty_label: Label
 var duty_grp: Control
 var duty_reset_btn: Button
-## 和弦类型 chip 行（取代下拉）
-var chord_flow: HFlowContainer
-var chord_chips: Dictionary = {}
-## Pattern chip 行（取代下拉）
-var patterns_row: HBoxContainer
-var _pat_buttons: Array = []
 var sample_root_label: Label
-## 时值按钮（新音符长度 / 给选中音符套用）
-var len_buttons: Dictionary = {}
-var len_row_hint: Label
 var _pending_inst: String = ""
 var _inst_confirm_dialog: ConfirmationDialog
 var _track_remove_confirm: ConfirmationDialog
@@ -84,19 +71,12 @@ var pan_label: Label
 ## 混音页与左侧机架里的同步声像控件（和轨道页的 pan_slider 指向同一份轨道 pan）
 var pan_mix_slider: HSlider
 var pan_mix_label: Label
-var rack_pan_slider: HSlider
-var rack_pan_label: Label
 var echo_slider: HSlider
 var echo_label: Label
 var tone_slider: HSlider
 var tone_label: Label
 var master_slider: HSlider
 var master_label: Label
-var mode_pat_btn: Button
-var mode_song_btn: Button
-var playlist_scroll: ScrollContainer
-var playlist_row: HBoxContainer
-var playlist_info: Label
 var fx_sliders: Dictionary = {}
 var fx_labels: Dictionary = {}
 var mfx_sliders: Dictionary = {}
@@ -106,9 +86,6 @@ var sample_edit: LineEdit
 var sample_loop_check: CheckBox
 var sample_dialog: FileDialog
 var midi_dialog: FileDialog
-var bar_copy_btn: Button
-var bar_paste_btn: Button
-var bar_clear_btn: Button
 var bar_fill_btn: Button
 var vel_spin: SpinBox
 var undo_btn: Button
@@ -144,7 +121,6 @@ var _mode_ui_state: String = ""
 var _tab_buttons: Array = []
 var _tab_active_idx: int = -1
 var _tab_sig: String = ""
-var _pl_buttons: Array = []
 var _pl_active_idx: int = -1
 var _pl_sig: String = ""
 var _pat_sig: String = ""
@@ -166,16 +142,8 @@ var inspector_bodies: Dictionary = {}
 var _insp_open: bool = true
 var _insp_section: String = "inst"
 var inspector_close_btn: Button
-var _insp_collapsed_width: int = -1
-# ---- 折叠：左侧轨栏（横向）与顶部编排（纵向）----
-var rack_fold_btn: Button
 var rack_body: VBoxContainer
-var _rack_collapsed: bool = false
-var seq_fold_btn: Button
-var arrange_body: VBoxContainer
-var _seq_collapsed: bool = false
 # ---- 新机制控件：节拍器 / 包络 / 调式 / 循环 ----
-var pitch_slider: HSlider
 var pitch_lbl: Label
 var pitch_vbar: VScrollBar
 var _pitch_manual: bool = false
@@ -237,7 +205,6 @@ var _peaks_cache: PackedFloat32Array = PackedFloat32Array()
 var _play_peaks: PackedFloat32Array = PackedFloat32Array()
 var _play_sub: int = 4
 # ---- v2：当前打开（main = 编排 / 某个调 = 卷帘）----
-var open_btn: MenuButton
 var open_btn_popup: PopupMenu
 ## true = 当前打开 main（编排整首）；false = 打开某个调（卷帘画音符）
 var _open_main: bool = true
@@ -245,25 +212,10 @@ var _arrange_sel_clip: int = -1
 var _arrange_sel_src: int = 0
 var _arrange_play_step: int = -1
 var rack: PanelContainer
-var arrange_panel: VBoxContainer
-var arrange_scroll: ScrollContainer
 var arrange_view
-var arr_sel_lbl: Label
-var clip_plus_btn: Button
-var clip_minus_btn: Button
-var clip_del_btn: Button
-var arr_new_btn: Button
 var roll_panel: VBoxContainer
 var roll_title_lbl: Label
-var roll_back_btn: Button
-var step_len_dec: Button
-var step_len_inc: Button
-var step_len_lbl: Label
-var step_len_hint: Label
 var del_note_top_btn: Button
-var _step_len_applied: int = -1
-var big_pan_slider: HSlider
-var big_pan_lbl: Label
 var bpm_dec_btn: Button
 var bpm_inc_btn: Button
 var bpm_lbl: Label
@@ -274,10 +226,8 @@ var save_btn: Button
 var export_btn: Button
 var import_btn: Button
 var roll_hbar: HScrollBar
-var arr_hbar: HScrollBar
 var _syncing_hbar: bool = false
 var _roll_extend_armed: bool = true
-var _arr_extend_armed: bool = true
 var _arrange_bars_extra: int = 0
 
 
@@ -380,17 +330,6 @@ func build(p_app) -> void:
 	top_balance.call_deferred()
 	add_child(top)
 	add_child(UIKit.hline())
-
-	# 速度 / 摇摆的旧 SpinBox 不再显示在顶栏（速度 / 摇摆底部细状态栏有 ± 按钮）：
-	# 保留对象并连信号，供刷新逻辑同步数值；隐藏挂在树上，随视图一起释放，避免脱离场景树泄漏。
-	bpm_spin = UIKit.spin_box(40, 240, 1, 108)
-	bpm_spin.visible = false
-	bpm_spin.value_changed.connect(_on_bpm_changed)
-	add_child(bpm_spin)
-	swing_spin = UIKit.spin_box(0, 60, 1, 0)
-	swing_spin.visible = false
-	swing_spin.value_changed.connect(_on_swing_changed)
-	add_child(swing_spin)
 
 	# ---------------- 主体：左侧轨道机架 + 编辑区；底部属性抽屉（自下向上纵向折叠）----------------
 	var body := UIKit.hbox(8)
@@ -503,23 +442,6 @@ func build(p_app) -> void:
 	roll_title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	roll_title_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 	roll_tools.add_child(roll_title_lbl)
-	roll_tools.add_child(UIKit.label("步长", 11, UIKit.MUTED))
-	step_len_dec = UIKit.button("−", "secondary", true)
-	step_len_dec.custom_minimum_size = Vector2(34, 42)
-	step_len_dec.tooltip_text = "步长 −1：没选音符时改新音符步长；点选了已有音符时微调它的时值"
-	step_len_dec.pressed.connect(_on_step_len_step.bind(-1))
-	roll_tools.add_child(step_len_dec)
-	step_len_lbl = UIKit.label("2 步", 12, UIKit.ACCENT)
-	step_len_lbl.custom_minimum_size = Vector2(64, 0)
-	step_len_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	step_len_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	roll_tools.add_child(step_len_lbl)
-	step_len_inc = UIKit.button("＋", "secondary", true)
-	step_len_inc.custom_minimum_size = Vector2(34, 42)
-	step_len_inc.tooltip_text = "步长 +1：没选音符时改新音符步长；点选了已有音符时微调它的时值"
-	step_len_inc.pressed.connect(_on_step_len_step.bind(1))
-	roll_tools.add_child(step_len_inc)
-	step_len_hint = null
 	roll_tools.add_child(UIKit.label("音域", 11, UIKit.MUTED))
 	pitch_lbl = UIKit.label("C4–C5", 11, UIKit.ACCENT)
 	pitch_lbl.custom_minimum_size = Vector2(94, 0)
@@ -608,7 +530,6 @@ func build(p_app) -> void:
 	sec_inst.add_child(wave_preview)
 	var shape_row := UIKit.flow(6, 4)
 	duty_grp = UIKit.hbox(4)
-	duty_grp.add_child(UIKit.label("占空比（波比）", 12, UIKit.MUTED))
 	duty_slider = HSlider.new()
 	duty_slider.min_value = 0
 	duty_slider.max_value = 50
@@ -760,7 +681,7 @@ func build(p_app) -> void:
 	clear_track_btn.pressed.connect(_on_clear_track)
 	row2.add_child(clear_track_btn)
 	sec_track.add_child(row2)
-	# 时值 chip 行已移除：新音符长度仍可由卷帘上方「步长 − N ＋」设置，选中音符可拖右缘改时值
+	# 时值 chip 行与「步长」微调均已移除：音符长度由连续绘制决定，选中音符可拖右缘改时值
 	_make_inspector_section("track", "轨道", "rows", sec_track)
 
 	# 混音区：窄检查器里改为纵向四行（声像 / 延迟 / 音色低通 / 总音量），避免自动换行把标签和滑块拆散
@@ -1373,28 +1294,6 @@ func _order_inspector_sections() -> void:
 			idx += 1
 
 
-func _toggle_rack_fold() -> void:
-	_rack_collapsed = not _rack_collapsed
-	if rack_body != null and is_instance_valid(rack_body):
-		rack_body.visible = not _rack_collapsed
-	if rack != null and is_instance_valid(rack):
-		rack.custom_minimum_size = Vector2(42, 0) if _rack_collapsed else Vector2(172, 0)
-	if rack_fold_btn != null and is_instance_valid(rack_fold_btn):
-		rack_fold_btn.text = "›" if _rack_collapsed else "‹"
-		rack_fold_btn.tooltip_text = "展开左侧轨道栏" if _rack_collapsed else "横向折叠左侧轨道栏（把空间让给时间轴与卷帘）"
-	call_deferred("_scroll_track_view")
-
-
-func _toggle_seq_fold() -> void:
-	_seq_collapsed = not _seq_collapsed
-	if arrange_body != null and is_instance_valid(arrange_body):
-		arrange_body.visible = not _seq_collapsed
-	if seq_fold_btn != null and is_instance_valid(seq_fold_btn):
-		seq_fold_btn.text = "展开编排" if _seq_collapsed else "收起编排"
-		UIKit.set_button_icon(seq_fold_btn, "arrow_right" if _seq_collapsed else "arrow_left", UIKit.MUTED, 13)
-	call_deferred("_scroll_track_view")
-
-
 func _sync_drawer() -> void:
 	if inspector == null or not is_instance_valid(inspector):
 		return
@@ -1654,8 +1553,6 @@ func refresh_from_model() -> void:
 	var tracks: Array = p.get("tracks", [])
 	_apply_mode_ui(p)
 	_current_track = clampi(_current_track, 0, maxi(0, tracks.size() - 1))
-	bpm_spin.set_value_no_signal(float(p.get("bpm", 108)))
-	swing_spin.set_value_no_signal(float(p.get("swing", 0)))
 	if bpm_lbl != null and is_instance_valid(bpm_lbl):
 		bpm_lbl.text = str(int(round(float(p.get("bpm", 108)))))
 	if swing_lbl != null and is_instance_valid(swing_lbl):
@@ -1792,17 +1689,6 @@ func _sync_track_controls() -> void:
 				UIKit.set_tab_active(ib)
 			else:
 				UIKit.set_tab_inactive(ib)
-	var ctype := str(tr.get("chord_type", "major" if bool(tr.get("chord", false)) else "off"))
-	var chord_off: bool = inst == "drumkit" or inst == "sampler"
-	for ck in chord_chips.keys():
-		var cb = chord_chips[ck]
-		if cb == null or not is_instance_valid(cb):
-			continue
-		cb.disabled = chord_off
-		if str(ck) == ctype:
-			UIKit.set_tab_active(cb)
-		else:
-			UIKit.set_tab_inactive(cb)
 	if sampler_row != null:
 		sampler_row.visible = inst == "sampler"
 	if inst == "sampler" and sample_edit != null:
@@ -1810,12 +1696,7 @@ func _sync_track_controls() -> void:
 		if sample_root_label != null:
 			sample_root_label.text = str(tr.get("sample_root", "C4"))
 		sample_loop_check.set_pressed_no_signal(bool(tr.get("sample_loop", false)))
-	# 音调 / 占空比 / 波形预览
-	var tune_v: int = int(round(clampf(float(tr.get("tune", 0.0)), -24.0, 24.0)))
-	if tune_slider != null:
-		tune_slider.set_value_no_signal(tune_v)
-	if tune_label != null:
-		tune_label.text = _tune_text(tune_v)
+	# 占空比 / 波形预览（音调由卷帘音高直接表达，不再单独提供整轨音调控件）
 	var duty_v: int = int(round(clampf(float(tr.get("duty", 0.0)), 0.0, 50.0)))
 	if duty_slider != null:
 		duty_slider.set_value_no_signal(duty_v)
@@ -1945,12 +1826,6 @@ func _sync_arrange_controls() -> void:
 	arrange_view.set_state(clips, pats, clampi(int(p.get("steps", 16)), 16, MusicStudio.MAX_STEPS), _tracks(), _track_colors(), _arrange_sel_clip, _arrange_sel_src, _arrange_play_step, _arrange_bars_extra)
 	var lp: Dictionary = p.get("loop", {})
 	arrange_view.set_loop(bool(lp.get("enabled", false)), int(lp.get("start", 0)), int(lp.get("end", clampi(int(p.get("steps", 16)), 16, MusicStudio.MAX_STEPS))))
-	if clip_plus_btn != null and is_instance_valid(clip_plus_btn):
-		clip_plus_btn.disabled = _arrange_sel_clip < 0
-	if clip_minus_btn != null and is_instance_valid(clip_minus_btn):
-		clip_minus_btn.disabled = _arrange_sel_clip < 0
-	if clip_del_btn != null and is_instance_valid(clip_del_btn):
-		clip_del_btn.disabled = _arrange_sel_clip < 0 or clips.size() <= 1
 	_sync_scrollbars()
 
 
@@ -2824,14 +2699,6 @@ func _inst_label(inst: String) -> String:
 	return inst
 
 
-func _tune_text(v: int) -> String:
-	if v > 0:
-		return "+%d 半音" % v
-	if v < 0:
-		return "%d 半音" % v
-	return "0 半音"
-
-
 func _fmt_pct(v: float) -> String:
 	if absf(v - round(v)) < 0.05:
 		return "%d%%" % int(round(v))
@@ -3067,12 +2934,12 @@ func _pan_text(iv: int) -> String:
 ## 同步三处声像控件（轨道页 / 混音页 / 左侧机架）的文字与滑块。
 func _update_pan_ui(iv: int, set_sliders: bool) -> void:
 	var txt: String = _pan_text(iv)
-	for lbl in [pan_label, pan_mix_label, rack_pan_label, big_pan_lbl]:
+	for lbl in [pan_label, pan_mix_label]:
 		if lbl != null and is_instance_valid(lbl):
 			lbl.text = txt
 			lbl.add_theme_color_override("font_color", UIKit.ACCENT if iv != 0 else UIKit.MUTED)
 	if set_sliders:
-		for sl in [pan_slider, pan_mix_slider, rack_pan_slider, big_pan_slider]:
+		for sl in [pan_slider, pan_mix_slider]:
 			if sl != null and is_instance_valid(sl):
 				sl.set_value_no_signal(float(iv))
 
@@ -3110,19 +2977,6 @@ func _on_master_changed(v: float) -> void:
 	if master_label != null:
 		master_label.text = "%d%%" % int(v)
 	_apply_live_mix("master", clampf(v / 100.0, 0.4, 1.5))
-
-
-## 整轨音调（半音）：实时写入当前轨道并刷新波形预览。
-func _on_tune_changed(v: float) -> void:
-	var tv: int = int(round(clampf(v, -24.0, 24.0)))
-	if tune_slider != null and absf(tune_slider.value - float(tv)) > 0.01:
-		tune_slider.set_value_no_signal(float(tv))
-	if tune_label != null:
-		tune_label.text = _tune_text(tv)
-	if _tracks().is_empty():
-		return
-	_apply_live_mix("tune", float(tv))
-	_refresh_wave_preview_live()
 
 
 ## 方波 / 脉冲波占空比（波比）：0 = 音色预设，3..50 = 自定义百分比。
@@ -3299,7 +3153,7 @@ func _on_velocity_committed(step: int, vel: int) -> void:
 
 
 func _default_note_len(inst: String) -> int:
-	# 默认新音符步长 2（鼓轨固定 1 步）；之后在卷帘上方「步长 − ＋」随时微调
+	# 默认连续绘制起笔 2 步（鼓轨固定 1 步）；音符长度由拖过格数决定
 	return 1 if inst == "drumkit" else 2
 
 
@@ -3515,7 +3369,7 @@ func _on_len_pressed(lv: int) -> void:
 		_apply_len_to_selected(lv)
 
 
-## 设置「新音符步长」（1–16 步）：卷帘上方「步长 − N ＋」与「时值」按钮都走这里。
+## 设置连续绘制的起笔步长（1–16 步，默认 2；鼓轨固定 1 步）。
 func _set_new_len(lv: int) -> void:
 	_new_len = clampi(lv, 1, 16)
 	if piano_roll != null and is_instance_valid(piano_roll):
@@ -3523,62 +3377,9 @@ func _set_new_len(lv: int) -> void:
 	_update_len_buttons()
 
 
-## 当前选中的音符时值（没选中 / 鼓轨 返回 -1）。
-func _selected_note_len() -> int:
-	if app == null or _sel_step < 0:
-		return -1
-	var tracks: Array = _tracks()
-	if _current_track < 0 or _current_track >= tracks.size():
-		return -1
-	var tr: Dictionary = tracks[_current_track]
-	if str(tr.get("instrument", "pluck")) == "drumkit":
-		return -1
-	var notes: Array = tr.get("notes", [])
-	var lens: Array = tr.get("lens", [])
-	if _sel_step >= notes.size() or MusicStudio._note_list(notes[_sel_step]).is_empty():
-		return -1
-	return clampi(int(lens[_sel_step]) if _sel_step < lens.size() else 1, 1, MusicStudio.MAX_NOTE_LEN)
-
-
 func _update_len_buttons() -> void:
-	for lv in len_buttons.keys():
-		var b = len_buttons[lv]
-		if b == null or not is_instance_valid(b):
-			continue
-		if int(lv) == _new_len:
-			UIKit.set_tab_active(b)
-		else:
-			UIKit.set_tab_inactive(b)
-	if len_row_hint != null and is_instance_valid(len_row_hint):
-		len_row_hint.text = ""
-	var sl: int = _selected_note_len()
-	if step_len_lbl != null and is_instance_valid(step_len_lbl):
-		if sl > 0:
-			step_len_lbl.text = "%d 步·所选" % sl
-			step_len_lbl.add_theme_color_override("font_color", Color("#F2B84B"))
-		else:
-			step_len_lbl.text = "%d 步" % _new_len
-			step_len_lbl.add_theme_color_override("font_color", UIKit.ACCENT)
 	if del_note_top_btn != null and is_instance_valid(del_note_top_btn):
 		del_note_top_btn.disabled = _sel_step < 0
-
-
-## 卷帘上方「步长 − / ＋」：有选中音符 → 微调它的时值；没选中 → 改新音符步长。
-func _on_step_len_step(delta: int) -> void:
-	if _building or app == null:
-		return
-	var sl: int = _selected_note_len()
-	if sl > 0 and _sel_step >= 0:
-		var want: int = clampi(sl + delta, 1, MusicStudio.MAX_NOTE_LEN)
-		if want == sl:
-			return
-		_apply_len_to_selected(want)
-		_update_len_buttons()
-		return
-	var nv: int = clampi(_new_len + delta, 1, 16)
-	if nv == _new_len:
-		return
-	_set_new_len(nv)
 
 
 ## 给选中音符套用时值。加长时遇到右边同音高已有音符 / 尾端 → 失败（不吞已有音符）。
@@ -3749,22 +3550,6 @@ func _on_fill_drum_bar() -> void:
 		return true)
 
 
-func _on_bpm_changed(v: float) -> void:
-	if _building or app == null:
-		return
-	_edit_pattern(func(p):
-		p["bpm"] = int(v)
-		return true)
-
-
-func _on_swing_changed(v: float) -> void:
-	if _building or app == null:
-		return
-	_edit_pattern(func(p):
-		p["swing"] = clampf(v, 0.0, 60.0)
-		return true)
-
-
 func _on_load_demo() -> void:
 	_stop_play()
 	_hist.append(app.music.pattern.duplicate(true))
@@ -3923,23 +3708,6 @@ func _extend_roll_steps() -> void:
 		return true)
 	if ok:
 		refresh_from_model()
-
-
-## 编排滚动条：拖动 → Main 横向滚动 + 波形同步；拖到最右端 → 时间轴自动加长。
-func _on_arr_hbar_changed(v: float) -> void:
-	if _syncing_hbar:
-		return
-	if arrange_view != null and is_instance_valid(arrange_view):
-		arrange_view.set_view_px(v)
-	_sync_scrollbars()
-	_sync_wave_window()
-	if arr_hbar.value >= arr_hbar.max_value - arr_hbar.page - 1.0:
-		if _arr_extend_armed:
-			_arr_extend_armed = false
-			_arrange_bars_extra = mini(_arrange_bars_extra + 2, 32)
-			_sync_arrange_controls()
-	else:
-		_arr_extend_armed = true
 
 
 ## 让顶部波形的时间窗 = 当前视图（卷帘或编排）的可视时间窗，和下方拍线逐像素对齐。

@@ -208,7 +208,7 @@ func _build_left(parent: HBoxContainer) -> void:
 	inspector_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inspector_panel.add_child(inspector_body)
 
-	no_sel_lbl = UIKit.label("在右侧视图或上方列表点选一个对象，这里可以改名称、类型、位置、角度、尺寸与颜色。", 11, UIKit.MUTED, true)
+	no_sel_lbl = UIKit.label("在左侧视图或右侧列表点选一个对象，这里可以改名称、类型、位置、角度、尺寸与颜色。", 11, UIKit.MUTED, true)
 	inspector_body.add_child(no_sel_lbl)
 
 	insp_name = UIKit.line_edit("对象名称")
