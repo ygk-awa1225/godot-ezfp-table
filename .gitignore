@@ -2,6 +2,9 @@
 .godot/
 *.uid
 .tablet_forge/
+secrets.json
+*.pem
+*.key
 .DS_Store
 *.tmp
 .pf-shots/
