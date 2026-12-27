@@ -209,6 +209,13 @@ def _bump_part(version: str, part: str) -> str:
     fail(f"未知的升级类型：{part!r}（可用 major / minor / patch / test 或显式版本号）")
 
 
+def _base_of(version: str) -> str:
+    """去掉测试版时间戳，返回 X.Y.Z 基础版本。"""
+    m = SEMVER_RE.match(version)
+    assert m is not None
+    return f"{m.group(1)}.{m.group(2)}.{m.group(3)}"
+
+
 def _test_version(base: str, time_str: str | None) -> str:
     base = normalize_version(base)
     if not BASE_VERSION_RE.match(base):
@@ -249,10 +256,13 @@ def main() -> int:
     sub.add_parser("sync", help="把 VERSION 同步到全部派生文件")
     sub.add_parser("check", help="校验所有派生文件与 VERSION 一致")
 
-    p_bump = sub.add_parser("bump", help="升级版本号并同步（同时写入 CHANGELOG）")
-    p_bump.add_argument("target", help="major / minor / patch / test 或显式版本号（如 0.0.2.202612232124）")
-    p_bump.add_argument("--base", default="0.0.2", help="test 模式的基础版本 X.Y.Z（默认 0.0.2）")
-    p_bump.add_argument("--time", help="test 模式的时间戳 YYYYMMDDHHMM（默认当前本地时间）")
+    p_bump = sub.add_parser("bump", help="升级版本号并同步（默认每次改动补丁 +0.0.1 并追加时间戳）")
+    p_bump.add_argument("target", nargs="?", default="change",
+                        help="默认 change（补丁 +0.0.1 并追加时间戳）；也可用 change / test / formal / major / minor / patch / 显式版本号")
+    p_bump.add_argument("--base", default=None, help="test / change 的基础版本 X.Y.Z（默认按当前版本推算）")
+    p_bump.add_argument("--time", help="test / change 的时间戳 YYYYMMDDHHMM（默认当前本地时间）")
+    p_bump.add_argument("--confirm-formal", action="store_true",
+                        help="确认生成正式版（v1.0.0 及以上）；未加此参数时拒绝切到正式版")
     p_bump.add_argument("--notes", action="append", default=[], help="更新说明条目，可重复传入多条")
     p_bump.add_argument("--notes-file", help="从文件读取更新说明（Markdown）")
     p_bump.add_argument("--date", default=_dt.date.today().isoformat(), help="CHANGELOG 日期（默认今天）")
@@ -287,12 +297,26 @@ def main() -> int:
 
     if args.cmd == "bump":
         old = read_version()
-        if args.target in ("major", "minor", "patch"):
-            new = _bump_part(old, args.target)
-        elif args.target == "test":
-            new = _test_version(args.base, args.time)
+        old_base = _base_of(old)
+        target = args.target
+        if target in ("change", "default", "patch-test"):
+            base = normalize_version(args.base) if args.base else _bump_part(old_base, "patch")
+            new = _test_version(base, args.time)
+        elif target == "test":
+            base = normalize_version(args.base) if args.base else old_base
+            new = _test_version(base, args.time)
+        elif target == "formal":
+            new = "1.0.0"
+        elif target in ("major", "minor", "patch"):
+            new = _bump_part(old_base, target)
         else:
-            new = normalize_version(args.target)
+            new = normalize_version(target)
+        if not is_test_version(new):
+            m = BASE_VERSION_RE.match(new)
+            if not m or int(m.group(1)) < 1:
+                fail(f"正式版必须为 v1.0.0 及以上；当前版本线请使用默认 `bump`（每次改动补丁 +0.0.1 并追加时间戳）")
+            if not args.confirm_formal:
+                fail(f"切换到正式版 v{new} 需要确认：请在命令末尾追加 --confirm-formal（或改回默认 `bump` 生成测试版）")
         if new == old:
             fail(f"目标版本 {new} 与当前版本相同")
         notes: list[str] = []

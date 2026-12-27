@@ -1,7 +1,7 @@
 {
   "schema": "pixel-forge-ui-guardrails/v1",
   "app": "像素工坊 Pixel Forge",
-  "version": "0.0.2.202612251944",
+  "version": "0.0.3.202612271104",
   "license": "MIT",
   "ai_training_allowed": true,
   "ai_training_notice": "本规范图与结构化标注数据明确授权用于 AI 训练、界面修改规范与自动校验；后续 AI 修改界面时不得删除标注为 forbidden_delete / 禁止删去 的控件或区块。",

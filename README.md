@@ -1,7 +1,7 @@
 # 像素工坊 Pixel Forge
 
 [![Godot 4.7.x](https://img.shields.io/badge/Godot-4.7.x-478cbf?logo=godotengine)](https://godotengine.org/)
-[![Version](https://img.shields.io/badge/version-0.0.2.202612251944-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.0.3.202612271104-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-平板%20%2F%20桌面-orange)](#安装)
 [![AI Training: Allowed](https://img.shields.io/badge/AI%20Training-Allowed-brightgreen.svg)](#ai-训练与界面规范)
@@ -105,17 +105,20 @@ docs/                         # MCP_TOOLS.md
 
 ## 版本号与发版
 
-- **唯一事实源**：仓库根目录 [`VERSION`](VERSION)。正式版为语义化版本 `X.Y.Z`，测试版在末尾加 12 位时间戳 `X.Y.Z.YYYYMMDDHHMM`，对外显示统一加 `v` 前缀；当前版本见 `VERSION`。共享内核、AI 助手与四个顶栏插件共用同一个版本号，运行时代码统一从 `addons/tablet_forge_core/version.gd` 读取。
+- **每次改动默认 +0.0.1**：每次改动默认把版本号增加 `0.0.1`——直接运行 `python3 tools/version.py bump`，自动补丁号 +1 并追加当前 12 位时间戳生成新测试版（如 `0.0.2.202612251944` → `0.0.3.202612271104`）。
+- **正式版 v1.0.0 起算**：正式版为 `v1.0.0` 及以上；从测试版切换到正式版**必须人工确认**，命令末尾加 `--confirm-formal`，否则脚本拒绝生成正式版，也拒绝 `0.x` 的无时间戳版本。
+- **唯一事实源**：仓库根目录 [`VERSION`](VERSION)。测试版在末尾加 12 位时间戳 `X.Y.Z.YYYYMMDDHHMM`，正式版为语义化版本 `X.Y.Z`，对外显示统一加 `v` 前缀；当前版本见 `VERSION`。共享内核、AI 助手与四个顶栏插件共用同一个版本号，运行时代码统一从 `addons/tablet_forge_core/version.gd` 读取。
 - **自动同步**：`tools/version.py` 负责写全部 `addons/*/plugin.cfg` 的 `version`、生成 `version.gd`、更新 README 版本徽章与 `CHANGELOG.md`，这些派生位置不要手改。
 
 ```bash
 python3 tools/version.py show            # 查看当前版本
 python3 tools/version.py check           # 校验全部派生位置与 VERSION 一致（不一致退出码 1）
 python3 tools/version.py sync            # 按 VERSION 重新同步派生文件
-python3 tools/version.py bump test       # 生成测试版 0.0.2.<当前时间 YYYYMMDDHHMM>
+python3 tools/version.py bump            # 默认：每次改动补丁 +0.0.1 并追加当前时间戳
+python3 tools/version.py bump test       # 只换时间戳，不增加补丁号
 python3 tools/version.py bump test --base 0.0.3 --time 202612232124  # 指定基础版本与时间戳
-python3 tools/version.py bump patch      # 正式版升级（也支持 minor / major / 1.3.0）
-python3 tools/version.py bump minor --notes "- 新增 xxx" --notes "- 修复 yyy"
+python3 tools/version.py bump formal --confirm-formal               # 正式版 v1.0.0（需确认）
+python3 tools/version.py bump minor --confirm-formal --notes "- 新增 xxx"  # 正式版升级（需确认）
 ```
 
 - **发版流程**：`bump` → 补全 `CHANGELOG.md` → 提交 `release: vX.Y.Z...` → 附注标签 `vX.Y.Z...` → `git push origin main --tags` → GitHub Release 上传由 `addons/`、`docs/`、`README.md`、`LICENSE`、`CHANGELOG.md`、`VERSION`、`tools/` 打包的 zip；测试版 Release 勾选 pre-release（预发布）。历史记录见 [`CHANGELOG.md`](CHANGELOG.md)。
