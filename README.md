@@ -1,7 +1,7 @@
 # 像素工坊 Pixel Forge
 
 [![Godot 4.7.x](https://img.shields.io/badge/Godot-4.7.x-478cbf?logo=godotengine)](https://godotengine.org/)
-[![Version](https://img.shields.io/badge/version-0.0.3.202612271104-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.0.8.202612271404-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-平板%20%2F%20桌面-orange)](#安装)
 [![AI Training: Allowed](https://img.shields.io/badge/AI%20Training-Allowed-brightgreen.svg)](#ai-训练与界面规范)
@@ -17,11 +17,13 @@
 | AI 助手 | 右侧停靠面板 + 全屏专注浮层（在检查器同区显示为「AI 助手」页签）；对话区可内嵌可编辑画布 / 卷帘，改文件走严格权限审批与沙箱回滚；支持上下文裁剪 / 摘要、费用上限、按需增量快照 |
 | 内置 AI Skills | 仅供 AI 按需读取的生成类专家技能：**pixelcore**（像素画/场景生成）、**papercraft**（纸艺立体书生成）、**atlas**（精灵/背景/动画/图块/UI 图标/角色一致性/3D/PBR/抠图等素材生成）；系统提示只给目录，AI 用 `skill_list / skill_read / skill_search` 按需分段读全文 |
 | 开发页（默认主页面） | 顶栏「开发」：首标签「项目」维护项目主要内容与 14 项设计规格（AI 每轮按它工作），工作台画布拆节点、记想法 + 参考图标注；「AI」标签为开发助手对话与 AI 标注/整理流程；「统计」汇总步骤 / 标注 / 守则进度与过程计数 |
-| 画板 | 像素画工作室 + 整图编辑：**左侧紧凑工具轨（竖排窄色板 + 3 列绘制工具）+ 右侧紧凑常驻栏**（颜色 / 工具 / 图层 / 图集 / 文件；平板端不设主副颜色，控件高度紧凑），**画布右下角独立缩放条**（适应 / − / 百分比 / ＋）；滑块配触屏步进按钮，改变画布尺寸**保留已画内容且可撤销**；顶栏「导出」可选任意路径输出 PNG，多帧在「图集」栏目排版并导出图集，「发送给 AI」先确认再发起请求；真像素层、混合模式、镜像对称、选区变换、渐变 |
+| 画板 | **只有像素画一页**（「图像编辑」整图页与 `whiteboard.gd` 已删除，图片统一从 `open_image()` 进像素画布）：**左侧一栏 = 绘制工具单列 + 色卡方块网格并排在工具的右边**（不上下堆叠、不换成长条竖滑条），**撤销 / 重做固定在这一栏最下端**（不占第一个工具位、不易误点）；**这一栏单独比界面默认再小 0.3**（`RAIL_SCALE_MINUS`，默认 1.5 → 左栏实际 1.2），把宽度留给画布；右侧常驻栏为 预设与色板维护 / 笔刷与画布 / 图层 / 图集 / 文件 / 尺寸；**画布右下角独立缩放条**（适应 / − / 百分比 / ＋）；滑块配触屏步进按钮，改画布尺寸**保留已画内容且可撤销**；**导出只有一个入口**：顶栏「导出」点击后只要求指定路径，多个图块自动按「横排 / 方阵」拼版输出图集（`Ctrl/Cmd+S` 直接存当前路径）；「选区与变换」不常驻侧栏，只在存在选区时以**画布下方一条**出现；「发送给 AI」先确认再发起请求；真像素层、混合模式、镜像对称、选区变换、渐变 |
 | 配乐 | 触控轨道编辑器：`Main 主旋律` 与「旋律 1..N」是统一高度、统一步数的轨道行，按住拖入编排、长按打开卷帘；卷帘覆盖完整 MIDI 0–127 音域（细化的 16 宽纵向音域滑块 + 16 高横向时间滑块，把高度让给卷帘），**卷帘与编排支持双指捏合缩放与平移**；调式锁定、每轨包络、自由步 A/B 循环、21 种旋律音色 + 16 件鼓、双声道、WAV/MIDI 导入导出 |
 | 3D 白盒 | 顶栏「3D 白盒」（与 Godot 原生「3D」区分，右侧体块列表 + 属性栏、左侧大视口）：点选/拖动/旋转/缩放体块（box / sphere / cylinder / capsule / plane / prism），**单指旋转、双指捏合缩放与平移**；导出带 `StaticBody3D` / `CollisionShape3D` / `Camera3D` / `DirectionalLight3D` 的可运行 `.tscn` |
 | 素材质检 | 按 atlas 规范：`asset_inspect`（透明/包围盒/留白/色板/无缝平铺/2 的幂）、`asset_greenscreen`（绿幕抠图去溢色）、`asset_slice_sheet`（均匀网格精灵表切片） |
-| AI 设置 | 模型与计费、上下文/预算、系统注入句子、全部插件（实时开关各独立插件 + 界面大小 / 字体包 / 自定义字体文件 / 屏幕常亮 / 切后台保存 / 默认进入开发页 / 触屏自动全屏）、权限与高危（AI 权限「完全 / 默认 / 无」+ 按插件开放 AI 修改）、AI 功能开关、虚拟命令、MCP 配置与文档、资源导入、关于 |
+| 界面缩放 | 所有 UI 默认整体放大 1.5 倍（`UIKit.SCALE_BASE`；画板左侧工具 / 色卡栏单独再小 0.3 = 1.2 倍，字号 / 控件宽高 / 间距 / 圆角内边距 / 描边 / 锚点浮层全量变换）；设置 → 全部插件 → 界面大小 只做 80%–200% 的相对微调，档位标签直接显示最终生效百分比（默认档 = 150%，自动档桌面 150% / 触屏 195%） |
+| 安装更新 | 设置 → 安装更新：填仓库地址（GitHub / Gitee 仓库页链接或 `owner/repo`，可选分支）→「检查更新」读仓库 `VERSION` 对比 →「安装更新」自动把仓库 `addons/` 覆盖安装到当前工程；覆盖前备份到 `user://tablet_forge/update_backup/`、任一步失败整批回滚、完成后提示重新载入；只走 HTTPRequest + raw 文件 + trees 接口，不依赖 git 与解压，平板端同样可用 |
+| AI 设置 | 模型与计费、上下文/预算、系统注入句子、全部插件（实时开关各独立插件 + 界面大小 / 字体包 / 自定义字体文件 / 屏幕常亮 / 切后台保存 / 默认进入开发页 / 触屏自动全屏）、权限与高危（AI 权限「完全 / 默认 / 无」+ 按插件开放 AI 修改）、AI 功能开关、虚拟命令、MCP 配置与文档、资源导入、关于、**安装更新（从仓库检查版本并覆盖安装 addons/）** |
 
 ## AI 训练与界面规范
 
@@ -38,7 +40,7 @@
 | `tablet_forge_core/` | 像素工坊核心（共享内核库） | 公共运行时 `App`、项目配置、权限网关、沙箱、记忆/会话、模型代理、MCP、内置工具、虚拟命令、配乐引擎、UIKit、内置 Skills 与全部数据/渲染模块（`pixel_scene` / `paper_scene` / `asset_toolkit` / `sfx_library` / `level_store` / `namespace_registry` / `blockout3d` / `skills_library`）、`glue.gd` 跨模块约定。不注册主屏幕 |
 | `tablet_forge/` | AI 助手 | 右侧停靠 AI 面板 + 全屏浮层 + AI 设置/记忆/沙箱页 + 快速画板（无顶栏主屏幕） |
 | `tablet_forge_lab/` | 像素开发 | 顶栏「开发」主屏幕：项目内容 / 工作台画布 / AI / 统计 |
-| `tablet_forge_art/` | 像素画板 | 顶栏「画板」主屏幕：右侧常驻栏目 + 保存到项目 / 发送给 AI + 整图编辑 |
+| `tablet_forge_art/` | 像素画板 | 顶栏「画板」主屏幕：左侧一栏色卡与工具 + 右侧常驻栏目 + 单一导出口 + 发送给 AI |
 | `tablet_forge_music/` | 像素配乐 | 顶栏「配乐」主屏幕：触控轨道编辑器 + 完整音域卷帘 + 属性抽屉 |
 | `tablet_forge_3d/` | 像素 3D 白盒 | 顶栏「3D 白盒」主屏幕：体块编辑、单指旋转 / 双指缩放、导出带碰撞相机灯光的场景 |
 
@@ -59,13 +61,20 @@
 3. 顶栏出现「开发 / 画板 / 配乐 / 3D」主屏幕并默认进入「开发 → 项目」；右侧检查器同区出现「AI 助手」页签（启用 AI 插件时）。
 4. 之后也可以在 AI 助手 设置 →「全部插件」里集中查看 / 实时开关各个独立插件与统一界面设置；插件开关会写回 `project.godot`。不再有单独的 FPMakers 总控插件。
 
+### 更新已装的像素工坊
+
+在 AI 助手 **设置 → 安装更新** 填写仓库地址（例如 `你的账号/godot-ezfp-table` 或完整仓库页链接），点「检查更新」对比版本，再点「安装更新」自动从仓库拉取 `addons/` 覆盖安装到当前工程。
+覆盖前会自动备份被替换的文件，中途失败则整批回滚；装完点「重新载入工程」（或手动 项目 → 重新载入当前工程）生效。
+安卓 / 鸿蒙端需要工程目录可写（自编译模板 + 外置存储授权），写不进去时界面会直接报错而不会静默失败。
+
 ## 数据目录（随工程保存）
 
 工具数据都写在工程目录 `res://.tablet_forge/`，可用编辑器或文本工具查看、修改、版本管理：
 
 ```
 res://.tablet_forge/
-├── config.json          # 界面缩放 / 字体、后台与启动项、项目设计规格（design）、范围守则（board.notes）
+├── config.json          # 界面缩放 / 字体、后台与启动项、仓库地址（update）、项目设计规格（design）、范围守则（board.notes）
+├── update_log.json      # 安装更新的历史（来源版本 → 目标版本、文件数、备份目录），最多保留 20 条
 ├── lab.json             # 开发页工作台画布：节点、连线、想法、标注、AI 对话等
 ├── music_project.json   # 配乐曲目 / 轨道 / 音符 / 混音 / 效果
 ├── blockout3d.json      # 3D 白盒体块
@@ -74,7 +83,7 @@ res://.tablet_forge/
 ├── namespaces.json      # 命名空间自定义键
 ├── pixel_scene.json     # 像素场景
 ├── paper_scene.json     # 纸艺场景
-├── boards/              # 画板保存的工程内画布（PNG / 图像编辑数据）
+├── boards/              # 画板落盘的 PNG 与像素画布状态（pixel_canvas.json）
 └── …                    # AI 会话 / 快照 / 记忆 / 审计与其它运行时数据
 ```
 
@@ -86,7 +95,7 @@ API Key / MCP Token 等凭据单独存在 `user://tablet_ai_forge/secrets.json`�
 addons/
 ├── tablet_forge_core/        # 共享内核库（公共代码，不注册主屏幕）
 │   ├── core/                 #   app / config / security / sandbox / ledger / memory / session_store /
-│   │                         #   providers / mcp / agent / tools / vcmd / skills_library /
+│   │                         #   providers / mcp / agent / tools / vcmd / skills_library / updater（安装更新）/
 │   │                         #   music_studio / blockout3d / sfx_library / level_store /
 │   │                         #   namespace_registry / pixel_scene / paper_scene / asset_toolkit / util
 │   ├── skills/               #   内置 Agent Skills 原文（pixelcore / papercraft / atlas）
@@ -95,7 +104,7 @@ addons/
 │   └── version.gd            #   由 tools/version.py 生成
 ├── tablet_forge/             # 独立插件：AI 助手（ui/ 主面板 / 对话 / 设置 / 记忆 / 沙箱 / 快速画板）
 ├── tablet_forge_lab/         # 独立插件：开发页（lab_view / lab_flow / lab_canvas）
-├── tablet_forge_art/         # 独立插件：画板（ui/board_view + pixel_canvas + whiteboard）
+├── tablet_forge_art/         # 独立插件：画板（ui/board_view + pixel_canvas）
 ├── tablet_forge_music/       # 独立插件：配乐（ui/music_view + piano_roll + arrange_view + 包络 / 波形 / 电平）
 ├── tablet_forge_3d/          # 独立插件：3D 白盒（ui/blockout_view）
 docs/                         # MCP_TOOLS.md

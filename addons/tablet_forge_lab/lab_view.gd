@@ -1780,7 +1780,8 @@ func _add_chat_bubble(role: String, text: String, small: bool) -> void:
 	var maxw: float = 0.0
 	for line in text.split("\n"):
 		maxw = maxf(maxw, ff.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x)
-	lbl.custom_minimum_size = Vector2(clampf(maxw + 6.0, 56.0, UIKit.sc(480.0)), 0)
+	# maxw 是用「已缩放字号」量出来的实际像素，这里要还原成设计值再交给 apply_tree 放大，避免叠乘
+	lbl.custom_minimum_size = Vector2(clampf(maxw / maxf(0.001, UIKit.ui_scale) + 6.0, 56.0, 480.0), 0)
 	bub.add_child(lbl)
 	if not is_user:
 		var sp2 := Control.new()

@@ -253,7 +253,7 @@ func _build_system_prompt() -> String:
 		p += str(app.dev_page_view.call("api_dev_page_digest")) + "\n\n"
 	p += "## 创作工具（与用户协作）\n"
 	p += "- 需要确认造型方向、草图、界面布局、方案取舍或想听用户想法时，主动调用 ask_board 弹出快速像素画板/选项；问题要短，选项 2-4 个为宜。可以传 initial_image（项目内或插件数据目录的图片）先放一版画面，用户会直接在画面上改并提交；提交后的截图若模型支持视觉会附给你。\n"
-	p += "- 图片与像素素材：用 image_info 查看、image_edit 修改。结果会在对话区显示可编辑预览（用户能直接涂改并写回原文件），完整像素画板/整图编辑在顶栏「画板」。像素工作要按真实像素尺寸（如 16×16、32×32）绘制、整数倍最近邻缩放、避免平滑模糊；请把结果交给用户看并说明还能怎么调，不要宣称“最终定稿”。\n"
+	p += "- 图片与像素素材：用 image_info 查看、image_edit 修改。结果会在对话区显示可编辑预览（用户能直接涂改并写回原文件），完整像素画板在顶栏「画板」。像素工作要按真实像素尺寸（如 16×16、32×32）绘制、整数倍最近邻缩放、避免平滑模糊；请把结果交给用户看并说明还能怎么调，不要宣称“最终定稿”。\n"
 	p += "- 配乐：先 music_get_pattern 看现状，再用 music_set_pattern 改；对话区内嵌钢琴卷帘可直接点格/拖动/长按删除，顶栏「配乐」是触控轨道编辑器（Main 主旋律与乐段 1..N 旋律统一轨道行、按住拖入、长按打开卷帘、最多 8 轨、16–2048 自由步无小节机制、完整 MIDI 0–127 音域 + 音域拖动条 + 鼓组 16 件、21 种旋律音色 + 采样器、和弦类型、声像/延迟/低通/音量/主音量、每轨效果链 reverb/drive/crush/chorus/comp/hp 与主效果、摇摆/时值/力度/移调、基础鼓点、单音试听、撤销重做、导入 MIDI；属性抽屉自下向上展开不挡右侧视野）。需要文件时用 music_export_wav（44.1k 立体声、带 smpl 循环块；song=true 按编排导整首）或 music_export_midi（多轨）。编曲保持简洁、有记忆点、能无缝循环；旋律至少 32 步一句，鼓组可用 kick/snare/hat/openhat/clap/tom/rim/cowbell/shaker/crash/ride/clave/woodblock/conga/zap/sub808；8bit 风格可用 pulse25/pulse12/triangle/square/lead/chipbass/noise + crush 降位效果；配乐工作台点「新建」可选标准工程或 8bit 简化工程（mode=chip，只留芯片音色与失真/降位/高通，其它功能隐藏）。\n"
 	p += "- 用户从画板底部箭头把图片发给你时，先用 image_info 查看该文件，再按用户说明处理。\n"
 	if app.config_store.get_plugin_enabled("blockout3d"):

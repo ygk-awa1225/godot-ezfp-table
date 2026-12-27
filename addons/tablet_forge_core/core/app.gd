@@ -23,6 +23,7 @@ const PaperScene = preload("res://addons/tablet_forge_core/core/paper_scene.gd")
 const SkillsLibrary = preload("res://addons/tablet_forge_core/core/skills_library.gd")
 const SfxLibrary = preload("res://addons/tablet_forge_core/core/sfx_library.gd")
 const LevelStore = preload("res://addons/tablet_forge_core/core/level_store.gd")
+const Updater = preload("res://addons/tablet_forge_core/core/updater.gd")
 const NamespaceRegistry = preload("res://addons/tablet_forge_core/core/namespace_registry.gd")
 const ToolRegistry = preload("res://addons/tablet_forge_core/core/tools.gd")
 const AgentLoop = preload("res://addons/tablet_forge_core/core/agent.gd")
@@ -36,6 +37,8 @@ signal open_tool(kind: String, payload: Dictionary)
 signal focus_panel_requested(tab: String)
 signal ui_scale_changed
 signal ui_font_changed
+## 在线更新状态变化（设置页「安装更新」与各插件共用同一份进度）。
+signal update_state_changed(info: Dictionary)
 
 var host: Node
 var project_root: String = ""
@@ -55,6 +58,7 @@ var blockout3d
 var sfx
 var levels
 var namespaces
+var updater
 var pixel_scene
 var paper_scene
 var skills
@@ -138,6 +142,7 @@ func dispose() -> void:
 	pixel_scene = null
 	paper_scene = null
 	skills = null
+	updater = null
 
 
 func _init(p_host: Node) -> void:
@@ -168,9 +173,15 @@ func _init(p_host: Node) -> void:
 	pixel_scene = PixelScene.new(project_root)
 	paper_scene = PaperScene.new(project_root)
 	skills = SkillsLibrary.new(project_root)
+	updater = Updater.new(self)
+	updater.state_changed.connect(_on_updater_state)
 	tools = ToolRegistry.new(self)
 	agent = AgentLoop.new(self)
 	agent.load_or_create()
+
+
+func _on_updater_state(info: Dictionary) -> void:
+	update_state_changed.emit(info)
 
 
 func set_editor_callbacks(on_scan: Callable, on_reload_scene: Callable, on_settings_changed: Callable) -> void:

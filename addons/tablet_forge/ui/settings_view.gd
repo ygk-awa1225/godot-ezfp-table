@@ -26,6 +26,7 @@ const SECTIONS := [
 	["vcmds", "虚拟命令"],
 	["mcp", "MCP"],
 	["import", "资源导入"],
+	["update", "安装更新"],
 	["about", "关于"]
 ]
 
@@ -88,6 +89,16 @@ var vcmd_perm_checks: Dictionary = {}
 var vcmd_list_box: VBoxContainer
 var vcmd_form_title: Label
 
+# 安装更新
+var up_repo_edit: LineEdit
+var up_branch_edit: LineEdit
+var up_status_lbl: Label
+var up_detail_lbl: Label
+var up_check_btn: Button
+var up_install_btn: Button
+var up_cancel_btn: Button
+var up_install_confirm: ConfirmationDialog
+
 # 导入
 var imp_url: LineEdit
 var imp_dest: LineEdit
@@ -124,6 +135,10 @@ func build(p_app) -> void:
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(content)
 	app.mcp.changed.connect(_on_mcp_changed)
+	if not app.update_state_changed.is_connected(_on_update_state):
+		app.update_state_changed.connect(_on_update_state)
+	if app.updater != null and not app.updater.progress.is_connected(_on_update_progress):
+		app.updater.progress.connect(_on_update_progress)
 	_set_section("models")
 
 
@@ -143,6 +158,7 @@ func _rebuild() -> void:
 	scroll.scroll_vertical = 0
 	match section:
 		"models": _build_models()
+		"update": _build_update()
 		"prompt": _build_prompt()
 		"limits": _build_limits()
 		"security": _build_security()
@@ -1228,7 +1244,18 @@ func _build_background() -> void:
 	sc_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	scale_row.add_child(sc_lbl)
 	var scale_vals := [0.0, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.7, 2.0]
-	var scale_names := ["自动（触屏 130% / 桌面 100%）", "80%", "90%", "100%", "110%", "120%", "130%", "140%", "150%", "170%", "200%"]
+	# 档位填的是「界面大小倍数」，实际生效倍数 = 倍数 × UIKit.SCALE_BASE（默认 2 倍基准），
+	# 所以这里显示的是最终生效的百分比，避免和界面真实大小对不上。
+	var scale_names: Array[String] = []
+	for sv in scale_vals:
+		var factor: float = 1.0 if float(sv) <= 0.01 else float(sv)
+		var pct: int = int(round(factor * 100.0 * UIKit.SCALE_BASE))
+		if float(sv) <= 0.01:
+			scale_names.append("自动（桌面 %d%% / 触屏 %d%%）" % [int(round(1.0 * 100.0 * UIKit.SCALE_BASE)), int(round(1.3 * 100.0 * UIKit.SCALE_BASE))])
+		elif absf(float(sv) - 1.0) < 0.01:
+			scale_names.append("%d%%（默认）" % pct)
+		else:
+			scale_names.append("%d%%" % pct)
 	var scale_opt := UIKit.option_button()
 	scale_opt.custom_minimum_size = Vector2(220, 40)
 	for i in range(scale_vals.size()):
@@ -1367,6 +1394,202 @@ func on_shown() -> void:
 
 
 # ===========================================================================
+# 安装更新（从仓库检查版本并把 addons/ 覆盖安装到当前工程）
+# ===========================================================================
+
+func _build_update() -> void:
+	_section_intro("安装更新", "填好像素工坊的仓库地址后，「检查更新」对比仓库 VERSION，「安装更新」自动从仓库把 addons/ 覆盖安装到当前工程（覆盖前自动备份，失败自动回滚）。")
+	if app.updater == null:
+		content.add_child(UIKit.label("更新模块未就绪：请在 项目设置 → 插件 里启用「像素工坊核心」。", 12, UIKit.DANGER, true))
+		return
+	up_repo_edit = UIKit.line_edit("https://github.com/账号/仓库名，或 owner/repo（也支持 gitee.com）")
+	up_repo_edit.text = app.updater.repo()
+	up_repo_edit.custom_minimum_size = Vector2(0, 44)
+	up_repo_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	up_repo_edit.text_submitted.connect(func(t: String): _on_update_save_repo(t))
+	var open_b := UIKit.button("打开仓库页", "ghost", true)
+	open_b.pressed.connect(_on_update_open_repo)
+	var row1 := UIKit.hbox(8)
+	row1.add_child(up_repo_edit)
+	row1.add_child(open_b)
+	content.add_child(row1)
+
+	up_branch_edit = UIKit.line_edit("留空 = 自动探测 main / master / dev / develop")
+	up_branch_edit.text = app.updater.branch()
+	up_branch_edit.custom_minimum_size = Vector2(0, 44)
+	up_branch_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	up_branch_edit.text_submitted.connect(func(t: String): _on_update_save_branch(t))
+	var row1b := UIKit.hbox(8)
+	row1b.add_child(up_branch_edit)
+	var save_b := UIKit.button("保存地址", "secondary", true)
+	save_b.pressed.connect(func(): _on_update_save_repo(up_repo_edit.text))
+	row1b.add_child(save_b)
+	content.add_child(row1b)
+
+	var btns := UIKit.flow(8, 6)
+	up_check_btn = UIKit.button("检查更新", "secondary", true)
+	up_check_btn.custom_minimum_size = Vector2(110, 42)
+	up_check_btn.pressed.connect(_on_update_check)
+	btns.add_child(up_check_btn)
+	up_install_btn = UIKit.button("安装更新", "primary", true)
+	up_install_btn.custom_minimum_size = Vector2(120, 42)
+	up_install_btn.pressed.connect(_on_update_install)
+	btns.add_child(up_install_btn)
+	up_cancel_btn = UIKit.button("取消", "ghost", true)
+	up_cancel_btn.pressed.connect(func(): app.updater.cancel())
+	btns.add_child(up_cancel_btn)
+	var reload_b := UIKit.button("重新载入工程", "secondary", true)
+	reload_b.tooltip_text = "覆盖脚本 / plugin.cfg 之后必须重新载入才会生效"
+	reload_b.pressed.connect(_on_update_reload)
+	btns.add_child(reload_b)
+	var back_b := UIKit.button("打开备份目录", "ghost", true)
+	back_b.pressed.connect(_on_update_open_backup)
+	btns.add_child(back_b)
+	content.add_child(btns)
+
+	up_status_lbl = UIKit.label("", 13, UIKit.TEXT, true)
+	up_status_lbl.custom_minimum_size = Vector2(0, 0)
+	content.add_child(up_status_lbl)
+	up_detail_lbl = UIKit.label("", 11, UIKit.MUTED, true)
+	content.add_child(up_detail_lbl)
+	content.add_child(UIKit.hline())
+	content.add_child(UIKit.label(
+		"更新范围只有仓库里的 addons/（六个插件目录），不会动你的游戏工程文件；被覆盖的原文件先备份到 user://tablet_forge/update_backup/。\n平板端（Android / 鸿蒙）需要工程目录可写（自编译模板 + 外置存储授权）才能落盘，写不进去时会明确报错。\n地址与开关都保存在 res://.tablet_forge/config.json 的 update 段，四个顶栏插件与 AI 助手共用同一份。",
+		11, UIKit.FAINT, true))
+	_sync_update_ui()
+
+
+func _on_update_save_repo(t: String) -> void:
+	if app.updater == null:
+		return
+	var err: String = app.updater.set_repo(t)
+	if err != "":
+		notify.emit(err)
+		return
+	notify.emit("仓库地址已保存")
+	if up_branch_edit != null and is_instance_valid(up_branch_edit):
+		app.updater.set_branch(up_branch_edit.text)
+	_sync_update_ui()
+
+
+func _on_update_save_branch(t: String) -> void:
+	if app.updater != null:
+		app.updater.set_branch(t)
+		notify.emit("分支已保存")
+		_sync_update_ui()
+
+
+func _on_update_check() -> void:
+	if app.updater == null:
+		return
+	app.updater.check()
+	_sync_update_ui()
+
+
+func _on_update_install() -> void:
+	if app.updater == null:
+		return
+	if up_install_confirm == null:
+		up_install_confirm = ConfirmationDialog.new()
+		up_install_confirm.title = "确认从仓库安装更新"
+		up_install_confirm.ok_button_text = "备份并安装"
+		up_install_confirm.cancel_button_text = "取消"
+		up_install_confirm.confirmed.connect(_do_update_install)
+		add_child(up_install_confirm)
+	var i: Dictionary = app.updater.last
+	if str(i.get("remote", "")) == "":
+		notify.emit("先点「检查更新」拿到仓库版本")
+		return
+	if not bool(i.get("has_update", false)):
+		notify.emit("已经是最新版本，无需安装")
+		return
+	up_install_confirm.dialog_text = "将从仓库 %s（分支 %s）覆盖安装到当前工程：\n%s → %s\n\n被替换的文件先备份到 user://tablet_forge/update_backup/，中途失败自动回滚；只动 addons/ 目录，装完需要重新载入工程。" % [str(i.get("repo", "")), str(i.get("ref", "")), Version.text(), "v" + str(i.get("remote", ""))]
+	up_install_confirm.popup_centered()
+
+
+func _do_update_install() -> void:
+	app.updater.install()
+	_sync_update_ui()
+	notify.emit("开始从仓库安装更新，进度见本页")
+
+
+func _on_update_open_repo() -> void:
+	var raw := ""
+	if up_repo_edit != null and is_instance_valid(up_repo_edit):
+		raw = up_repo_edit.text.strip_edges()
+	if raw == "":
+		raw = app.updater.repo()
+	var url: String = app.updater.page_url(raw)
+	if url == "":
+		notify.emit("仓库地址不可用：填 owner/repo 或完整的 GitHub / Gitee 仓库页链接")
+		return
+	OS.shell_open(url)
+
+
+func _on_update_open_backup() -> void:
+	var d := OS.get_user_data_dir().path_join("tablet_forge/update_backup")
+	if DirAccess.open(d) == null:
+		notify.emit("还没有备份目录（安装过一次更新后自动生成）")
+		return
+	OS.shell_open(d)
+
+
+func _on_update_reload() -> void:
+	# EditorInterface 只在编辑器里存在（预设脚本以普通场景跑视图时没有）
+	if not Engine.is_editor_hint() or not OS.has_feature("editor"):
+		notify.emit("请在 Godot 编辑器里手动 项目 → 重新载入当前工程")
+		return
+	if not EditorInterface.has_method("restart_editor"):
+		notify.emit("当前 Godot 版本不支持自动重启，请手动 项目 → 重新载入当前工程")
+		return
+	EditorInterface.restart_editor(true)
+
+
+func _on_update_state(info: Dictionary) -> void:
+	_sync_update_ui()
+
+
+func _on_update_progress(done: int, total: int, path: String) -> void:
+	if up_detail_lbl == null or not is_instance_valid(up_detail_lbl):
+		return
+	up_detail_lbl.text = "已写入 %d/%d · %s" % [done, total, path]
+
+
+func _sync_update_ui() -> void:
+	if app == null or app.updater == null:
+		return
+	var i: Dictionary = app.updater.last
+	var local: String = Version.text()
+	var remote := str(i.get("remote", ""))
+	var checking := bool(i.get("checking", false))
+	var err := str(i.get("error", ""))
+	var head: String
+	if checking:
+		head = "正在处理：%s" % str(i.get("note", "请稍候…"))
+	elif err != "":
+		head = "失败：" + err
+	elif remote == "":
+		head = "当前版本 %s · 还没有检查过仓库" % local
+	elif bool(i.get("has_update", false)):
+		head = "当前 %s → 仓库 %s（分支 %s）· 可以安装" % [local, remote, str(i.get("ref", ""))]
+	else:
+		head = "当前 %s · 仓库已是最新（%s）" % [local, remote]
+	if bool(i.get("installed", false)):
+		head += "\n" + str(i.get("note", ""))
+	if up_status_lbl != null and is_instance_valid(up_status_lbl):
+		up_status_lbl.text = head
+		var col: Color = UIKit.DANGER if err != "" else (UIKit.ACCENT if bool(i.get("has_update", false)) else UIKit.MUTED)
+		up_status_lbl.add_theme_color_override("font_color", col)
+	if up_detail_lbl != null and is_instance_valid(up_detail_lbl):
+		var note := str(i.get("note_text", ""))
+		up_detail_lbl.text = note if note != "" else str(i.get("note", ""))
+	if up_install_btn != null and is_instance_valid(up_install_btn):
+		up_install_btn.disabled = checking or not bool(i.get("has_update", false))
+	if up_check_btn != null and is_instance_valid(up_check_btn):
+		up_check_btn.disabled = checking
+
+
+# ===========================================================================
 # 关于
 # ===========================================================================
 
@@ -1405,6 +1628,10 @@ func _build_about() -> void:
 
 
 	var btns := UIKit.flow(8, 6)
+	var up_btn := UIKit.button("检查 / 安装更新", "secondary", true)
+	up_btn.tooltip_text = "从仓库拉取最新版 addons/ 覆盖安装"
+	up_btn.pressed.connect(func(): _set_section("update"))
+	btns.add_child(up_btn)
 	var lic_btn := UIKit.button("打开 LICENSE 文件", "secondary", true)
 	lic_btn.pressed.connect(func():
 		var p := ProjectSettings.globalize_path("res://addons/tablet_forge/LICENSE")
@@ -1415,6 +1642,8 @@ func _build_about() -> void:
 	)
 	btns.add_child(lic_btn)
 	content.add_child(btns)
+	if app.updater != null and bool(app.updater.last.get("installed", false)):
+		content.add_child(UIKit.label("上次安装更新：%s" % str(app.updater.last.get("note", "")), 12, UIKit.ACCENT, true))
 
 	content.add_child(UIKit.hline())
 	content.add_child(UIKit.label("数据位置", 13, UIKit.TEXT))

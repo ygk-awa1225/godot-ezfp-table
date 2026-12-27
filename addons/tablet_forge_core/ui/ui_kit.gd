@@ -39,12 +39,24 @@ const FONT_BASE := 14
 const FONT_MD := 16
 const FONT_LG := 20
 
-## 全局界面缩放（设置 → 后台与界面 → 界面大小）：1.0 = 100%，触屏/Android 自动模式默认 130%。
-static var ui_scale: float = 1.0
+## 全局界面缩放（设置 → 后台与界面 → 界面大小）。
+## 默认基准 SCALE_BASE = 1.5（比原始设计大一半；原来只做三成折扣时 2.0 仍然偏大，这里全量变换后用 1.5）：这是尺寸换算的唯一入口（sc / fs / style / apply_tree 全部走 ui_scale），
+## 设置页填写的倍数只作为这个基准的系数（基准 1.0 → 实际 200%，触屏自动 1.3 → 实际 260%），
+## 不再依赖设置里的默认值，因此四个主屏幕 + AI 面板 + 弹窗 + 自绘控件一起放大，不会出现局部没跟着变的情况。
+const SCALE_BASE := 1.5
+const SCALE_MIN := 0.9
+const SCALE_MAX := 4.8
+## 生效后的最终缩放系数；未经 set_ui_scale 时即为 2 倍基准，保证任何调用顺序下界面都是放大的。
+static var ui_scale: float = SCALE_BASE
+## UIKit.style() 造出的样式盒登记表（弱引用 + 基准圆角/描边/内边距），界面大小变化时整体重算。
+static var _sb_bases: Array = []
 
 
 static func set_ui_scale(s: float) -> void:
-	ui_scale = clampf(s, 0.6, 2.4)
+	var raw: float = SCALE_BASE if s <= 0.01 else s * SCALE_BASE
+	ui_scale = clampf(raw, SCALE_MIN, SCALE_MAX)
+	_rescale_styleboxes()
+	_rescale_theme()
 
 
 ## 触屏设备（华为 / 鸿蒙 / 安卓平板）上，部分定制系统不会在输入框获得焦点时自动弹出软键盘。
@@ -95,13 +107,15 @@ static func fs(base_size: int) -> int:
 static func apply_tree(root: Node, scale_mul: float = -1.0) -> void:
 	if root == null or not is_instance_valid(root):
 		return
-	var mul: float = ui_scale if scale_mul <= 0.0 else clampf(scale_mul, 0.5, 2.4)
+	var mul: float = ui_scale if scale_mul <= 0.0 else clampf(scale_mul, SCALE_MIN * 0.4, SCALE_MAX)
 	if scale_mul > 0.0:
 		root.set_meta("_ui_scale_group", mul)
 	_apply_node(root, mul)
 
 
-static func _apply_node(n: Node, mul: float = ui_scale) -> void:
+static func _apply_node(n: Node, mul: float = -1.0) -> void:
+	if mul < 0.0:
+		mul = ui_scale
 	if n is Control:
 		var c := n as Control
 		if c.has_meta("_fs_base"):
@@ -118,22 +132,34 @@ static func _apply_node(n: Node, mul: float = ui_scale) -> void:
 		else:
 			base_cms = c.custom_minimum_size
 			c.set_meta("_cms_base", base_cms)
-		# 布局尺寸温和放大：字号按 mul 全量放大，但控件最小尺寸/间距只放大约 1/3，
-		# 避免高缩放（130%~200%）下所有控件累加后超出屏幕、底部按钮点不到。
-		var layout_mul: float = 1.0 + (mul - 1.0) * 0.3
-		# 只放大高度，不放大宽度：停靠面板/侧栏宽度由编辑器决定，横向再乘缩放会直接把按钮和文字挤出屏幕。
-		c.custom_minimum_size = Vector2(base_cms.x, round(base_cms.y * layout_mul))
+		# 字号与控件盒同步全量放大：宽度 + 高度都按 mul 走，不再打三成折扣。
+		# 之前只放大高度、且放大不足，导致 200% 下文字被切、横向内容铺不满（界面覆盖不全）。
+		c.custom_minimum_size = Vector2(round(base_cms.x * mul), round(base_cms.y * mul))
 		var cbase: Dictionary
 		if c.has_meta("_const_base"):
 			cbase = c.get_meta("_const_base")
 		else:
 			cbase = {}
-			for cname in ["separation", "h_separation", "v_separation", "margin_left", "margin_right", "margin_top", "margin_bottom"]:
+			for cname in ["separation", "h_separation", "v_separation", "margin_left", "margin_right", "margin_top", "margin_bottom", "icon_size", "outline_size"]:
 				if c.has_theme_constant_override(cname):
 					cbase[cname] = c.get_theme_constant(cname)
 			c.set_meta("_const_base", cbase)
 		for cname2 in cbase.keys():
-			c.add_theme_constant_override(str(cname2), int(round(float(cbase[cname2]) * layout_mul)))
+			c.add_theme_constant_override(str(cname2), int(round(float(cbase[cname2]) * mul)))
+		# 锚点悬浮层（缩放条 / 吐司 / 开发页浮层）用 offset_* 定位：这些数值也是设计值，
+		# 不跟着放大的话 2 倍基准下浮层会盖住内容或缩在一角（界面变换不全）。
+		var obase: Vector4
+		if c.has_meta("_ofs_base"):
+			obase = c.get_meta("_ofs_base")
+		else:
+			obase = Vector4(c.offset_left, c.offset_top, c.offset_right, c.offset_bottom)
+			c.set_meta("_ofs_base", obase)
+		var fits_parent: bool = absf(obase.x) < 0.01 and absf(obase.y) < 0.01 and absf(obase.z) < 0.01 and absf(obase.w) < 0.01
+		if not fits_parent:
+			c.offset_left = round(obase.x * mul)
+			c.offset_top = round(obase.y * mul)
+			c.offset_right = round(obase.z * mul)
+			c.offset_bottom = round(obase.w * mul)
 		if c.has_method("on_ui_scale_changed"):
 			c.call("on_ui_scale_changed")
 	for ch in n.get_children():
@@ -265,6 +291,7 @@ static func set_font_pack(pack: String, file_path: String = "") -> bool:
 static func cleanup_static() -> void:
 	_font = null
 	_font_theme = null
+	_sb_bases = []
 
 
 ## 当前生效字体（内置默认时为 null，控件走引擎默认字体）。
@@ -273,6 +300,7 @@ static func current_font() -> Font:
 
 
 ## 共享主题资源：字体 + 滚动条 + 弹窗/Tooltip/菜单。挂到插件根控件后整棵子树都使用同一套视觉。
+## 尺寸相关的项走 _apply_theme_metrics，界面大小变化时会就地重算（控件持有的是同一个 Theme）。
 static func font_theme_resource() -> Theme:
 	if _font_theme == null:
 		var t := Theme.new()
@@ -289,7 +317,6 @@ static func font_theme_resource() -> Theme:
 			t.set_stylebox("grabber_pressed", bar, grab_hot)
 		t.set_stylebox("panel", "TooltipPanel", style(CARD3, 8, BORDER, 1, Vector4(10, 6, 10, 6)))
 		t.set_color("font_color", "TooltipLabel", TEXT)
-		t.set_font_size("font_size", "TooltipLabel", 12)
 		t.set_stylebox("panel", "PopupMenu", style(CARD, 10, BORDER, 1, Vector4(6, 6, 6, 6)))
 		t.set_stylebox("hover", "PopupMenu", style(ACCENT_BG, 6, ACCENT_BORDER, 1, Vector4(8, 4, 8, 4)))
 		t.set_stylebox("focus", "PopupMenu", style(Color(0, 0, 0, 0), 6, ACCENT, 1, Vector4(0, 0, 0, 0)))
@@ -297,10 +324,23 @@ static func font_theme_resource() -> Theme:
 		t.set_color("font_hover_color", "PopupMenu", ACCENT)
 		t.set_color("font_disabled_color", "PopupMenu", FAINT)
 		t.set_color("font_accelerator_color", "PopupMenu", MUTED)
-		t.set_font_size("font_size", "PopupMenu", 13)
 		t.set_stylebox("panel", "PopupPanel", style(CARD, 10, BORDER, 1, Vector4(4, 4, 4, 4)))
+		_apply_theme_metrics(t)
 		_font_theme = t
 	return _font_theme
+
+
+## 主题里的字号与描边（与缩放有关的部分）：Tooltip / 菜单文字随界面大小一起变。
+static func _apply_theme_metrics(t: Theme) -> void:
+	t.set_font_size("font_size", "TooltipLabel", fs(FONT_SM))
+	t.set_font_size("font_size", "PopupMenu", fs(FONT_BASE - 1))
+	for pname in ["PopupMenu", "PopupPanel", "TooltipPanel"]:
+		t.set_constant("border_width", pname, maxi(1, int(round(1.0 * ui_scale))))
+
+
+static func _rescale_theme() -> void:
+	if _font_theme != null and is_instance_valid(_font_theme):
+		_apply_theme_metrics(_font_theme)
 
 
 ## 把字体主题挂到控件树根部（子树继承），并让所有自绘控件重绘一次。
@@ -350,21 +390,56 @@ static func set_button_icon(_b: Button, _alias: String, _color: Color = Color.TR
 static func style(bg: Color, radius: int = 10, border_color: Color = Color(0, 0, 0, 0), border_width: int = 0, margins: Vector4 = Vector4(14, 10, 14, 10)) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
-	sb.corner_radius_top_left = radius
-	sb.corner_radius_top_right = radius
-	sb.corner_radius_bottom_left = radius
-	sb.corner_radius_bottom_right = radius
 	sb.border_color = border_color
-	sb.border_width_left = border_width
-	sb.border_width_right = border_width
-	sb.border_width_top = border_width
-	sb.border_width_bottom = border_width
-	sb.content_margin_left = margins.x
-	sb.content_margin_top = margins.y
-	sb.content_margin_right = margins.z
-	sb.content_margin_bottom = margins.w
 	sb.anti_aliasing = true
+	# 登记基准值（弱引用），界面大小变化时统一重算圆角 / 内边距 / 描边宽度。
+	_sb_bases.append({"ref": weakref(sb), "radius": radius, "border": border_width, "margins": margins})
+	_apply_stylebox(sb, radius, border_width, margins, ui_scale)
+	if _sb_bases.size() > 4000:
+		_rescale_styleboxes()
 	return sb
+
+
+## 只在创建时按当前缩放落一次值；后续改「界面大小」由 _rescale_styleboxes 从基准值重算，不会叠乘。
+static func _apply_stylebox(sb: StyleBoxFlat, radius: int, border_width: int, margins: Vector4, mul: float) -> void:
+	var r: int = int(round(float(radius) * mul))
+	sb.corner_radius_top_left = r
+	sb.corner_radius_top_right = r
+	sb.corner_radius_bottom_left = r
+	sb.corner_radius_bottom_right = r
+	sb.content_margin_left = round(margins.x * mul)
+	sb.content_margin_top = round(margins.y * mul)
+	sb.content_margin_right = round(margins.z * mul)
+	sb.content_margin_bottom = round(margins.w * mul)
+	if border_width > 0:
+		var bw: int = maxi(1, int(round(float(border_width) * mul)))
+		sb.border_width_left = bw
+		sb.border_width_right = bw
+		sb.border_width_top = bw
+		sb.border_width_bottom = bw
+
+
+## 把全部已登记的 StyleBoxFlat 按当前 ui_scale 重画一遍（同时回收已释放的样式盒）。
+static func _rescale_styleboxes() -> void:
+	var keep: Array = []
+	for e in _sb_bases:
+		var sb: StyleBoxFlat = (e["ref"] as WeakRef).get_ref()
+		if sb == null or not is_instance_valid(sb):
+			continue
+		_apply_stylebox(sb, int(e["radius"]), int(e["border"]), e["margins"], ui_scale)
+		keep.append(e)
+	_sb_bases = keep
+
+
+## 自定义（非 UIKit.style 创建）样式盒也可以登记基准值，供界面大小变化时重算。
+static func track_stylebox(sb: StyleBoxFlat, radius: int = 0, border_width: int = 0, margins: Vector4 = Vector4(0, 0, 0, 0)) -> void:
+	if sb == null:
+		return
+	_sb_bases.append({"ref": weakref(sb), "radius": radius, "border": border_width, "margins": margins})
+
+
+static func cleanup_styleboxes() -> void:
+	_sb_bases = []
 
 
 static func panel(bg: Color = CARD, radius: int = 12, border_color: Color = BORDER, border_width: int = 1, margins: Vector4 = Vector4(14, 12, 14, 12)) -> PanelContainer:
