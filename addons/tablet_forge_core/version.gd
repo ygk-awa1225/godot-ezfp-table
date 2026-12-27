@@ -6,7 +6,7 @@
 extends RefCounted
 ## 像素工坊统一版本信息：共享内核、AI 助手与四个顶栏插件共用同一个版本号。
 
-const VERSION := "0.3.0.2612271741"
+const VERSION := "0.4.0.2612271750"
 const NAME := "Pixel Forge"
 const DISPLAY_NAME := "像素工坊"
 

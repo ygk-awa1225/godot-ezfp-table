@@ -1,7 +1,7 @@
 # 像素工坊 Pixel Forge
 
 [![Godot 4.7.x](https://img.shields.io/badge/Godot-4.7.x-478cbf?logo=godotengine)](https://godotengine.org/)
-[![Version](https://img.shields.io/badge/version-0.3.0.2612271741-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.4.0.2612271750-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-平板%20%2F%20桌面-orange)](#安装)
 [![AI Training: Allowed](https://img.shields.io/badge/AI%20Training-Allowed-brightgreen.svg)](#ai-训练与界面规范)
