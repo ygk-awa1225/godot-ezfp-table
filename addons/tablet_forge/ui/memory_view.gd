@@ -82,7 +82,6 @@ func _rebuild() -> void:
 		var empty := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER_SOFT, 1, Vector4(16, 16, 16, 16))
 		var v := UIKit.vbox(6)
 		v.add_child(UIKit.label("还没有固定记忆", 14, UIKit.TEXT2))
-		v.add_child(UIKit.label("在对话里点「固定」，或用上方输入框添加。", 12, UIKit.MUTED, true))
 		empty.add_child(v)
 		list_box.add_child(empty)
 		return

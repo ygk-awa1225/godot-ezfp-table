@@ -18,7 +18,7 @@ signal config_changed
 
 const SECTIONS := [
 	["models", "模型与计费"],
-	["prompt", "默认注入"],
+	["prompt", "系统注入"],
 	["limits", "预算/上下文"],
 	["background", "全部插件"],
 	["security", "权限与高危"],
@@ -170,16 +170,16 @@ func _field_row(label_text: String, field: Control, hint: String = "") -> void:
 
 
 # ===========================================================================
-# 默认注入（每轮系统提示固定追加的句子）
+# 系统注入（每轮系统提示固定追加的句子）
 # ===========================================================================
 
 func _build_prompt() -> void:
-	_section_intro("默认注入", "这里填写的句子会作为「默认注入」随每轮系统提示交给 AI，适合写长期有效的做事方式、输出格式或项目纪律。每行一条，空行会忽略；最多 40 条、每条 500 字。固定记忆与项目主要内容请分别在「记忆」页和顶栏「开发 → 项目」页维护。")
+	_section_intro("系统注入", "每行一条，最多 40 条、每条 500 字。")
 	var cur: Array = app.config_store.config.get("prompt", {}).get("injected_sentences", [])
 	if typeof(cur) != TYPE_ARRAY:
 		cur = []
 	prompt_edit = TextEdit.new()
-	prompt_edit.placeholder_text = "每行一条默认注入句子，例如：\n每次回复先给结论，再给必要的步骤。\n改动前先读相关文件，不要凭记忆猜代码。"
+	prompt_edit.placeholder_text = "每行一条系统注入句子，例如：\n每次回复先给结论，再给必要的步骤。\n改动前先读相关文件，不要凭记忆猜代码。"
 	prompt_edit.custom_minimum_size = Vector2(0, 180)
 	prompt_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	prompt_edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
@@ -187,7 +187,7 @@ func _build_prompt() -> void:
 	UIKit.hook_virtual_keyboard(prompt_edit)
 	content.add_child(prompt_edit)
 	var btns := UIKit.flow(8, 6)
-	var save_btn := UIKit.button("保存默认注入", "primary", true)
+	var save_btn := UIKit.button("保存系统注入", "primary", true)
 	save_btn.pressed.connect(_save_prompt)
 	btns.add_child(save_btn)
 	var reset_btn := UIKit.button("恢复内置示例", "ghost", true)
@@ -195,7 +195,7 @@ func _build_prompt() -> void:
 		var def: Array = ConfigStore.default_config().get("prompt", {}).get("injected_sentences", [])
 		if prompt_edit != null and is_instance_valid(prompt_edit):
 			prompt_edit.text = _prompt_join(def)
-		notify.emit("已填入内置示例，点「保存默认注入」后生效")
+		notify.emit("已填入内置示例，点「保存系统注入」后生效")
 	)
 	btns.add_child(reset_btn)
 	var clear_btn := UIKit.button("清空", "ghost", true)
@@ -207,7 +207,7 @@ func _build_prompt() -> void:
 	content.add_child(btns)
 	prompt_status = UIKit.label("当前生效 %d 条。" % cur.size(), 11, UIKit.FAINT, true)
 	content.add_child(prompt_status)
-	content.add_child(UIKit.label("注入位置：系统提示末尾的「默认注入」小节。修改保存后下一轮对话立即生效；与硬性规则冲突时以硬性规则为准。", 11, UIKit.FAINT, true))
+	content.add_child(UIKit.label("随每轮系统提示注入；与硬性规则冲突时以硬性规则为准。", 11, UIKit.ACCENT, true))
 
 
 func _prompt_join(arr: Array) -> String:
@@ -240,7 +240,7 @@ func _save_prompt() -> void:
 		prompt_status.text = "当前生效 %d 条。" % lines.size()
 	if prompt_edit != null and is_instance_valid(prompt_edit):
 		prompt_edit.text = _prompt_join(lines)
-	notify.emit("默认注入已保存（%d 条），下一轮对话起生效" % lines.size())
+	notify.emit("系统注入已保存（%d 条），下一轮对话起生效" % lines.size())
 	config_changed.emit()
 
 
@@ -249,7 +249,7 @@ func _save_prompt() -> void:
 # ===========================================================================
 
 func _build_models() -> void:
-	_section_intro("模型与计费", "OpenAI 兼容接口；省钱代理可指向本地 Ollama 或其他模型。单价仅用于本地估算，请按账单校准。")
+	_section_intro("模型与计费", "OpenAI 兼容接口；单价仅用于本地估算。")
 	var profiles: Dictionary = app.config_store.config.get("providers", {}).get("profiles", {})
 	m_profile_ids = profiles.keys()
 	var pick := UIKit.flow(8, 6)
@@ -276,7 +276,7 @@ func _build_models() -> void:
 	content.add_child(m_status)
 	content.add_child(UIKit.hline())
 	content.add_child(UIKit.label("省钱代理（只读子任务）", 14, UIKit.TEXT))
-	content.add_child(UIKit.label("开启后，主模型能把检索、摘要、草稿交给本地 Ollama 等第二个模型，自己只做决策与编辑。省钱代理只有项目内只读权限，不能写文件、访问项目外或调用 MCP。", 12, UIKit.MUTED, true))
+	content.add_child(UIKit.label("只读子任务交给第二个模型。", 12, UIKit.MUTED, true))
 	m_helper_check = UIKit.check_box("启用省钱代理（ask_helper 工具）", bool(app.config_store.config.get("helper", {}).get("enabled", true)))
 	content.add_child(m_helper_check)
 	var hp := UIKit.flow(8, 6)
@@ -298,7 +298,7 @@ func _build_models() -> void:
 	m_currency = UIKit.line_edit("$")
 	m_currency.text = app.config_store.currency()
 	m_currency.max_length = 4
-	_field_row("计费显示符号", m_currency, "所有配置的价格都按这个币种填写和显示，例如 $ 或 ¥。混用币种时请自行换算统一。")
+	_field_row("计费显示符号", m_currency, "例如 $ 或 ¥。")
 
 
 func _on_model_profile_selected(idx: int) -> void:
@@ -326,12 +326,23 @@ func _populate_model_form(pid: String) -> void:
 	m_model = UIKit.line_edit("模型 ID，例如 deepseek-flash")
 	m_model.text = str(profile.get("model", ""))
 	_add_form_v(form, "模型 ID", m_model)
-	m_key = UIKit.line_edit("sk-…（留空保持现有 Key 不变）", true)
+	m_key = UIKit.line_edit("粘贴 API Key（如 sk-…），留空保持现有 Key 不变", false)
 	_add_form_v(form, "API Key", m_key)
 	var ref := str(profile.get("api_key_ref", ""))
-	var has_key: bool = ref != "" and str(app.config_store.get_secret(ref)) != ""
-	m_key_hint = UIKit.label(("已保存 Key（%s）；留空保持不变。" % ref) if has_key else ("此配置不需要 Key（本地服务）" if not bool(profile.get("require_key", false)) else "尚未保存 Key"), 11, UIKit.FAINT, true)
+	var saved_secret: String = str(app.config_store.get_secret(ref)) if ref != "" else ""
+	var has_key: bool = ref != "" and saved_secret != ""
+	var default_hint: String = ("已保存 Key：%s（%d 位，已生效）；留空保持不变" % [_mask_secret(saved_secret), saved_secret.length()]) if has_key else ("此配置不需要 Key（本地服务）" if not bool(profile.get("require_key", false)) else "尚未保存 Key：粘贴后点下方「保存模型与计费」立即生效")
+	m_key_hint = UIKit.label(default_hint, 11, UIKit.FAINT, true)
 	form.add_child(m_key_hint)
+	m_key.text_changed.connect(func(t: String):
+		if m_key_hint == null or not is_instance_valid(m_key_hint):
+			return
+		var s := t.strip_edges()
+		if s == "":
+			m_key_hint.text = default_hint
+		else:
+			m_key_hint.text = "已填写 %d 位（%s）；点「保存模型与计费」后立即生效" % [s.length(), _mask_secret(s)]
+	)
 	if has_key:
 		var clr := UIKit.button("清除已存 Key", "ghost", true)
 		clr.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -369,7 +380,7 @@ func _populate_model_form(pid: String) -> void:
 	m_peak_mult.custom_minimum_size = Vector2(90, 40)
 	peak_row.add_child(_labeled_control("峰时倍率", m_peak_mult))
 	form.add_child(peak_row)
-	form.add_child(UIKit.label("上面三个单价填“非峰时（空闲时段）”价格；峰时价格 = 单价 × 峰时倍率。Ollama 全部填 0。DeepSeek 默认值参考 2026-11 公开价目，官方调价后请在这里改。", 11, UIKit.FAINT, true))
+	form.add_child(UIKit.label("单价按非峰时填写；峰时 = 单价 × 倍率。", 11, UIKit.ACCENT, true))
 	# 测试连接按钮
 	var test_row := UIKit.flow(8, 6)
 	var test_btn := UIKit.button("测试此配置连接（不消耗 token）", "secondary", true)
@@ -395,6 +406,15 @@ func _labeled_control(text: String, ctrl: Control) -> VBoxContainer:
 	v.add_child(UIKit.label(text, 11, UIKit.MUTED))
 	v.add_child(ctrl)
 	return v
+
+
+func _mask_secret(s: String) -> String:
+	var n := s.length()
+	if n == 0:
+		return ""
+	if n <= 8:
+		return "*".repeat(n)
+	return s.substr(0, 4) + "…" + s.substr(n - 4)
 
 
 func _clear_profile_key(pid: String, ref: String) -> void:
@@ -474,18 +494,18 @@ func _save_models() -> void:
 # ===========================================================================
 
 func _build_limits() -> void:
-	_section_intro("预算与上下文", "控制每轮发给模型的上下文体积、会话历史与费用硬上限。费用上限填 0 表示不限制；单价仍只是本地估算，请以实际账单为准。")
+	_section_intro("预算与上下文", "上下文与会话上限；费用上限 0 = 不限。")
 	var lim: Dictionary = app.config_store.config.get("limits", {})
 	var fields := [
-		["max_context_chars", "单轮上下文上限（字符）", 16000, 1000000, 8000, "发给模型的历史消息总字符预算；超出时从最旧的完整对话边界裁剪，并压成摘要。默认 120000。"],
-		["keep_recent_messages", "至少保留最近消息数", 4, 120, 1, "无论字符预算如何，最近 N 条消息一定保留（太大仍会撞上下文上限）。"],
-		["max_messages", "单会话最多保存消息数", 20, 4000, 10, "写入会话文件/长期保存的上限；旧消息按完整对话边界裁掉，避免 JSON 无限膨胀。"],
-		["max_tool_steps", "单轮最多工具调用次数", 1, 40, 1, "达到上限后会要求模型用文字总结，避免循环调工具烧钱。默认 16。"],
-		["max_tool_result_chars", "单条工具结果上限（字符）", 2000, 60000, 1000, "超过的工具输出会被截断后再进入上下文。默认 18000。"],
-		["max_snapshots", "保留快照份数", 1, 60, 1, "自动/手动快照合计保留份数，超出后删除最旧的。"],
-		["max_snapshot_mb", "单次快照可备份体积（MB）", 16, 4096, 16, "AI 回合增量快照按“实际被改动的文件”累计，不再整包复制项目；单个回合改动超过此上限会拒绝该次修改。手动整项目快照同样受此限制。"],
-		["max_session_cost", "本会话费用上限（0=不限）", 0, 500, 0.5, "当前会话累计估算费用达到上限后停止继续请求模型。"],
-		["max_total_cost", "累计费用上限（0=不限）", 0, 5000, 1.0, "所有会话累计估算费用达到上限后停止请求模型。"]
+		["max_context_chars", "单轮上下文上限（字符）", 16000, 1000000, 8000, "默认 120000。"],
+		["keep_recent_messages", "至少保留最近消息数", 4, 120, 1, "最近 N 条必留。"],
+		["max_messages", "单会话最多保存消息数", 20, 4000, 10, "默认 200。"],
+		["max_tool_steps", "单轮最多工具调用次数", 1, 40, 1, "默认 16。"],
+		["max_tool_result_chars", "单条工具结果上限（字符）", 2000, 60000, 1000, "默认 18000。"],
+		["max_snapshots", "保留快照份数", 1, 60, 1, "超出后删最旧。"],
+		["max_snapshot_mb", "单次快照可备份体积（MB）", 16, 4096, 16, "单个回合改动超过上限则拒绝。"],
+		["max_session_cost", "本会话费用上限（0=不限）", 0, 500, 0.5, ""],
+		["max_total_cost", "累计费用上限（0=不限）", 0, 5000, 1.0, ""]
 	]
 	var spins: Dictionary = {}
 	for f in fields:
@@ -519,13 +539,12 @@ func _build_limits() -> void:
 # ===========================================================================
 
 func _build_security() -> void:
-	_section_intro("权限与高危操作", "先选 AI 权限档位（完全 / 默认 / 无），再按需微调项目外路径与高危操作；还可单独开放指定插件的代码修改权限。保存后立即生效。")
+	_section_intro("权限与高危操作", "保存后立即生效。")
 	content.add_child(UIKit.hline(UIKit.BORDER))
 
 	# ---- AI 权限档位：完全 / 默认 / 无 ----
 	var ai_h := UIKit.vbox(2)
 	ai_h.add_child(UIKit.label("AI 权限", 14, UIKit.TEXT))
-	ai_h.add_child(UIKit.label("一键设定 AI 可执行的操作范围：完全 / 默认 / 无。", 11, UIKit.MUTED, true))
 	content.add_child(ai_h)
 	sec_ai_perm_opt = UIKit.option_button()
 	sec_ai_perm_opt.custom_minimum_size = Vector2(0, 42)
@@ -557,7 +576,7 @@ func _build_security() -> void:
 	content.add_child(UIKit.hline(UIKit.BORDER))
 	var pe_h := UIKit.vbox(2)
 	pe_h.add_child(UIKit.label("AI 修改插件", 14, UIKit.TEXT))
-	pe_h.add_child(UIKit.label("默认禁止 AI 写入任何插件自身代码（addons/ 下的插件目录）。打开总开关并勾选某个插件后，AI 才能修改该插件目录内的文件；写入仍受上面的权限档位与下方高危策略约束，并会记录回合快照。", 11, UIKit.MUTED, true))
+	pe_h.add_child(UIKit.label("默认禁止；仅勾选并开启总开关后可写。", 11, UIKit.MUTED, true))
 	content.add_child(pe_h)
 	var pe_cfg: Dictionary = {}
 	var pe_raw = app.config_store.config.get("security", {}).get("plugin_edit", null)
@@ -611,7 +630,7 @@ func _build_security() -> void:
 	# 项目外路径
 	var oh := UIKit.vbox(2)
 	oh.add_child(UIKit.label("项目外路径", 14, UIKit.TEXT))
-	oh.add_child(UIKit.label("读取或写入项目根目录以外的任意路径。写入会额外标记为高危。", 11, UIKit.MUTED, true))
+	oh.add_child(UIKit.label("写入标记为高危。", 11, UIKit.MUTED, true))
 	content.add_child(oh)
 	sec_outside_opt = UIKit.option_button()
 	sec_outside_opt.add_item("逐次申请（推荐）")
@@ -668,7 +687,7 @@ func _build_security() -> void:
 	content.add_child(UIKit.hline(UIKit.BORDER))
 	var tv := UIKit.vbox(2)
 	tv.add_child(UIKit.label("运行期授权有效期", 14, UIKit.TEXT))
-	tv.add_child(UIKit.label("在审批条选择“本次运行记住”后，授权仅保存在内存里，到期或编辑器重启自动失效；0 表示直到本次编辑器关闭。", 11, UIKit.MUTED, true))
+	tv.add_child(UIKit.label("仅存内存，到期或重启失效；0 = 直到关闭编辑器。", 11, UIKit.MUTED, true))
 	content.add_child(tv)
 	sec_ttl = UIKit.spin_box(0, 1440, 5, float(app.config_store.config.get("security", {}).get("grant_ttl_minutes", 30)))
 	sec_ttl.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -678,7 +697,7 @@ func _build_security() -> void:
 	var save_btn := UIKit.button("保存权限设置", "primary")
 	save_btn.pressed.connect(_save_security)
 	content.add_child(save_btn)
-	content.add_child(UIKit.label("受保护位置（AI 工具永远不能直接读写）：res://.tablet_forge、res://.godot、user://tablet_ai_forge；addons/ 下插件代码默认禁止写入（仅上面「AI 修改插件」开放总开关并勾选的插件可写）；project.godot 只能通过 project_setting_set 修改。终端命令可绕过路径限制，因此无论权限档位如何都每次确认。", 11, UIKit.FAINT, true))
+	content.add_child(UIKit.label("受保护：.tablet_forge、.godot、user://tablet_ai_forge；插件代码默认禁止写入；终端命令每次确认。", 11, UIKit.ACCENT, true))
 
 
 func _update_ai_perm_desc() -> void:
@@ -687,11 +706,11 @@ func _update_ai_perm_desc() -> void:
 	var v := str(sec_ai_perm_opt.get_item_metadata(maxi(0, sec_ai_perm_opt.selected)))
 	match v:
 		"full":
-			sec_ai_perm_desc.text = "完全：AI 可读写项目内外任意文件，覆盖 / 删除 / 改场景 / 项目设置 / 下载 / MCP 等高危操作全部自动允许（终端命令仍每次确认）；受保护目录与下方「AI 修改插件」限制仍然有效。"
+			sec_ai_perm_desc.text = "完全：项目内外可读写，高危自动允许（终端命令仍确认）。"
 		"none":
-			sec_ai_perm_desc.text = "无：AI 不能读取或写入任何文件，也不能调用任何工具，只能纯对话；不产生任何项目改动。"
+			sec_ai_perm_desc.text = "无：只能纯对话，不调用工具。"
 		_:
-			sec_ai_perm_desc.text = "默认：项目内文件读写放行；项目外路径逐次申请；高危操作按下方策略逐项确认；插件代码仅在下方单独开放后可写。"
+			sec_ai_perm_desc.text = "默认：项目内放行；项目外逐次申请；高危按下方策略确认。"
 
 
 func _save_security() -> void:
@@ -728,7 +747,7 @@ func _save_security() -> void:
 # ===========================================================================
 
 func _build_plugins() -> void:
-	_section_intro("AI 功能开关", "逐个开关 AI 能力。这里只限制 AI 调用；关闭后人类仍可手动使用画板、图像编辑器与配乐工作台。修改立即生效并写入项目配置。")
+	_section_intro("AI 功能开关", "只限制 AI；手动使用不受影响。")
 	content.add_child(UIKit.hline(UIKit.BORDER))
 	var plugs: Array = ConfigStore.plugin_catalog()
 	for pi in range(plugs.size()):
@@ -751,7 +770,6 @@ func _build_plugins() -> void:
 		if pi < plugs.size() - 1:
 			content.add_child(UIKit.hline())
 	content.add_child(UIKit.hline(UIKit.BORDER))
-	content.add_child(UIKit.label("建议：只保留当前项目需要的能力。想让 AI 更守规矩，可关闭「终端命令」「联网下载」，只在需要时打开。", 11, UIKit.FAINT, true))
 
 
 func _on_plugin_toggled(pressed: bool, key: String, name_cn: String) -> void:
@@ -766,7 +784,7 @@ func _on_plugin_toggled(pressed: bool, key: String, name_cn: String) -> void:
 # ===========================================================================
 
 func _build_mcp() -> void:
-	_section_intro("MCP 服务器", "通过 Streamable HTTP 连接 MCP：初始化、列出工具、按需调用。工具以 mcp__服务器__工具 的形式交给 AI，调用前按“MCP 调用”策略确认。stdio 服务器请先用 HTTP 桥接。")
+	_section_intro("MCP 服务器", "Streamable HTTP MCP 服务器。")
 	var top := UIKit.flow(8, 6)
 	var refresh_all_btn := UIKit.button("刷新全部连接", "secondary", true)
 	refresh_all_btn.pressed.connect(func(): app.mcp.refresh_all())
@@ -835,7 +853,7 @@ func _rebuild_mcp_list() -> void:
 	var ids: Array = app.mcp.state_ids()
 	if ids.is_empty():
 		var empty := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER_SOFT, 1, Vector4(14, 14, 14, 14))
-		empty.add_child(UIKit.label("还没有 MCP 服务器。添加后会立即尝试握手并拉取工具列表。", 12, UIKit.MUTED, true))
+		empty.add_child(UIKit.label("还没有 MCP 服务器", 12, UIKit.MUTED, true))
 		mcp_list_box.add_child(empty)
 		return
 	for id in ids:
@@ -985,7 +1003,7 @@ func _mcp_delete(id: String) -> void:
 # ===========================================================================
 
 func _build_import() -> void:
-	_section_intro("资源导入", "人类的「导入」与 AI 的「下载」共用同一套下载/解压引擎。这里只允许导入到项目内；AI 下载则仍受权限与高危策略约束。")
+	_section_intro("资源导入", "仅允许导入到项目内。")
 	content.add_child(UIKit.label("从网址下载并导入", 14, UIKit.TEXT))
 	imp_url = UIKit.line_edit("https://example.com/assets/pack.zip")
 	_field_row("资源网址（公网 http/https，内网地址会被拦截）", imp_url)
@@ -1012,7 +1030,7 @@ func _build_import() -> void:
 	var local_btn := UIKit.button("选择本地文件并导入…", "secondary")
 	local_btn.pressed.connect(func(): import_dialog.popup_centered_ratio(0.8))
 	content.add_child(local_btn)
-	local_status = UIKit.label("支持任意文件（单个上限 200 MB）；同名文件会被覆盖。", 12, UIKit.MUTED, true)
+	local_status = UIKit.label("单个上限 200 MB，同名覆盖。", 12, UIKit.MUTED, true)
 	content.add_child(local_status)
 
 	if import_dialog == null:
@@ -1075,7 +1093,6 @@ const MODULE_PLUGINS := [
 	["画板 tablet_forge_art", "顶栏「画板」主屏幕", "res://addons/tablet_forge_art/plugin.cfg", true],
 	["配乐 tablet_forge_music", "顶栏「配乐」主屏幕", "res://addons/tablet_forge_music/plugin.cfg", true],
 	["3D 白盒 tablet_forge_3d", "顶栏「3D」主屏幕", "res://addons/tablet_forge_3d/plugin.cfg", true],
-	["工具链 tablet_forge_tools", "顶栏「工具」主屏幕（音效库 / 关卡 / 命名空间 / 像素场景 / 纸艺场景）", "res://addons/tablet_forge_tools/plugin.cfg", true],
 ]
 
 
@@ -1195,7 +1212,7 @@ func _refresh_after_plugin_toggle() -> void:
 
 
 func _build_background() -> void:
-	_section_intro("全部插件", "在一个页面配置所有插件：上方模块开关实时启停各独立插件（等同 项目设置 → 插件）；下方界面大小、字体包、后台与启动项是全模块共用的统一设置，改完立即应用。")
+	_section_intro("全部插件", "模块开关与通用界面设置。")
 	_build_module_switches()
 	content.add_child(UIKit.hline(UIKit.BORDER))
 	content.add_child(UIKit.label("共用界面与后台", 14, UIKit.TEXT))
@@ -1381,14 +1398,11 @@ func _build_about() -> void:
 	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tv.add_child(UIKit.label("像素工坊 Pixel Forge", 16, UIKit.TEXT))
 	tv.add_child(UIKit.label(Version.label() + " · 适配 Godot 4.7.x · 纯 GDScript", 12, UIKit.MUTED, true))
-	tv.add_child(UIKit.label("平板端像素游戏完整开发工作台：共享内核 + AI 助手（右侧面板）+ 开发（默认主页）/ 画板 / 配乐 / 3D 白盒 / 工具链五个顶栏插件，可整套装入任意 Godot 工程，也可只启用需要的插件。", 12, UIKit.TEXT2, true))
 	tv.add_child(UIKit.label("开源协议：MIT License", 12, UIKit.ACCENT))
 	row.add_child(tv)
 	card.add_child(row)
 	content.add_child(card)
 
-	content.add_child(UIKit.label("插件架构", 13, UIKit.TEXT))
-	content.add_child(UIKit.label("整套拆成 7 个独立目录：共享内核库 addons/tablet_forge_core 提供运行时、配置、权限 / 沙箱、模型代理、MCP、UIKit 与各工具引擎；AI 助手 tablet_forge 提供右侧 AI 面板与 AI 设置；顶栏插件各自独立：开发 tablet_forge_lab、画板 tablet_forge_art、配乐 tablet_forge_music、3D 白盒 tablet_forge_3d、工具链 tablet_forge_tools。\n在 项目设置 → 插件 勾选「像素工坊核心」以及需要的插件即可；全部数据写入工程 res://.tablet_forge/，随工程提交与迁移。", 12, UIKit.MUTED, true))
 
 	var btns := UIKit.flow(8, 6)
 	var lic_btn := UIKit.button("打开 LICENSE 文件", "secondary", true)
@@ -1416,7 +1430,7 @@ func _build_about() -> void:
 
 
 func _build_vcmds() -> void:
-	_section_intro("虚拟命令", "给 AI 用的自定义命令：每条命令有一段输入文本（交给 AI 的指令，可用 {{input}} 接收补充输入）和它需要的权限；AI 调用时按声明的权限逐项确认。")
+	_section_intro("虚拟命令", "自定义指令与所需权限；{{input}} 接收补充输入。")
 	vcmd_list_box = UIKit.vbox(4)
 	content.add_child(vcmd_list_box)
 	content.add_child(UIKit.hline(UIKit.BORDER))
@@ -1449,7 +1463,7 @@ func _build_vcmds() -> void:
 	clear_b.pressed.connect(_on_vcmd_clear)
 	btns.add_child(clear_b)
 	content.add_child(btns)
-	content.add_child(UIKit.label("默认只勾「读取项目」：调用无需确认。勾了写文件 / 场景 / 项目设置 / 联网 / 终端或「每次确认」时，AI 调用该命令前会先弹出确认条，是否放行仍受「权限与高危」策略约束。", 11, UIKit.FAINT, true))
+	content.add_child(UIKit.label("写操作调用前需确认。", 11, UIKit.ACCENT, true))
 	_rebuild_vcmd_list()
 
 

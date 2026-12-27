@@ -42,8 +42,7 @@ const PLUGIN_EDIT_CATALOG := [
 	{"id": "tablet_forge_lab", "name": "开发", "desc": "顶栏「开发」主屏幕"},
 	{"id": "tablet_forge_art", "name": "画板", "desc": "顶栏「画板」主屏幕"},
 	{"id": "tablet_forge_music", "name": "配乐", "desc": "顶栏「配乐」主屏幕"},
-	{"id": "tablet_forge_3d", "name": "3D 白盒", "desc": "顶栏「3D」主屏幕"},
-	{"id": "tablet_forge_tools", "name": "工具链", "desc": "顶栏「工具」主屏幕（音效库 / 关卡 / 命名空间 / 像素场景 / 纸艺场景）"}
+	{"id": "tablet_forge_3d", "name": "3D 白盒", "desc": "顶栏「3D」主屏幕"}
 ]
 
 var config_store
@@ -66,7 +65,7 @@ func _init(p_config_store, p_app_data_dir: String) -> void:
 	project_root = Util.norm_for_compare(config_store.project_root)
 	project_cfg_dir = project_root.path_join(".tablet_forge")
 	project_godot_dir = project_root.path_join(".godot")
-	for _d in ["tablet_forge_core", "tablet_forge", "tablet_forge_lab", "tablet_forge_art", "tablet_forge_music", "tablet_forge_3d", "tablet_forge_tools"]:
+	for _d in ["tablet_forge_core", "tablet_forge", "tablet_forge_lab", "tablet_forge_art", "tablet_forge_music", "tablet_forge_3d"]:
 		addon_dirs.append(project_root.path_join("addons").path_join(_d))
 	app_data_dir = Util.canonical_path(p_app_data_dir)
 	secrets_path = Util.canonical_path(config_store.secrets_path)

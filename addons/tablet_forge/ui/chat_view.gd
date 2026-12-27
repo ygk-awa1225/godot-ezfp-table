@@ -91,7 +91,7 @@ func _build_top() -> void:
 	session_opt.tooltip_text = "切换历史对话"
 	row.add_child(session_opt)
 	new_btn = UIKit.button("新对话", "secondary", true)
-	new_btn.tooltip_text = "保留当前对话历史，开始一段新对话；固定记忆不会丢"
+	new_btn.tooltip_text = "新对话"
 	row.add_child(new_btn)
 	status_lbl = UIKit.label("", 12, UIKit.MUTED)
 	status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -212,7 +212,6 @@ func _show_welcome() -> void:
 	var p := UIKit.panel(UIKit.CARD, 14, UIKit.BORDER_SOFT, 1, Vector4(16, 14, 16, 14))
 	var v := UIKit.vbox(8)
 	v.add_child(UIKit.label("从一个小目标开始", 17, UIKit.TEXT))
-	v.add_child(UIKit.label("让 AI 先读懂项目，再一起把核心玩法做出来。改动都有快照，可随时回滚。", 13, UIKit.MUTED, true))
 	for s in SUGGESTIONS:
 		var b := UIKit.button(s, "secondary", true)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -276,7 +275,7 @@ func _append_card(role: String, content: String) -> PanelContainer:
 	head.add_child(sp)
 	if content.strip_edges() != "":
 		var pin := UIKit.button("固定", "ghost", true)
-		pin.tooltip_text = "固定到长期记忆，换新对话也记得"
+		pin.tooltip_text = "固定到记忆"
 		pin.pressed.connect(_pin_content.bind(role, content))
 		head.add_child(pin)
 	v.add_child(head)
@@ -542,11 +541,7 @@ func show_artifact(kind: String, data: Dictionary) -> void:
 	inline_abs = ""
 	UIKit.clear_children(artifact_body)
 	var head := UIKit.hbox(8)
-	head.add_child(UIKit.label("可编辑预览", 11, UIKit.ACCENT))
-	var sp := Control.new()
-	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(sp)
-	head.add_child(UIKit.label("改完自动写回", 11, UIKit.FAINT) if kind == "image" else UIKit.label("点格子切换音符", 11, UIKit.FAINT))
+	head.add_child(UIKit.label("预览", 11, UIKit.ACCENT))
 	artifact_body.add_child(head)
 	if kind == "image":
 		_build_inline_image(data)

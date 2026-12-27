@@ -21,7 +21,6 @@ LABELS = {
     "music": "配乐工作台",
     "art": "像素画板",
     "blockout3d": "3D 白盒",
-    "tools": "工具链",
 }
 
 
@@ -42,7 +41,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--before", default=None, help="改动前截图目录")
     ap.add_argument("--after", default=os.path.join(REPO, ".pf-shots"))
-    ap.add_argument("--views", default="music,art,blockout3d,tools")
+    ap.add_argument("--views", default="music,art,blockout3d")
     ap.add_argument("--out", default=os.path.join(REPO, ".pf-compare"))
     ap.add_argument("--caption", default="改动前 / 改动后 对比")
     args = ap.parse_args()

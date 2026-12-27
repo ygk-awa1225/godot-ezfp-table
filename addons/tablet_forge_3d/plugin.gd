@@ -5,7 +5,7 @@
 # =============================================================================
 @tool
 extends EditorPlugin
-## 顶栏「3D」主屏幕：3D 白盒编辑器，支持全屏（盖住编辑器两侧面板），与开发 / 画板 / 配乐 / 工具链共用同一个 App。
+## 顶栏「3D」主屏幕：3D 白盒编辑器，支持全屏（盖住编辑器两侧面板），与开发 / 画板 / 配乐共用同一个 App。
 
 const AppScript = preload("res://addons/tablet_forge_core/core/app.gd")
 const BlockoutView = preload("res://addons/tablet_forge_3d/ui/blockout_view.gd")

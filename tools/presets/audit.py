@@ -18,7 +18,6 @@ UI_ROOTS = {
     "music": "addons/tablet_forge_music/ui",
     "art": "addons/tablet_forge_art/ui",
     "blockout3d": "addons/tablet_forge_3d/ui",
-    "tools": "addons/tablet_forge_tools/ui",
 }
 UI_TYPES = (
     r"HSlider|VScrollBar|HScrollBar|Button|Label|SpinBox|CheckBox|OptionButton|"

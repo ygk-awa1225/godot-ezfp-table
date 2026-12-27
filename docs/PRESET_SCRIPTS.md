@@ -22,9 +22,9 @@ GODOT_BIN=/path/to/Godot_v4.7.2-stable_linux.x86_64 tools/pf env
 | 命令 | 作用 | 常用参数 |
 |---|---|---|
 | `syntax`（别名 `check`） | 全量 GDScript 语法检查（`--check-only`） | 无 |
-| `shot` | 实跑四视图并截图到 `.pf-shots/` | `music,art,blockout3d,tools`、`--tab=音效`、`--mtab=音色`、`--scroll`、`--out=DIR`、`--res=1280x800` |
+| `shot` | 实跑三视图并截图到 `.pf-shots/` | `music,art,blockout3d`、`--mtab=音色`、`--scroll`、`--out=DIR`、`--res=1280x800` |
 | `dump` | 导出可见控件文本/坐标/尺寸 | 视图名、`--match=关键词`、`--json` |
-| `probe` | 运行时回调探针、核心导出回归、画板触控回归 | `ui` / `core` / `art` / `all`；`ui` 后可接视图名（不接则全 10 视图） |
+| `probe` | 运行时回调探针、核心导出回归、画板触控/导出回归、开发页与配乐回归 | `ui` / `core` / `art` / `lab` / `music` / `export` / `all`；`ui` 后可接视图名（不接则全 9 视图） |
 | `audit` | 死控件、信号断链、不可达函数、4.7 API 残留、规范删除项残留 | `--spec=原始UI修改JSON`、`--only=api47,signals`、`--json` |
 | `api47` | 只扫 Godot 4.7 废弃 API | 无 |
 | `ai` | 启动本地 OpenAI 兼容 mock，实跑 AI 全链路检查（配置 / 工具 / 计费 / 请求 / 工具循环 / 权限 / 省钱代理 / 界面） | 无 |
@@ -38,7 +38,9 @@ GODOT_BIN=/path/to/Godot_v4.7.2-stable_linux.x86_64 tools/pf env
 
 > `probe art` 专门回归像素画板触控：单指绘制不得平移/缩放画布，长按取色后平移、双指缩放、抓手平移仍可用。
 >
-> `probe` 以探针打印的 `ALL DONE` 与无 `SCRIPT ERROR` 为判定标准；Godot 4.7 在构建多视图后的退出阶段偶尔清理挂起或中止，运行器会在完成标记出现后主动收尾，不影响判定。`all` 的 UI 探针固定跑四个主视图（其余五个辅助视图可用 `tools/pf probe ui` 单独跑）。
+> `probe lab` 回归开发页：编辑工具条常驻页面上边栏、箭头工具点 A 点 B 连线且不重复成边、拖动节点可移动；`probe music` 回归配乐：两条滚动条可拖动且音域文字锁宽不挤动按钮；`probe export` 回归画板：PNG/图集导出与自由路径保存、缩放条悬浮在画布右下角、「图集制作」栏目替代动画帧。
+>
+> `probe` 以探针打印的 `ALL DONE` 与无 `SCRIPT ERROR` 为判定标准；Godot 4.7 在构建多视图后的退出阶段偶尔清理挂起或中止，运行器会在完成标记出现后主动收尾，不影响判定。`all` 的 UI 探针固定跑主视图（其余辅助视图可用 `tools/pf probe ui` 单独跑）。
 
 ## 常用组合
 
@@ -52,7 +54,6 @@ tools/pf dump music --match=播放 --json
 
 # 截图指定抽屉页签 / 子页签 / 滚到底
 tools/pf shot music --mtab=音色 --scroll
-tools/pf shot tools --tab=音效
 
 # 对照用户给的 UI 修改规范查「要求删除却仍存在」的控件
 tools/pf audit --spec=/path/to/spec.json

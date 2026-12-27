@@ -24,7 +24,7 @@ const EXPORT_SCALES := [1, 4, 8]
 const RASTER_TOOLS := [["pen", "铅笔", "B"], ["eraser", "橡皮", "E"], ["fill", "填充", "G"], ["line", "直线", "L"], ["rect", "矩形", "R"], ["ellipse", "椭圆", "O"], ["gradient", "渐变", "T"], ["picker", "取色", "I"], ["select", "选区", "S"], ["move", "移动", "V"], ["hand", "抓手", "H"]]
 const LEGACY_TOOLS := ["pen", "eraser", "fill", "line", "rect", "ellipse", "picker", "hand"]
 ## 右侧常驻栏目（全部展开，不折叠、不弹窗）。
-const PX_SECTIONS := [["color", "颜色"], ["tool", "工具"], ["layer", "图层"], ["anim", "动画"], ["file", "文件"]]
+const PX_SECTIONS := [["color", "颜色"], ["tool", "工具"], ["layer", "图层"], ["atlas", "图集"], ["file", "文件"]]
 
 var app
 var submode: String = "pixel"
@@ -61,24 +61,19 @@ var px_layer_opacity_lbl: Label
 var px_frame_scroll: ScrollContainer
 var _restoring: bool = false
 var px_frames_flow: HBoxContainer
-var px_play_btn: Button
 var px_frame_move_grp: HBoxContainer
 var px_del_frame_btn: Button
 var _px_cancel_sel_btn: Button
 var _px_delete_sel_btn: Button
-var px_onion_check: CheckBox
 var px_sym_check: CheckBox
 var px_sym_y_check: CheckBox
 var px_zoom_label: Label
 var px_undo_btn: Button
 var px_redo_btn: Button
 var px_blend_opt: OptionButton
-var px_fps_opt: OptionButton
 var px_preset_opt: OptionButton
 var px_sheet_mode_opt: OptionButton
-var px_help_popup: PopupPanel
-var px_timer: Timer
-var _play_backup_frame: int = -1
+var export_dialog: FileDialog
 var send_popup: PopupPanel
 var send_panel: PanelContainer
 var send_note: TextEdit
@@ -171,23 +166,9 @@ func _shortcut_input(event: InputEvent) -> void:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo:
 			if k.keycode == KEY_ESCAPE and is_fullscreen:
-				if px_help_popup != null and px_help_popup.visible:
-					px_help_popup.hide()
-					get_viewport().set_input_as_handled()
-					return
 				fullscreen_requested.emit(false)
 				get_viewport().set_input_as_handled()
 				return
-			# F1 或 ? 打开 / 关闭快捷键帮助（输入框聚焦时不拦截）
-			if k.keycode == KEY_F1 or (k.keycode == KEY_SLASH and k.shift_pressed) or k.unicode == 63:
-				var fo: Control = get_viewport().gui_get_focus_owner()
-				if fo is LineEdit or fo is TextEdit:
-					return
-				if px_help_popup != null and px_help_popup.visible:
-					px_help_popup.hide()
-				else:
-					_open_help()
-				get_viewport().set_input_as_handled()
 
 
 func _build_top() -> void:
@@ -204,14 +185,14 @@ func _build_top() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(sp)
-	var save_b := UIKit.button("保存到项目", "primary", true)
-	save_b.custom_minimum_size = Vector2(96, 40)
-	save_b.tooltip_text = "立即把当前画布导出到项目目录：像素画导出 PNG，图像编辑导出当前图片"
-	save_b.pressed.connect(_save_current_to_project)
+	var save_b := UIKit.button("导出", "primary", true)
+	save_b.custom_minimum_size = Vector2(80, 40)
+	save_b.tooltip_text = "导出 PNG（可选任意路径）"
+	save_b.pressed.connect(_open_export_dialog)
 	row.add_child(save_b)
 	var send_b := UIKit.button("发送给 AI", "primary", true)
 	send_b.custom_minimum_size = Vector2(92, 40)
-	send_b.tooltip_text = "导出当前画布并发送到右侧 AI 助手对话（可附补充说明）"
+	send_b.tooltip_text = "发送当前画板给 AI"
 	send_b.pressed.connect(_open_send_popup)
 	row.add_child(send_b)
 	fs_btn = UIKit.button("全屏", "secondary", true)
@@ -258,15 +239,6 @@ func _color_dot(col: Color, selected: bool, cb: Callable, size_px: int = 42) -> 
 # 像素画工作室
 # ===========================================================================
 
-const HELP_LINES := [
-	"工具  B 铅笔 · E 橡皮 · G 填充 · L 直线 · R 矩形 · O 椭圆 · T 渐变",
-	"      I 取色 · S 选区 · V 移动 · H 抓手",
-	"触控  左侧工具轨常驻：色板 + 工具；右侧紧凑栏：调色板 / 编辑 / 图层 / 动画 / 文件",
-	"      单指绘制 · 长按画布取色 · 双指捏合缩放与平移 · 点色板直接换色",
-	"      笔刷粗细与画布尺寸均为拖动条；图层与动画直接列在右侧栏目里",
-	"桌面  右键 / Alt+左键取色 · 滚轮缩放 · 中键 / 抓手 / 空格平移 · 0 适应画布",
-	"      快捷键 Ctrl+Z 撤销 · Ctrl+Shift+Z 重做 · Ctrl+C / X / V 复制 / 剪切 / 粘贴",
-]
 
 
 func _build_pixel_editor() -> void:
@@ -299,13 +271,19 @@ func _build_pixel_editor() -> void:
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	row.add_child(center)
 
+	var canvas_wrap := Control.new()
+	canvas_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	canvas_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	canvas_wrap.custom_minimum_size = Vector2(260, 200)
+	canvas_wrap.clip_contents = true
+	center.add_child(canvas_wrap)
 	px_canvas = PixelCanvas.new(64, 64)
 	px_canvas.bg_color = Color("#0B0C10")
-	px_canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	px_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	px_canvas.custom_minimum_size = Vector2(260, 200)
 	px_canvas.set_color(px_color)
-	center.add_child(px_canvas)
+	canvas_wrap.add_child(px_canvas)
+	px_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# 缩放控件独立在画布右下角（不占右侧栏目）
+	_build_zoom_overlay(canvas_wrap)
 	px_canvas.changed.connect(_on_px_changed)
 	px_canvas.stroke_ended.connect(_on_px_stroke_ended)
 	px_canvas.color_picked.connect(_on_px_color_picked)
@@ -323,15 +301,8 @@ func _build_pixel_editor() -> void:
 	status_row.add_child(px_hover)
 	center.add_child(status_row)
 
-	px_timer = Timer.new()
-	px_timer.wait_time = 0.125
-	px_timer.timeout.connect(_on_frame_tick)
-	add_child(px_timer)
-
-
 	_build_px_drawers()
 	row.add_child(px_sidebar)
-	_build_help_popup()
 	_rebuild_px_palette()
 	_select_tool("pen")
 
@@ -393,7 +364,7 @@ func _build_px_drawers() -> void:
 	_build_drawer_tool(px_drawer_bodies["tool"])
 	_build_drawer_color(px_drawer_bodies["color"])
 	_build_drawer_layer(px_drawer_bodies["layer"])
-	_build_drawer_anim(px_drawer_bodies["anim"])
+	_build_drawer_atlas(px_drawer_bodies["atlas"])
 	_build_drawer_file(px_drawer_bodies["file"])
 	_compact_controls(px_sidebar)
 	if px_tool_rail_wrap != null:
@@ -493,10 +464,6 @@ func _build_drawer_tool(body: VBoxContainer) -> void:
 	px_sym_y_check.custom_minimum_size = Vector2(0, 34)
 	px_sym_y_check.toggled.connect(func(p): px_canvas.set_symmetry_y(p))
 	opt_grid.add_child(px_sym_y_check)
-	px_onion_check = UIKit.check_box("洋葱皮", false)
-	px_onion_check.custom_minimum_size = Vector2(0, 34)
-	px_onion_check.toggled.connect(func(p): px_canvas.set_onion_skin(p))
-	opt_grid.add_child(px_onion_check)
 	body.add_child(opt_grid)
 
 	body.add_child(UIKit.hline())
@@ -517,18 +484,6 @@ func _build_drawer_tool(body: VBoxContainer) -> void:
 	edit_flow.add_child(_small_action("旋转 90°", func(): px_canvas.rotate90_cw()))
 	body.add_child(edit_flow)
 
-	body.add_child(UIKit.hline())
-	_drawer_header(body, "视图")
-	var zoom_row := UIKit.hbox(6)
-	zoom_row.add_child(_small_action("适应", func(): px_canvas.zoom_to_fit()))
-	zoom_row.add_child(_small_action("－", func(): px_canvas.zoom_out()))
-	px_zoom_label = UIKit.label("100%", 13, UIKit.MUTED)
-	px_zoom_label.custom_minimum_size = Vector2(64, 42)
-	px_zoom_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	px_zoom_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	zoom_row.add_child(px_zoom_label)
-	zoom_row.add_child(_small_action("＋", func(): px_canvas.zoom_in()))
-	body.add_child(zoom_row)
 
 
 func _build_drawer_color(body: VBoxContainer) -> void:
@@ -601,23 +556,45 @@ func _build_drawer_layer(body: VBoxContainer) -> void:
 	body.add_child(layer_btns)
 
 
-func _build_drawer_anim(body: VBoxContainer) -> void:
-	_drawer_header(body, "动画帧")
-	var play_row := UIKit.hbox(6)
-	px_play_btn = UIKit.button("▶ 播放", "secondary", true)
-	px_play_btn.custom_minimum_size = Vector2(90, 42)
-	px_play_btn.pressed.connect(_toggle_frame_play)
-	play_row.add_child(px_play_btn)
-	px_fps_opt = UIKit.option_button()
-	px_fps_opt.custom_minimum_size = Vector2(110, 42)
-	for fv in [4, 6, 8, 12, 16, 24]:
-		px_fps_opt.add_item("%d 帧/秒" % fv)
-		px_fps_opt.set_item_metadata(px_fps_opt.item_count - 1, fv)
-	px_fps_opt.select(2)
-	px_fps_opt.item_selected.connect(_on_fps_selected)
-	play_row.add_child(px_fps_opt)
-	body.add_child(play_row)
+## 画布右下角的缩放悬浮条（适应 / － / 比例 / ＋）：独立在右下角，不占右侧栏目。
+func _build_zoom_overlay(wrap: Control) -> void:
+	var zoom_bar := PanelContainer.new()
+	zoom_bar.name = "ArtZoomBar"
+	zoom_bar.add_theme_stylebox_override("panel", UIKit.style(Color(0.05, 0.06, 0.08, 0.86), 10, UIKit.BORDER, 1, Vector4(6, 4, 6, 4)))
+	zoom_bar.anchor_left = 1.0
+	zoom_bar.anchor_right = 1.0
+	zoom_bar.anchor_top = 1.0
+	zoom_bar.anchor_bottom = 1.0
+	zoom_bar.offset_left = -212.0
+	zoom_bar.offset_right = -10.0
+	zoom_bar.offset_top = -48.0
+	zoom_bar.offset_bottom = -10.0
+	wrap.add_child(zoom_bar)
+	var zoom_row := UIKit.hbox(4)
+	zoom_bar.add_child(zoom_row)
+	var fit_b := _small_action("适应", func(): px_canvas.zoom_to_fit(), "适应窗口（快捷键 0）")
+	fit_b.custom_minimum_size = Vector2(0, 30)
+	fit_b.set_meta("_cms_base", Vector2(0, 30))
+	zoom_row.add_child(fit_b)
+	var out_b := _small_action("－", func(): px_canvas.zoom_out(), "缩小")
+	out_b.custom_minimum_size = Vector2(34, 30)
+	out_b.set_meta("_cms_base", Vector2(34, 30))
+	zoom_row.add_child(out_b)
+	px_zoom_label = UIKit.label("100%", 12, UIKit.MUTED)
+	px_zoom_label.custom_minimum_size = Vector2(52, 30)
+	px_zoom_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	px_zoom_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	px_zoom_label.clip_text = true
+	zoom_row.add_child(px_zoom_label)
+	var in_b := _small_action("＋", func(): px_canvas.zoom_in(), "放大")
+	in_b.custom_minimum_size = Vector2(34, 30)
+	in_b.set_meta("_cms_base", Vector2(34, 30))
+	zoom_row.add_child(in_b)
 
+
+## 「图集」栏目：和动画帧一样管理图块列表，但用途是拼图集并导出，不含播放 / 帧率 / 洋葱皮。
+func _build_drawer_atlas(body: VBoxContainer) -> void:
+	_drawer_header(body, "图集制作")
 	px_frame_scroll = ScrollContainer.new()
 	px_frame_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	px_frame_scroll.custom_minimum_size = Vector2(0, 62)
@@ -634,12 +611,30 @@ func _build_drawer_anim(body: VBoxContainer) -> void:
 	body.add_child(px_frame_move_grp)
 
 	var frame_btns := UIKit.flow(6, 6)
-	frame_btns.add_child(_small_action("＋复制", func(): _on_add_frame(true)))
-	frame_btns.add_child(_small_action("＋空白", func(): _on_add_frame(false)))
-	px_del_frame_btn = _small_action("删帧", func(): _on_delete_frame())
+	frame_btns.add_child(_small_action("＋复制", func(): _on_add_frame(true), "复制图块"))
+	frame_btns.add_child(_small_action("＋空白", func(): _on_add_frame(false), "空白图块"))
+	px_del_frame_btn = _small_action("删帧", func(): _on_delete_frame(), "删除图块")
 	px_del_frame_btn.visible = false
 	frame_btns.add_child(px_del_frame_btn)
 	body.add_child(frame_btns)
+
+	var opt_row := UIKit.hbox(6)
+	px_sheet_mode_opt = UIKit.option_button()
+	px_sheet_mode_opt.custom_minimum_size = Vector2(0, 42)
+	px_sheet_mode_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	px_sheet_mode_opt.add_item("横排")
+	px_sheet_mode_opt.add_item("方阵")
+	px_sheet_mode_opt.select(0)
+	px_sheet_mode_opt.tooltip_text = "图集排版"
+	px_sheet_mode_opt.item_selected.connect(func(_i): _save_pixel_state())
+	opt_row.add_child(px_sheet_mode_opt)
+	body.add_child(opt_row)
+
+	var atlas_b := UIKit.button("导出图集", "primary", true)
+	atlas_b.custom_minimum_size = Vector2(0, 42)
+	atlas_b.tooltip_text = "导出为一张图集"
+	atlas_b.pressed.connect(_pixel_export_sheet)
+	body.add_child(atlas_b)
 
 
 func _build_drawer_file(body: VBoxContainer) -> void:
@@ -667,9 +662,6 @@ func _build_drawer_file(body: VBoxContainer) -> void:
 	var save_b := UIKit.button("保存 PNG", "primary", true)
 	save_b.pressed.connect(_pixel_save)
 	file_btns.add_child(save_b)
-	var sheet_b := UIKit.button("导出精灵表", "secondary", true)
-	sheet_b.pressed.connect(_pixel_export_sheet)
-	file_btns.add_child(sheet_b)
 	body.add_child(file_btns)
 
 	var opt_row := UIKit.hbox(6)
@@ -682,44 +674,10 @@ func _build_drawer_file(body: VBoxContainer) -> void:
 	px_export_opt.select(0)
 	px_export_opt.item_selected.connect(func(_i): _save_pixel_state())
 	opt_row.add_child(px_export_opt)
-	px_sheet_mode_opt = UIKit.option_button()
-	px_sheet_mode_opt.custom_minimum_size = Vector2(0, 42)
-	px_sheet_mode_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	px_sheet_mode_opt.add_item("横排")
-	px_sheet_mode_opt.add_item("方阵")
-	px_sheet_mode_opt.select(0)
-	px_sheet_mode_opt.item_selected.connect(func(_i): _save_pixel_state())
-	opt_row.add_child(px_sheet_mode_opt)
 	body.add_child(opt_row)
 
 
 
-
-
-func _build_help_popup() -> void:
-	px_help_popup = PopupPanel.new()
-	px_help_popup.name = "ArtHelpPopup"
-	var pn := UIKit.panel(UIKit.CARD, 12, UIKit.BORDER, 1, Vector4(18, 14, 18, 14))
-	var v := UIKit.vbox(6)
-	v.add_child(UIKit.label("画板快捷键与操作", 14, UIKit.TEXT))
-	for line in HELP_LINES:
-		v.add_child(UIKit.label(line, 12, UIKit.MUTED))
-	var sp := Control.new()
-	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(sp)
-	var close_b := UIKit.button("知道了", "primary", true)
-	close_b.pressed.connect(func(): px_help_popup.hide())
-	v.add_child(close_b)
-	pn.add_child(v)
-	px_help_popup.add_child(pn)
-	pn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(px_help_popup)
-
-
-func _open_help() -> void:
-	if px_help_popup == null:
-		return
-	px_help_popup.popup_centered(Vector2i(700, 380))
 
 
 func _sync_history_btns() -> void:
@@ -739,27 +697,6 @@ func _on_blend_selected(idx: int) -> void:
 	px_status.text = "图层混合：" + str(PixelCanvas.BLEND_LABELS.get(mode, mode))
 
 
-func _fps_index_of(v: float) -> int:
-	if px_fps_opt == null:
-		return -1
-	for i in range(px_fps_opt.item_count):
-		if absf(float(px_fps_opt.get_item_metadata(i)) - v) < 0.5:
-			return i
-	return -1
-
-
-func _on_fps_selected(idx: int) -> void:
-	if px_canvas == null or px_timer == null:
-		return
-	var v: float = float(px_fps_opt.get_item_metadata(idx))
-	px_canvas.set_fps(v)
-	px_timer.wait_time = 1.0 / maxf(v, 1.0)
-	if not px_timer.is_stopped():
-		px_timer.start()
-	_save_pixel_state()
-	px_status.text = "动画帧率 %d 帧/秒" % int(v)
-
-
 func _on_preset_selected(idx: int) -> void:
 	if px_canvas == null or px_preset_opt == null:
 		return
@@ -772,9 +709,8 @@ func _on_preset_selected(idx: int) -> void:
 func _on_move_frame(delta: int) -> void:
 	if px_canvas == null:
 		return
-	_stop_frame_play()
 	if px_canvas.move_frame(px_canvas.current_frame, delta):
-		px_status.text = "当前帧移到第 %d 帧" % (px_canvas.current_frame + 1)
+		px_status.text = "图块移到第 %d 位" % (px_canvas.current_frame + 1)
 
 
 func _small_action(text: String, cb: Callable, tip: String = "") -> Button:
@@ -948,7 +884,7 @@ func _rebuild_layers_ui() -> void:
 		row.add_child(eye)
 		var th_holder := UIKit.panel(UIKit.CARD2, 4, UIKit.BORDER, 1, Vector4(1, 1, 1, 1))
 		th_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		th_holder.tooltip_text = "点击选中该图层"
+		th_holder.tooltip_text = "选中图层"
 		th_holder.gui_input.connect(func(ev):
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 				_select_layer(i))
@@ -968,7 +904,7 @@ func _rebuild_layers_ui() -> void:
 		nb.clip_text = true
 		nb.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		nb.add_theme_font_size_override("font_size", 12)
-		nb.tooltip_text = "双击重命名图层"
+		nb.tooltip_text = "双击重命名"
 		if i == px_canvas.current_layer:
 			UIKit.set_tab_active(nb)
 		else:
@@ -1077,7 +1013,7 @@ func _rebuild_frames_ui() -> void:
 		var fg: Color = UIKit.ACCENT if active else UIKit.MUTED
 		for cn in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 			b.add_theme_color_override(cn, fg)
-		b.tooltip_text = "第 %d 帧（点击切换）" % (i + 1)
+		b.tooltip_text = "%d" % (i + 1)
 		b.pressed.connect(_on_frame_pressed.bind(i))
 		px_frames_flow.add_child(b)
 	var multi: bool = n > 1
@@ -1085,66 +1021,21 @@ func _rebuild_frames_ui() -> void:
 		px_frame_move_grp.visible = multi
 	if px_del_frame_btn != null and is_instance_valid(px_del_frame_btn):
 		px_del_frame_btn.visible = multi
-	if px_play_btn != null and is_instance_valid(px_play_btn):
-		px_play_btn.disabled = not multi
-	if px_onion_check != null and is_instance_valid(px_onion_check):
-		px_onion_check.disabled = not multi
-
 
 
 func _on_frame_pressed(idx: int) -> void:
-	_stop_frame_play()
 	px_canvas.set_frame_index(idx)
 
 
 func _on_add_frame(duplicate_current: bool) -> void:
-	_stop_frame_play()
 	px_canvas.add_frame(duplicate_current)
 
 
 func _on_delete_frame() -> void:
-	_stop_frame_play()
 	if px_canvas.frame_count() <= 1:
-		notify.emit("至少保留一帧")
+		notify.emit("至少保留一个图块")
 		return
 	px_canvas.delete_frame()
-
-
-func _toggle_frame_play() -> void:
-	if not px_timer.is_stopped():
-		_stop_frame_play()
-		return
-	if px_canvas.frame_count() <= 1:
-		notify.emit("至少两帧才能播放预览")
-		return
-	px_play_btn.text = "■ 停止"
-	if px_canvas != null:
-		_play_backup_frame = px_canvas.current_frame
-	px_timer.wait_time = 1.0 / maxf(px_canvas.fps, 1.0)
-	px_timer.start()
-
-
-func _stop_frame_play() -> void:
-	if px_timer != null and not px_timer.is_stopped():
-		px_timer.stop()
-	if px_play_btn != null:
-		px_play_btn.text = "▶ 播放"
-	if px_canvas != null:
-		# 预览播放会临时切帧；停下后回到播放前那一帧，避免「播完就停在了别的帧上」。
-		if _play_backup_frame >= 0:
-			var back := _play_backup_frame
-			_play_backup_frame = -1
-			px_canvas.set_frame_index(back)
-		_save_pixel_state()
-
-
-func _on_frame_tick() -> void:
-	var n: int = px_canvas.frame_count()
-	if n <= 1:
-		_stop_frame_play()
-		return
-	var nxt: int = (px_canvas.current_frame + 1) % n
-	px_canvas.set_frame_index(nxt)
 
 
 func _on_selection_changed() -> void:
@@ -1164,10 +1055,10 @@ func _update_zoom_label() -> void:
 		return
 	if px_canvas.view_zoom <= 0.0:
 		px_zoom_label.text = "%d%%" % int(round(px_canvas.zoom_level() * 100.0))
-		px_zoom_label.tooltip_text = "已适应窗口 · 点击“适应”按钮或按 0 保持适应"
+		px_zoom_label.tooltip_text = "适应窗口"
 	else:
 		px_zoom_label.text = "%d%%" % int(round(px_canvas.zoom_level() * 100.0))
-		px_zoom_label.tooltip_text = "当前缩放 · 点击“适应”按钮或按 0 恢复适应窗口"
+		px_zoom_label.tooltip_text = "当前缩放"
 
 
 # ---------------------------------------------------------------------------
@@ -1295,8 +1186,6 @@ func _pixel_save() -> void:
 func _save_pixel_state() -> void:
 	if _restoring or px_canvas == null:
 		return
-	if px_timer != null and not px_timer.is_stopped():
-		return   # 播放预览临时切帧时不落盘
 	var state: Dictionary = px_canvas.serialize_state()
 	state["path"] = px_path_edit.text.strip_edges() if px_path_edit != null else ""
 	state["export_idx"] = maxi(px_export_opt.selected, 0) if px_export_opt != null else 0
@@ -1310,12 +1199,11 @@ func _on_px_changed() -> void:
 
 
 func _pixel_export_sheet() -> void:
-	_stop_frame_play()
 	var raw := px_path_edit.text.strip_edges()
 	if raw == "":
 		raw = "res://art/sprite.png"
 	if raw.get_extension().to_lower() != "png":
-		notify.emit("精灵表请使用 .png 路径")
+		notify.emit("图集请使用 .png 路径")
 		return
 	var base := raw.substr(0, raw.length() - 4)
 	var sheet_raw := base + "_sheet.png"
@@ -1330,11 +1218,11 @@ func _pixel_export_sheet() -> void:
 	var sheet: Image = px_canvas.export_spritesheet(scale_f, cols)
 	var err: int = sheet.save_png(abs_path)
 	if err != OK:
-		notify.emit("精灵表导出失败（%d）" % err)
+		notify.emit("图集导出失败（%d）" % err)
 		return
 	app.notify_files_changed()
-	px_status.text = "已导出精灵表 %s · %d 帧 · %d×%d" % [sheet_raw, px_canvas.frame_count(), sheet.get_width(), sheet.get_height()]
-	notify.emit("精灵表已导出：" + sheet_raw)
+	px_status.text = "已导出图集 %s · %d 图块 · %d×%d" % [sheet_raw, px_canvas.frame_count(), sheet.get_width(), sheet.get_height()]
+	notify.emit("图集已导出：" + sheet_raw)
 
 
 # ===========================================================================
@@ -1579,10 +1467,6 @@ func _restore_state() -> void:
 	_rebuild_layers_ui()
 	_rebuild_frames_ui()
 	_update_zoom_label()
-	if px_fps_opt != null:
-		px_fps_opt.select(maxi(_fps_index_of(px_canvas.fps), 0))
-	if px_timer != null:
-		px_timer.wait_time = 1.0 / maxf(px_canvas.fps, 1.0)
 	_sync_history_btns()
 
 	# 整图编辑状态
@@ -1674,6 +1558,54 @@ func _confirm_send_to_ai() -> void:
 # 保存到项目：顶栏按钮立即导出当前画布
 # ===========================================================================
 
+func _open_export_dialog() -> void:
+	if export_dialog == null:
+		export_dialog = FileDialog.new()
+		export_dialog.title = "导出当前画布（可自由选择路径）"
+		export_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+		export_dialog.access = FileDialog.ACCESS_FILESYSTEM
+		export_dialog.use_native_dialog = true
+		export_dialog.add_filter("*.png", "PNG 图片")
+		export_dialog.file_selected.connect(_on_export_path_selected)
+		add_child(export_dialog)
+	var cur := "res://art/pixel.png"
+	if submode == "pixel" and px_path_edit != null and px_path_edit.text.strip_edges() != "":
+		cur = px_path_edit.text.strip_edges()
+	elif submode == "image" and path_edit != null and path_edit.text.strip_edges() != "":
+		cur = path_edit.text.strip_edges()
+	var abs_cur: String = _abs_of(cur)
+	if abs_cur == "":
+		abs_cur = ProjectSettings.globalize_path(cur)
+	var base_dir: String = abs_cur.get_base_dir()
+	export_dialog.current_dir = base_dir if DirAccess.dir_exists_absolute(base_dir) else ProjectSettings.globalize_path("res://")
+	export_dialog.current_file = abs_cur.get_file()
+	export_dialog.popup_centered_ratio(0.72)
+
+
+func _on_export_path_selected(path: String) -> void:
+	var p := path.strip_edges()
+	if p == "":
+		return
+	if p.get_extension().to_lower() == "":
+		p += ".png"
+	if submode == "pixel":
+		if p.get_extension().to_lower() != "png":
+			p = p.get_base_dir().path_join(p.get_file().get_basename() + ".png")
+		px_path_edit.text = p
+		var res: Dictionary = await _export_current_to_project(true)
+		if bool(res.get("ok", false)):
+			notify.emit("已导出：" + str(res.get("path", p)))
+		else:
+			notify.emit(str(res.get("error", "导出失败")))
+	else:
+		path_edit.text = p
+		var res2: Dictionary = await _export_current_to_project(true)
+		if bool(res2.get("ok", false)):
+			notify.emit("已导出：" + str(res2.get("path", p)))
+		else:
+			notify.emit(str(res2.get("error", "导出失败")))
+
+
 func _save_current_to_project() -> void:
 	var res: Dictionary = await _export_current_to_project()
 	if bool(res.get("ok", false)):
@@ -1682,16 +1614,15 @@ func _save_current_to_project() -> void:
 		notify.emit(str(res.get("error", "无法导出当前画布")))
 
 
-func _export_current_to_project() -> Dictionary:
+func _export_current_to_project(allow_outside: bool = false) -> Dictionary:
 	if submode == "pixel":
-		_stop_frame_play()
 		var raw := px_path_edit.text.strip_edges()
 		if raw == "":
 			raw = "res://art/pixel.png"
 		if raw.get_extension().to_lower() != "png":
 			raw = raw.get_base_dir().path_join(raw.get_file().get_basename() + ".png")
 		var abs_path := _abs_of(raw)
-		if not Util.is_inside(abs_path, app.project_root):
+		if not allow_outside and not Util.is_inside(abs_path, app.project_root):
 			return {"ok": false, "error": "只能导出到工程目录内（res://）的 PNG 路径：" + raw}
 		var parent := abs_path.get_base_dir()
 		if not DirAccess.dir_exists_absolute(parent):
@@ -1714,7 +1645,7 @@ func _export_current_to_project() -> Dictionary:
 			if sheet.save_png(sheet_abs) == OK:
 				sheet_path = Util.abs_to_res(sheet_abs, app.project_root)
 		px_path_edit.text = raw
-		px_status.text = "已保存到项目：%s · %d×%d%s" % [res_path, img.get_width(), img.get_height(), (" + 精灵表 " + sheet_path) if sheet_path != "" else ""]
+		px_status.text = "已导出：%s · %d×%d%s" % [res_path, img.get_width(), img.get_height(), (" + 精灵表 " + sheet_path) if sheet_path != "" else ""]
 		_save_pixel_state()
 		app.notify_files_changed()
 		return {"ok": true, "path": res_path, "kind": "pixel"}
@@ -1725,7 +1656,7 @@ func _export_current_to_project() -> Dictionary:
 		raw2 = "res://art/image_export.png"
 		ext = "png"
 	var abs2 := _abs_of(raw2)
-	if not Util.is_inside(abs2, app.project_root):
+	if not allow_outside and not Util.is_inside(abs2, app.project_root):
 		return {"ok": false, "error": "只能导出到工程目录内（res://）的图片路径：" + raw2}
 	var parent2 := abs2.get_base_dir()
 	if not DirAccess.dir_exists_absolute(parent2):
@@ -1751,7 +1682,7 @@ func _export_current_to_project() -> Dictionary:
 	if err2 != OK:
 		return {"ok": false, "error": "导出图片失败（%d）" % err2}
 	path_edit.text = raw2
-	image_status.text = "已保存到项目：%s · %d×%d" % [raw2, out.get_width(), out.get_height()]
+	image_status.text = "已导出：%s · %d×%d" % [raw2, out.get_width(), out.get_height()]
 	_save_image_state()
 	app.notify_files_changed()
 	return {"ok": true, "path": Util.abs_to_res(abs2, app.project_root), "kind": "image"}

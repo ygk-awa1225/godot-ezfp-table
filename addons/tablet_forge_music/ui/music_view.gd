@@ -247,7 +247,7 @@ func build(p_app) -> void:
 	top_sp_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	play_btn = UIKit.button("播放", "primary")
 	play_btn.custom_minimum_size = Vector2(78, 42)
-	play_btn.tooltip_text = "播放 / 停止（空格）：播放全部轨道；开启循环区间后只循环 A–B"
+	play_btn.tooltip_text = "播放 / 停止（空格）"
 	play_btn.pressed.connect(_toggle_play)
 	top.add_child(play_btn)
 	top.add_child(top_sp_l)
@@ -261,44 +261,44 @@ func build(p_app) -> void:
 	top.add_child(top_sp_r)
 	# 右侧文件按钮组：顺序按布局快照（新建 → 导入 → 导出 → 保存 → 全屏）
 	new_btn = UIKit.button("新建", "secondary", true)
-	new_btn.tooltip_text = "新建工程：标准 或 8bit 简化"
+	new_btn.tooltip_text = "新建"
 	new_btn.pressed.connect(func(): new_dialog.popup_centered())
 	top.add_child(new_btn)
 	import_btn = UIKit.button("导入", "secondary", true)
-	import_btn.tooltip_text = "导入 MIDI 文件（替换当前工程，可撤销）"
+	import_btn.tooltip_text = "导入 MIDI"
 	import_btn.pressed.connect(func():
 		if midi_dialog != null:
 			midi_dialog.popup_centered_ratio(0.6))
 	top.add_child(import_btn)
 	import_midi_btn = import_btn
 	export_btn = UIKit.button("导出", "secondary", true)
-	export_btn.tooltip_text = "导出全部轨道（WAV；需要 MIDI 可在导出对话框里选 .mid 路径）"
+	export_btn.tooltip_text = "导出 WAV / MIDI"
 	export_btn.pressed.connect(_on_export)
 	top.add_child(export_btn)
 	save_btn = UIKit.button("保存", "secondary", true)
-	save_btn.tooltip_text = "立即把当前配乐工程保存到 .tablet_forge/music.json"
+	save_btn.tooltip_text = "保存"
 	save_btn.pressed.connect(_on_save_pressed)
 	top.add_child(save_btn)
 	fs_btn = UIKit.button("全屏", "secondary", true)
 	fs_btn.custom_minimum_size = Vector2(52, 42)
-	fs_btn.tooltip_text = "全屏配乐工作台（盖住编辑器两侧面板）；再点或按 Esc 退出"
+	fs_btn.tooltip_text = "全屏（Esc 退出）"
 	fs_btn.pressed.connect(func(): fullscreen_requested.emit(not is_fullscreen))
 	top.add_child(fs_btn)
 	meter = StereoMeter.new()
-	meter.tooltip_text = "左右声道输出电平（播放时实时跳动）"
+	meter.tooltip_text = "输出电平"
 	top.add_child(meter)
 	undo_btn = UIKit.button("撤销", "secondary", true)
-	undo_btn.tooltip_text = "撤销配乐编辑"
+	undo_btn.tooltip_text = "撤销"
 	undo_btn.pressed.connect(_on_undo)
 	top.add_child(undo_btn)
 	redo_btn = UIKit.button("重做", "secondary", true)
-	redo_btn.tooltip_text = "重做配乐编辑"
+	redo_btn.tooltip_text = "重做"
 	redo_btn.pressed.connect(_on_redo)
 	top.add_child(redo_btn)
 	metro_btn = UIKit.button("节拍", "tab", true, "sine")
 	metro_btn.toggle_mode = true
 	metro_btn.custom_minimum_size = Vector2(58, 42)
-	metro_btn.tooltip_text = "节拍器：播放时每拍响一下（每 16 步第一拍重音）；不影响导出"
+	metro_btn.tooltip_text = "节拍器"
 	metro_btn.toggled.connect(_on_metro_toggled)
 	top.add_child(metro_btn)
 	# 按窗口宽度重新分配左右两个弹簧，让「配乐 · 标准」始终落在窗口正中
@@ -447,6 +447,9 @@ func build(p_app) -> void:
 	pitch_lbl.custom_minimum_size = Vector2(94, 0)
 	pitch_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pitch_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	# 音域窗口变化时文字长度会变：裁剪并锁宽，避免把整行工具条挤得来回跳
+	pitch_lbl.clip_text = true
+	pitch_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	roll_tools.add_child(pitch_lbl)
 	vel_toggle_btn = UIKit.button("力度", "tab")
 	vel_toggle_btn.toggle_mode = true
@@ -456,7 +459,7 @@ func build(p_app) -> void:
 	vel_toggle_btn.toggled.connect(_on_vel_toggle)
 	roll_tools.add_child(vel_toggle_btn)
 	del_note_top_btn = UIKit.button("删除所选", "ghost", true)
-	del_note_top_btn.tooltip_text = "删除卷帘里选中的音符（长按音符也可以）"
+	del_note_top_btn.tooltip_text = "删除所选音符"
 	del_note_top_btn.pressed.connect(_on_delete_selected)
 	roll_tools.add_child(del_note_top_btn)
 	roll_panel.add_child(roll_tools)
@@ -493,22 +496,24 @@ func build(p_app) -> void:
 	)
 	grid_scroll.add_child(piano_roll)
 	pitch_vbar = VScrollBar.new()
-	# 右侧音域滑块按快照细化为 16 宽（原 44 宽太占卷帘横向空间）
-	pitch_vbar.custom_minimum_size = Vector2(16, 0)
+	# 右侧音域滑块：32 宽，触控可稳稳抓住（16 宽太细，拖不动）
+	pitch_vbar.custom_minimum_size = Vector2(32, 0)
 	pitch_vbar.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	pitch_vbar.min_value = 0
 	pitch_vbar.step = 1
 	pitch_vbar.page = 13
 	pitch_vbar.max_value = 128
-	pitch_vbar.tooltip_text = "上下拖动：纵向移动卷帘音域窗口（完整 MIDI 0–127）"
+	pitch_vbar.tooltip_text = "音域窗口"
+	_style_roll_scrollbar(pitch_vbar, 32)
 	pitch_vbar.value_changed.connect(_on_pitch_vbar_changed)
 	roll_stage.add_child(pitch_vbar)
 	roll_hbar = HScrollBar.new()
-	# 底部时间滑块按快照细化为 16 高，把高度让给钢琴卷帘
-	roll_hbar.custom_minimum_size = Vector2(0, 16)
+	# 底部时间滑块：32 高，触控可稳稳抓住
+	roll_hbar.custom_minimum_size = Vector2(0, 32)
 	roll_hbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	roll_hbar.min_value = 0
 	roll_hbar.step = 1
+	_style_roll_scrollbar(roll_hbar, 32)
 	roll_hbar.value_changed.connect(_on_roll_hbar_changed)
 	roll_panel.add_child(roll_hbar)
 
@@ -537,7 +542,7 @@ func build(p_app) -> void:
 	duty_slider.value = 0
 	duty_slider.custom_minimum_size = Vector2(150, 23)
 	duty_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	duty_slider.tooltip_text = "方波 / 脉冲波的占空比；滑块拉到 0 表示使用音色预设（方波 50%、脉冲25 25%、脉冲12 12.5%）"
+	duty_slider.tooltip_text = "占空比（0 = 预设）"
 	duty_slider.value_changed.connect(_on_duty_changed)
 	duty_slider.drag_started.connect(_store_mix_before)
 	duty_slider.drag_ended.connect(func(_c): _commit_mix_history())
@@ -546,7 +551,7 @@ func build(p_app) -> void:
 	duty_label.custom_minimum_size = Vector2(82, 0)
 	duty_grp.add_child(duty_label)
 	duty_reset_btn = UIKit.button("恢复预设", "ghost", true)
-	duty_reset_btn.tooltip_text = "恢复该音色的预设占空比"
+	duty_reset_btn.tooltip_text = "恢复预设"
 	duty_reset_btn.pressed.connect(func(): _on_duty_changed(0.0))
 	duty_grp.add_child(duty_reset_btn)
 	shape_row.add_child(duty_grp)
@@ -560,7 +565,7 @@ func build(p_app) -> void:
 	row1.add_child(UIKit.label("音色", 12, UIKit.MUTED))
 	inst_btn = UIKit.button("拨弦 pluck", "secondary")
 	inst_btn.custom_minimum_size = Vector2(148, 42)
-	inst_btn.tooltip_text = "当前轨道的音色；点一下在右侧属性面板打开「音色」节，平铺点选并看波形预览"
+	inst_btn.tooltip_text = "选择音色"
 	inst_btn.pressed.connect(func(): _on_drawer_tab("inst"))
 	row1.add_child(inst_btn)
 	row1.add_child(UIKit.label("音量", 12, UIKit.MUTED))
@@ -700,7 +705,7 @@ func build(p_app) -> void:
 	pan_mix_slider.custom_minimum_size = Vector2(110, 42)
 	pan_mix_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pan_mix_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	pan_mix_slider.tooltip_text = "左右声像：-100 全左 / +100 全右（与轨道页、左侧机架同步）"
+	pan_mix_slider.tooltip_text = "声像"
 	pan_mix_slider.value_changed.connect(_on_pan_changed)
 	pan_mix_slider.drag_started.connect(_store_mix_before)
 	pan_mix_slider.drag_ended.connect(func(_c): _commit_mix_history())
@@ -873,7 +878,6 @@ func build(p_app) -> void:
 	env_graph.custom_minimum_size = Vector2(0, 88)
 	env_graph.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sec_env.add_child(env_graph)
-	sec_env.add_child(UIKit.label("起音 / 释音为 0 表示跟随音色预设；颤音深度单位音分（100 = 半音），延迟后才开始颤", 11, UIKit.FAINT, true))
 	var env_atk_row := UIKit.hbox(6)
 	env_atk_row.add_child(UIKit.label("起音", 11, UIKit.MUTED))
 	env_atk_slider = HSlider.new()
@@ -965,14 +969,13 @@ func build(p_app) -> void:
 	env_delay_row.add_child(env_delay_lbl)
 	sec_env.add_child(env_delay_row)
 	var env_reset := UIKit.button("全部恢复预设", "ghost", true)
-	env_reset.tooltip_text = "清空本轨包络宏（回到音色自带的包络与无颤音）"
+	env_reset.tooltip_text = "恢复预设"
 	env_reset.pressed.connect(_on_env_reset)
 	sec_env.add_child(env_reset)
 	_make_inspector_section("env", "包络", "curve", sec_env)
 
 	# ---------------- 调式（Bosca Ceoil Blue 式音阶约束）：主音 / 调式 / 锁定调内音 ----------------
 	var sec_scale := UIKit.vbox(6)
-	sec_scale.add_child(UIKit.label("选好主音与调式后，卷帘键盘会标出调内音；开启锁定后绘制会自动吸附到最近的调内音。", 11, UIKit.FAINT, true))
 	var sk_row := UIKit.flow(3, 4)
 	sk_row.add_child(UIKit.label("主音", 11, UIKit.MUTED))
 	for ki in range(12):
@@ -999,7 +1002,7 @@ func build(p_app) -> void:
 	scale_lock_btn.toggle_mode = true
 	scale_lock_btn.custom_minimum_size = Vector2(0, 42)
 	scale_lock_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scale_lock_btn.tooltip_text = "开启后：在卷帘空白处点击 / 拖动绘制时，离调音自动吸附到最近的调内音（已写好的音符不受影响）"
+	scale_lock_btn.tooltip_text = "锁定调内音"
 	scale_lock_btn.toggled.connect(_on_scale_lock_toggled)
 	sec_scale.add_child(scale_lock_btn)
 	scale_info_lbl = UIKit.label("", 11, UIKit.ACCENT, true)
@@ -1008,25 +1011,24 @@ func build(p_app) -> void:
 	# ---------------- 循环区间 A/B（并入「调式」页签，不再单独占一个页签）----------------
 	sec_scale.add_child(UIKit.hline())
 	sec_scale.add_child(UIKit.label("循环区间（A–B）", 12, UIKit.TEXT))
-	sec_scale.add_child(UIKit.label("先点卷帘选中起始步，再设 A / B 点；时间轴标尺显示循环区间，播放只在该区间内循环。", 11, UIKit.FAINT, true))
 	loop_toggle_btn = UIKit.button("启用循环区间", "tab", true, "redo")
 	loop_toggle_btn.toggle_mode = true
 	loop_toggle_btn.custom_minimum_size = Vector2(0, 42)
 	loop_toggle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	loop_toggle_btn.tooltip_text = "开关循环区间；关闭时整首 / 当前乐段完整循环"
+	loop_toggle_btn.tooltip_text = "启用循环区间"
 	loop_toggle_btn.toggled.connect(_on_loop_toggled)
 	sec_scale.add_child(loop_toggle_btn)
 	var lrow := UIKit.flow(6, 4)
 	loop_a_btn = UIKit.button("设 A 点", "secondary", true)
-	loop_a_btn.tooltip_text = "把循环起点 A 设在当前步（长按音符或点时间轴选步）"
+	loop_a_btn.tooltip_text = "循环起点"
 	loop_a_btn.pressed.connect(_on_loop_a)
 	lrow.add_child(loop_a_btn)
 	loop_b_btn = UIKit.button("设 B 点", "secondary", true)
-	loop_b_btn.tooltip_text = "把循环终点 B 设在当前步"
+	loop_b_btn.tooltip_text = "循环终点"
 	loop_b_btn.pressed.connect(_on_loop_b)
 	lrow.add_child(loop_b_btn)
 	var loop_fit_btn := UIKit.button("整首", "ghost", true)
-	loop_fit_btn.tooltip_text = "把循环区间恢复为整个歌曲长度"
+	loop_fit_btn.tooltip_text = "整首"
 	loop_fit_btn.pressed.connect(_on_loop_fit_all)
 	lrow.add_child(loop_fit_btn)
 	sec_scale.add_child(lrow)
@@ -1149,10 +1151,8 @@ func build(p_app) -> void:
 	new_dialog.title = "新建配乐工程"
 	new_dialog.ok_button_text = "关闭"
 	var nv := UIKit.vbox(10)
-	var ntitle := UIKit.label("选择新建的工程类型（覆盖当前工程，可撤销）", 13, UIKit.TEXT)
+	var ntitle := UIKit.label("新建工程（覆盖当前，可撤销）", 13, UIKit.TEXT)
 	nv.add_child(ntitle)
-	nv.add_child(UIKit.label("标准：完整工作台 — 21 种旋律音色 + 16 件鼓（含 8bit 芯片音色与采样器）、完整效果链、MIDI 导入导出。", 12, UIKit.MUTED, true))
-	nv.add_child(UIKit.label("8bit 简化：只留方波 / 脉冲 / 三角 / 锯齿 / 鼓组，隐藏混响、合唱、压缩、延迟、采样器等 8bit 用不上的功能。", 12, UIKit.MUTED, true))
 	var nrow := UIKit.hbox(8)
 	var nstd := UIKit.button("新建 · 标准", "secondary")
 	nstd.custom_minimum_size = Vector2(140, 40)
@@ -2195,7 +2195,7 @@ func _sync_scale_controls() -> void:
 	if scale_lock_btn != null and is_instance_valid(scale_lock_btn):
 		scale_lock_btn.set_pressed_no_signal(locked and not chromatic)
 		scale_lock_btn.disabled = chromatic
-		scale_lock_btn.tooltip_text = "先选一个调式（大调 / 小调 / 五声音阶等）才能锁定绘制" if chromatic else "开启后：卷帘里绘制 / 拖动音符会自动吸附到最近的调内音（鼓组不受影响）"
+		scale_lock_btn.tooltip_text = "先选调式" if chromatic else "锁定调内音"
 		if locked and not chromatic:
 			UIKit.set_tab_active(scale_lock_btn)
 		else:
@@ -2670,7 +2670,7 @@ func _on_remove_track() -> void:
 		return
 	if _current_track <= 0:
 		if status_lbl != null and is_instance_valid(status_lbl):
-			status_lbl.text = "Main 轨道保留，不能删除；可切换到其它旋律轨再删除"
+			status_lbl.text = "Main 轨道不能删除"
 		return
 	var tr: Dictionary = _tracks()[_current_track]
 	_track_remove_confirm.dialog_text = "将删除「%s」整条轨道及其全部音符，确定吗？" % str(tr.get("name", "旋律"))
@@ -3647,6 +3647,19 @@ func _toggle_cell(row_idx: int, step: int) -> void:
 # ---------------------------------------------------------------------------
 # 横向滚动条 / 自动加长 / 波形对齐
 # ---------------------------------------------------------------------------
+
+func _style_roll_scrollbar(bar: ScrollBar, thickness: int) -> void:
+	# 深色槽 + 高亮粗手柄：平板触控更容易抓住（默认 grabber 太细）
+	var radius: int = thickness / 2
+	var track := UIKit.style(Color("#15181D"), radius, UIKit.BORDER, 1, Vector4(0, 0, 0, 0))
+	var grab := UIKit.style(Color("#4A6C93"), radius, Color(0, 0, 0, 0), 0, Vector4(0, 0, 0, 0))
+	var grab_hot := UIKit.style(UIKit.ACCENT, radius, Color(0, 0, 0, 0), 0, Vector4(0, 0, 0, 0))
+	bar.add_theme_stylebox_override("scroll", track)
+	bar.add_theme_stylebox_override("scroll_focus", track)
+	bar.add_theme_stylebox_override("grabber", grab)
+	bar.add_theme_stylebox_override("grabber_highlight", grab_hot)
+	bar.add_theme_stylebox_override("grabber_pressed", grab_hot)
+
 
 func _sync_scrollbars() -> void:
 	if roll_hbar == null or not is_instance_valid(roll_hbar):

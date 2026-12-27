@@ -1,13 +1,12 @@
 extends SceneTree
-## 预设控件树导出：列出四视图中所有可见控件的文本、位置与尺寸。
-## 用法: tools/pf dump [music,art,blockout3d,tools] [--json] [--match=关键字]
+## 预设控件树导出：列出三视图中所有可见控件的文本、位置与尺寸。
+## 用法: tools/pf dump [music,art,blockout3d] [--json] [--match=关键字]
 
 const APP_PATH := "res://addons/tablet_forge_core/core/app.gd"
 const PATHS := {
 	"music": "res://addons/tablet_forge_music/ui/music_view.gd",
 	"art": "res://addons/tablet_forge_art/ui/board_view.gd",
 	"blockout3d": "res://addons/tablet_forge_3d/ui/blockout_view.gd",
-	"tools": "res://addons/tablet_forge_tools/ui/tools_view.gd",
 }
 
 var _rows: Array[Dictionary] = []
@@ -90,7 +89,7 @@ func _run() -> void:
 		if PATHS.has(a):
 			views.append(a)
 	if views.is_empty():
-		views = ["music", "art", "blockout3d", "tools"]
+		views = ["music", "art", "blockout3d"]
 	var ui_root := Control.new()
 	ui_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	get_root().add_child(ui_root)

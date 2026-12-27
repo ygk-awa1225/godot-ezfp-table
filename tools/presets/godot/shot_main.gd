@@ -1,6 +1,6 @@
 extends Control
 ## 预设截图：在非编辑器环境下按插件真实样式构建像素工坊各视图并截图。
-## 用法: tools/pf shot [music,art,blockout3d,tools] [--tab=音效] [--mtab=音色] [--scroll] [--out=DIR] [--res=1280x800]
+## 用法: tools/pf shot [music,art,blockout3d] [--tab=...] [--mtab=音色] [--scroll] [--out=DIR] [--res=1280x800]
 
 const APP_PATH := "res://addons/tablet_forge_core/core/app.gd"
 const UIKIT_PATH := "res://addons/tablet_forge_core/ui/ui_kit.gd"
@@ -8,7 +8,6 @@ const VIEW_PATHS := {
 	"music": "res://addons/tablet_forge_music/ui/music_view.gd",
 	"art": "res://addons/tablet_forge_art/ui/board_view.gd",
 	"blockout3d": "res://addons/tablet_forge_3d/ui/blockout_view.gd",
-	"tools": "res://addons/tablet_forge_tools/ui/tools_view.gd",
 }
 
 var app
@@ -55,7 +54,7 @@ func _run() -> void:
 		if VIEW_PATHS.has(s):
 			views.append(s)
 	if views.is_empty():
-		views = ["music", "art", "blockout3d", "tools"]
+		views = ["music", "art", "blockout3d"]
 	DirAccess.make_dir_recursive_absolute(_shot_dir())
 	for a in views:
 		await _shoot(a)
@@ -129,13 +128,6 @@ func _shoot(which: String) -> void:
 			if str(a).begins_with("mtab="):
 				v._on_inspector_rail(str(a).substr(5))
 				v._sync_drawer()
-	elif which == "tools":
-		v.build(app)
-		await get_tree().process_frame
-		for a in _args():
-			if str(a).begins_with("tab="):
-				v._set_tab(str(a).substr(4))
-		v.on_shown()
 	else:
 		v.build(app)
 		await get_tree().process_frame

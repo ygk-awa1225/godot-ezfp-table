@@ -138,11 +138,11 @@ func _build_header() -> void:
 	var tv := UIKit.vbox(0)
 	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var title_lbl := UIKit.clip_label(UIKit.label("像素工坊", 16, UIKit.TEXT))
-	title_lbl.tooltip_text = "像素工坊 Pixel Forge：顶栏「开发 · 画板 · 配乐 · 3D · 工具」+ 右侧 AI 助手"
+	title_lbl.tooltip_text = "像素工坊 Pixel Forge"
 	tv.add_child(title_lbl)
 	row.add_child(tv)
 	mode_btn = UIKit.button("全屏", "secondary", true)
-	mode_btn.tooltip_text = "全屏专注；再点回到右侧停靠"
+	mode_btn.tooltip_text = "全屏 / 停靠"
 	mode_btn.pressed.connect(_toggle_mode)
 	row.add_child(mode_btn)
 	close_btn = UIKit.button("收起", "ghost", true)
@@ -154,15 +154,15 @@ func _build_header() -> void:
 
 	var chips := UIKit.flow(6, 6)
 	model_btn = UIKit.button("模型", "chip")
-	model_btn.tooltip_text = "打开模型与计费设置"
+	model_btn.tooltip_text = "模型与计费"
 	model_btn.pressed.connect(func(): _open_settings("models"))
 	chips.add_child(model_btn)
 	cost_btn = UIKit.button("本会话 $0.0000", "chip")
-	cost_btn.tooltip_text = "本会话与累计花费（按设置里的单价估算）"
+	cost_btn.tooltip_text = "花费估算"
 	cost_btn.pressed.connect(func(): _open_settings("models"))
 	chips.add_child(cost_btn)
 	mcp_btn = UIKit.button("MCP 0/0", "chip")
-	mcp_btn.tooltip_text = "已连接 MCP 服务器数与可用工具数；点击管理"
+	mcp_btn.tooltip_text = "MCP"
 	mcp_btn.pressed.connect(func(): _open_settings("mcp"))
 	chips.add_child(mcp_btn)
 	root_v.add_child(chips)
@@ -306,7 +306,7 @@ func set_mode(mode: String) -> void:
 	is_full = mode == "full"
 	if mode_btn != null:
 		mode_btn.text = "半屏" if is_full else "全屏"
-		mode_btn.tooltip_text = "当前全屏，点击回到右侧停靠" if is_full else "全屏专注模式"
+		mode_btn.tooltip_text = "退出全屏" if is_full else "全屏"
 	if close_btn != null:
 		close_btn.visible = is_full
 
@@ -385,7 +385,7 @@ func _refresh_chrome() -> void:
 	var prof: Dictionary = app.config_store.profile(primary_id)
 	var model_txt := str(prof.get("label", primary_id)) + " · " + str(prof.get("model", "?"))
 	model_btn.text = "模型 · " + Util.truncate(model_txt, 26)
-	model_btn.tooltip_text = "当前主模型：" + model_txt + "\n点击打开模型与计费设置"
+	model_btn.tooltip_text = "主模型：" + model_txt
 	var session_cost := float(app.agent.session.get("cost", 0.0))
 	cost_btn.text = "本会话 " + Util.format_money(session_cost, cur)
 	for cn in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:

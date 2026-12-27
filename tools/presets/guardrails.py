@@ -119,7 +119,7 @@ def main() -> int:
         filename = "禁止删去-%s.png" % view.get("title", key).split(" · ")[0]
         path = os.path.join(out, filename)
         canvas.save(path)
-        if args.sync:
+        if args.sync and os.path.abspath(out) != os.path.abspath(args.sync):
             shutil.copy(path, os.path.join(args.sync, filename))
         print("[guardrails] saved", path, canvas.size)
         count += 1

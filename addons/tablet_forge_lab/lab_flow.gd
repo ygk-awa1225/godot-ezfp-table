@@ -14,6 +14,8 @@ const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 
 signal node_clicked(id: String)
 signal node_linked(a: String, b: String)
+## 连线起点变化（箭头工具点第一个节点 / 取消时）——让上层始终与画布内部状态一致。
+signal link_from_changed(from_id: String)
 signal node_moved(id: String, nx: float, ny: float)
 signal node_dblclick(id: String)
 signal node_created(id: String)
@@ -309,7 +311,8 @@ func _gui_input(event: InputEvent) -> void:
 				_drag_active = true
 				var nd: Dictionary = _node_by_id(_pressed_id)
 				if not nd.is_empty():
-					_drag_grab = mm.position - _node_rect(nd).position
+					# 抓取偏移必须用按下点算，否则第一帧移动节点会原地不动
+					_drag_grab = _pressed_pos - _node_rect(nd).position
 			if _drag_active:
 				var nd: Dictionary = _node_by_id(_pressed_id)
 				if not nd.is_empty():
@@ -358,16 +361,20 @@ func _gui_input(event: InputEvent) -> void:
 					if not n.is_empty():
 						node_moved.emit(id, float(n.get("x", 0.0)), float(n.get("y", 0.0)))
 				elif id == "":
-					_link_from = ""
+					if _link_from != "":
+						_link_from = ""
+						link_from_changed.emit("")
 					blank_clicked.emit()
 				else:
 					if _link_from == "" or _link_from == id:
 						_link_from = id
+						link_from_changed.emit(_link_from)
 						sel_id = id
 						node_clicked.emit(id)
 					else:
 						var a: String = _link_from
 						_link_from = ""
+						link_from_changed.emit("")
 						node_linked.emit(a, id)
 				queue_redraw()
 			_pressed = false

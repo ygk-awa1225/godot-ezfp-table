@@ -109,39 +109,36 @@ func _build_toolbar() -> void:
 	var bar := UIKit.flow(6, 5)
 	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_child(UIKit.label("3D 白盒", 16, UIKit.TEXT))
-	var hint := UIKit.label("点对象选中 · 空白处拖动转视角 · 滚轮缩放 · 移动模式拖动对象", 11, UIKit.FAINT)
-	bar.add_child(hint)
 	kind_opt = UIKit.option_button()
 	kind_opt.custom_minimum_size = Vector2(86, 42)
-	kind_opt.tooltip_text = "要添加的白盒体块类型"
 	for k in KIND_ORDER:
 		kind_opt.add_item(str(KIND_CN.get(k, k)))
 	kind_opt.select(0)
 	bar.add_child(kind_opt)
 	var add_btn := UIKit.button("＋ 添加", "primary", true)
-	add_btn.tooltip_text = "在原点附近添加一个所选类型的白盒对象"
+	add_btn.tooltip_text = "添加"
 	add_btn.pressed.connect(_on_add_pressed)
 	bar.add_child(add_btn)
 	var dup_btn := UIKit.button("复制", "secondary", true)
-	dup_btn.tooltip_text = "复制选中的对象并略微错开位置"
+	dup_btn.tooltip_text = "复制"
 	dup_btn.pressed.connect(_on_duplicate_pressed)
 	bar.add_child(dup_btn)
 	var del_btn := UIKit.button("删除", "danger", true)
-	del_btn.tooltip_text = "删除选中的对象"
+	del_btn.tooltip_text = "删除"
 	del_btn.pressed.connect(_on_delete_pressed)
 	bar.add_child(del_btn)
 	orbit_btn = UIKit.button("旋转视角", "tab")
 	orbit_btn.custom_minimum_size = Vector2(76, 42)
-	orbit_btn.tooltip_text = "拖动空白处旋转镜头（触屏单指拖动）"
+	orbit_btn.tooltip_text = "旋转视角"
 	orbit_btn.pressed.connect(_set_drag_mode.bind("orbit"))
 	bar.add_child(orbit_btn)
 	move_btn = UIKit.button("移动对象", "tab")
 	move_btn.custom_minimum_size = Vector2(76, 42)
-	move_btn.tooltip_text = "拖动已选对象，在地面（XZ 平面）上移动"
+	move_btn.tooltip_text = "移动对象"
 	move_btn.pressed.connect(_set_drag_mode.bind("move"))
 	bar.add_child(move_btn)
 	var export_btn := UIKit.button("导出 .tscn", "secondary", true)
-	export_btn.tooltip_text = "把当前白盒导出为 Godot 场景，继续在编辑器里细化"
+	export_btn.tooltip_text = "导出 .tscn"
 	export_btn.pressed.connect(_on_export_pressed)
 	bar.add_child(export_btn)
 	var reset_btn := UIKit.button("重置镜头", "ghost", true)
@@ -153,7 +150,7 @@ func _build_toolbar() -> void:
 	bar.add_child(reset_btn)
 	fs_btn = UIKit.button("全屏", "secondary", true)
 	fs_btn.custom_minimum_size = Vector2(48, 42)
-	fs_btn.tooltip_text = "全屏 3D 白盒（再点或按 Esc 退出）"
+	fs_btn.tooltip_text = "全屏（Esc 退出）"
 	fs_btn.pressed.connect(func(): fullscreen_requested.emit(not is_fullscreen))
 	bar.add_child(fs_btn)
 	add_child(bar)
@@ -186,7 +183,7 @@ func _build_left(parent: HBoxContainer) -> void:
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lhead.add_child(sp)
 	var empty_btn := UIKit.button("清空", "ghost", true)
-	empty_btn.tooltip_text = "清空白盒里的全部对象"
+	empty_btn.tooltip_text = "清空"
 	empty_btn.pressed.connect(_on_clear_pressed)
 	lhead.add_child(empty_btn)
 	lv.add_child(lhead)
@@ -208,7 +205,7 @@ func _build_left(parent: HBoxContainer) -> void:
 	inspector_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inspector_panel.add_child(inspector_body)
 
-	no_sel_lbl = UIKit.label("在左侧视图或右侧列表点选一个对象，这里可以改名称、类型、位置、角度、尺寸与颜色。", 11, UIKit.MUTED, true)
+	no_sel_lbl = UIKit.label("未选中对象", 11, UIKit.MUTED, true)
 	inspector_body.add_child(no_sel_lbl)
 
 	insp_name = UIKit.line_edit("对象名称")
@@ -476,7 +473,7 @@ func _rebuild_list() -> void:
 	UIKit.clear_children(objects_box)
 	var objs: Array = app.blockout3d.list_objects()
 	if objs.is_empty():
-		objects_box.add_child(UIKit.label("（空）点上方「＋ 添加」放第一个白盒体块。", 11, UIKit.MUTED, true))
+		objects_box.add_child(UIKit.label("（空）", 11, UIKit.MUTED, true))
 		return
 	for o in objs:
 		var id := str(o.get("id", ""))

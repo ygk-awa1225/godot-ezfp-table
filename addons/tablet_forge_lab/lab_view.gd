@@ -46,11 +46,11 @@ const SCOPE_FIELDS := [
 	["platform", "目标平台", "PC + Android 平板 / 手机（触屏） / 手柄 …", false],
 	["players", "人数", "单人 / 本地双人 / 联机（联机请写进必须包含与里程碑）", false],
 	["core_loop", "核心循环（一句话）", "如：探索 → 战斗 → 拾取 → 成长 → 结算", false],
-	["main_content", "主要内容（这一版做什么）", "关卡数量、敌人种类、武器/道具、模式、Boss、流程长度……只写这一版真正要做进去的内容。", true],
+	["main_content", "主要内容（这一版做什么）", "这一版要做进去的内容", true],
 	["must_have", "必须包含（发布底线）", "缺了就不算做完的关键手感、系统、界面、音效与内容。", true],
-	["non_goals", "以后再说（明确不做）", "新点子先记在这里，不立刻加进当前范围：联机、剧情分支、成就、模组……", true],
-	["release_standard", "发布标准（怎么算做完）", "如：60 秒内能上手；核心循环完整可跑通且无阻断性错误；键鼠与触屏都能操作。", true],
-	["milestones", "里程碑顺序", "1) 可动原型 2) 核心循环闭环 3) 美术与配乐替换 4) 发布检查", true],
+	["non_goals", "以后再说（明确不做）", "明确不做的（联机 / 成就 …）", true],
+	["release_standard", "发布标准（怎么算做完）", "怎么算做完", true],
+	["milestones", "里程碑顺序", "如：1) 原型 2) 核心循环 3) 美术配乐 4) 发布检查", true],
 	["resolution", "像素分辨率", "如 320×180 / 480×270", false],
 	["tile_size", "Tile 尺寸", "16 / 32 px", false],
 	["style", "像素规格 / 美术约定", "色板数量、整数倍最近邻缩放、对齐像素网格、字体约定", false]
@@ -152,7 +152,6 @@ var _idea_panel: PanelContainer
 var _node_input: LineEdit
 var _node_input_panel: PanelContainer
 var _node_input_id: String = ""
-var _edit_fab: Button
 var _rail_stats_btn: Button
 var _rail_idea_btn: Button
 var _rail_edit_btn: Button
@@ -213,7 +212,7 @@ func build(p_app) -> void:
 	top.add_child(status_lbl)
 	fs_btn = UIKit.button("全屏", "secondary", true)
 	fs_btn.custom_minimum_size = Vector2(52, 42)
-	fs_btn.tooltip_text = "全屏开发页（盖住编辑器两侧面板）；再点或按 Esc 退出"
+	fs_btn.tooltip_text = "全屏（Esc 退出）"
 	fs_btn.pressed.connect(func(): fullscreen_requested.emit(not is_fullscreen))
 	top.add_child(fs_btn)
 	add_child(top)
@@ -225,6 +224,7 @@ func build(p_app) -> void:
 	body.add_theme_constant_override("separation", 0)
 	add_child(body)
 
+	_build_edit_topbar(body)
 	_build_tab_default(body)
 	_build_tab_edit(_tab_panels["default"])
 	_build_scope_sheet(_tab_panels["default"])
@@ -405,6 +405,7 @@ func _build_tab_default(body: VBoxContainer) -> void:
 	_flow_default.node_linked.connect(_on_flow_node_linked)
 	_flow_default.node_created.connect(_on_flow_node_created)
 	_flow_default.node_dblclick.connect(_on_flow_node_dblclick)
+	_flow_default.link_from_changed.connect(func(fid: String): _link_from = fid)
 
 	# 右侧竖排：统计 / 想法 / 修改 + 「图 N 次」
 	var rail := VBoxContainer.new()
@@ -420,17 +421,17 @@ func _build_tab_default(body: VBoxContainer) -> void:
 	wrap.add_child(rail)
 	_rail_stats_btn = UIKit.button("▤ 统计", "secondary", true)
 	_rail_stats_btn.custom_minimum_size = Vector2(84, 44)
-	_rail_stats_btn.tooltip_text = "看进度清单与过程计数"
+	_rail_stats_btn.tooltip_text = "进度统计"
 	_rail_stats_btn.pressed.connect(_on_rail_pressed.bind("stats"))
 	rail.add_child(_rail_stats_btn)
 	_rail_idea_btn = UIKit.button("✦ 想法", "secondary", true)
 	_rail_idea_btn.custom_minimum_size = Vector2(84, 44)
-	_rail_idea_btn.tooltip_text = "新点子先放这里，不立刻加进范围（写进补充描述）"
+	_rail_idea_btn.tooltip_text = "想法"
 	_rail_idea_btn.pressed.connect(_on_rail_pressed.bind("idea"))
 	rail.add_child(_rail_idea_btn)
 	_rail_edit_btn = UIKit.button("✎ 修改", "secondary", true)
 	_rail_edit_btn.custom_minimum_size = Vector2(84, 44)
-	_rail_edit_btn.tooltip_text = "切到「编辑」栏改节点 / 连接"
+	_rail_edit_btn.tooltip_text = "编辑"
 	_rail_edit_btn.pressed.connect(_on_rail_pressed.bind("edit"))
 	rail.add_child(_rail_edit_btn)
 	_img_count_lbl = UIKit.label("图 0 次", 10, UIKit.MUTED)
@@ -486,45 +487,26 @@ func _build_tab_default(body: VBoxContainer) -> void:
 	ev.add_child(erow)
 	var open_btn := UIKit.button("打开一个", "secondary", true)
 	open_btn.custom_minimum_size = Vector2(120, 44)
-	open_btn.tooltip_text = "选一个已有的开发计划（lab.json）读进来"
 	open_btn.pressed.connect(_action_open_plan)
 	erow.add_child(open_btn)
 	var new_btn := UIKit.button("新建一个", "primary", true)
 	new_btn.custom_minimum_size = Vector2(120, 44)
-	new_btn.tooltip_text = "新建空白计划"
 	new_btn.pressed.connect(_action_new_plan)
 	erow.add_child(new_btn)
-	var esmall := UIKit.label("还没有方案：打开已有开发计划，或从空白新建", 11, UIKit.FAINT)
-	esmall.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ev.add_child(esmall)
 
 
 # ===========================================================================
-# 栏 2：编辑（空白画布 + 弹出工具栏：箭头 / 创建条目 / 想法 / 更多）
+# 栏 2：编辑（空白画布 + 上边栏工具条 + 浮层：记事本 / 输入条）
 # ===========================================================================
 
-func _build_tab_edit(wrap: Control) -> void:
-	# v5：编辑画布即默认画布——不再另建一张、也不再切 tab。
-	# 所有编辑浮层（工具栏 / 记事本 / 输入条）直接挂到默认画布上，点画布即可编辑。
-	_flow_edit = _flow_default
-
-	# 编辑工具栏常驻画布上方（不再藏在「编辑」按钮后面），进入开发页即可直接使用。
-	_edit_fab = UIKit.button("✎ 编辑", "primary", true)
-	_edit_fab.visible = false
-	wrap.add_child(_edit_fab)
-
+## 编辑工具栏固定显示在页面上边栏（画布之上占位，不遮挡节点）。
+## 点右侧「✎ 修改」只切回本页，不再从按钮旁展开浮层。
+func _build_edit_topbar(body: VBoxContainer) -> void:
 	_edit_toolbar = PanelContainer.new()
 	_edit_toolbar.add_theme_stylebox_override("panel", UIKit.style(UIKit.CARD, 10, UIKit.BORDER, 1, Vector4(10, 7, 10, 7)))
-	_edit_toolbar.anchor_left = 0.0
-	_edit_toolbar.anchor_right = 1.0
-	_edit_toolbar.anchor_top = 0.0
-	_edit_toolbar.anchor_bottom = 0.0
-	_edit_toolbar.offset_left = 10.0
-	_edit_toolbar.offset_right = -110.0
-	_edit_toolbar.offset_top = 10.0
-	_edit_toolbar.offset_bottom = 68.0
+	_edit_toolbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_edit_toolbar.visible = true
-	wrap.add_child(_edit_toolbar)
+	body.add_child(_edit_toolbar)
 	var tools := HFlowContainer.new()
 	tools.add_theme_constant_override("h_separation", 6)
 	tools.add_theme_constant_override("v_separation", 4)
@@ -550,6 +532,12 @@ func _build_tab_edit(wrap: Control) -> void:
 		tools.add_child(b)
 		_tool_btns[k] = b
 	_more_toggle_btn = _tool_btns["more"]
+
+
+func _build_tab_edit(wrap: Control) -> void:
+	# v5：编辑画布即默认画布——不再另建一张、也不再切 tab。
+	# 所有编辑浮层（记事本 / 输入条）直接挂到默认画布上，点画布即可编辑。
+	_flow_edit = _flow_default
 
 	# 节点输入浮条：点空白建框 / 点已有框时弹出，输入标题回车即写入
 	_node_input_panel = UIKit.panel(Color("#16181B"), 10, UIKit.BORDER, 1, Vector4(10, 8, 10, 8))
@@ -600,7 +588,7 @@ func _build_tab_edit(wrap: Control) -> void:
 	ihead.add_child(iclose)
 	iv.add_child(ihead)
 	_idea_notepad = TextEdit.new()
-	_idea_notepad.placeholder_text = "想到什么就记下来，随写随存；AI 整理流程时会参考这里。"
+	_idea_notepad.placeholder_text = "记点东西…"
 	_idea_notepad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_idea_notepad.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_idea_notepad.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
@@ -700,15 +688,13 @@ func _build_tab_edit(wrap: Control) -> void:
 	img_panel.add_child(img_v)
 	var img_head := UIKit.flow(6, 4)
 	img_head.add_child(UIKit.label("参考图 / 灵感", 13, UIKit.TEXT))
-	img_head.add_child(UIKit.label("拍照或选一张草图 / 截图 / 笔记，在图上标点或让 AI 标注", 11, UIKit.FAINT))
 	img_v.add_child(img_head)
 	var img_row := UIKit.flow(6, 4)
 	var pick_btn := UIKit.button("选择图片 / 拍照", "primary", true)
 	pick_btn.custom_minimum_size = Vector2(128, 42)
-	pick_btn.tooltip_text = "从相册 / 相机 / 磁盘选择 png、jpg、webp、bmp 图片（Android 会打开系统选择器，可选拍照）"
 	pick_btn.pressed.connect(_open_image_dialog)
 	img_row.add_child(pick_btn)
-	path_edit = UIKit.line_edit("或粘贴图片路径（res:// 或磁盘绝对路径），回车加载")
+	path_edit = UIKit.line_edit("图片路径")
 	path_edit.custom_minimum_size = Vector2(240, 42)
 	path_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	path_edit.text_submitted.connect(func(_t): _load_from_path_edit())
@@ -717,7 +703,6 @@ func _build_tab_edit(wrap: Control) -> void:
 	load_btn.pressed.connect(_load_from_path_edit)
 	img_row.add_child(load_btn)
 	var clear_btn := UIKit.button("清除图片", "ghost", true)
-	clear_btn.tooltip_text = "只清除参考图；标注与流程保留"
 	clear_btn.pressed.connect(_clear_image)
 	img_row.add_child(clear_btn)
 	img_v.add_child(img_row)
@@ -726,7 +711,6 @@ func _build_tab_edit(wrap: Control) -> void:
 	canvas = LabCanvas.new()
 	canvas.custom_minimum_size = Vector2(0, 300)
 	canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	canvas.tooltip_text = "点图上的编号可选中标注；点「＋ 加标注点」后点图新增标注"
 	canvas.marker_selected.connect(_on_marker_selected)
 	canvas.canvas_clicked.connect(_on_canvas_clicked)
 	img_v.add_child(canvas)
@@ -734,16 +718,13 @@ func _build_tab_edit(wrap: Control) -> void:
 	add_pin_btn = UIKit.button("＋ 加标注点", "tab")
 	add_pin_btn.toggle_mode = true
 	add_pin_btn.custom_minimum_size = Vector2(110, 42)
-	add_pin_btn.tooltip_text = "打开后点一下参考图即可新增一个带编号的标注点"
 	add_pin_btn.toggled.connect(_on_add_pin_toggled)
 	tool_row.add_child(add_pin_btn)
 	ai_btn = UIKit.button("AI 标注此图", "primary", true)
 	ai_btn.custom_minimum_size = Vector2(112, 42)
-	ai_btn.tooltip_text = "把参考图 + 描述发给 AI，自动标出关键位置并给出开发步骤（需要已配置支持看图的模型）"
+	ai_btn.tooltip_text = "AI 自动标注"
 	ai_btn.pressed.connect(_on_ai_annotate_pressed)
 	tool_row.add_child(ai_btn)
-	var hint2 := UIKit.label("标注可点选后在下方改标签 / 说明；AI 标注需要模型支持图片输入", 11, UIKit.FAINT, true)
-	tool_row.add_child(hint2)
 	img_v.add_child(tool_row)
 	ann_editor = UIKit.vbox(4)
 	ann_editor.visible = false
@@ -766,7 +747,7 @@ func _build_tab_edit(wrap: Control) -> void:
 	ae_row.add_child(ann_del_btn)
 	ann_editor.add_child(ae_row)
 	img_v.add_child(ann_editor)
-	ann_empty_lbl = UIKit.label("还没有标注：点「＋ 加标注点」后点参考图，或点「AI 标注此图」。", 11, UIKit.FAINT, true)
+	ann_empty_lbl = UIKit.label("还没有标注", 11, UIKit.FAINT, true)
 	img_v.add_child(ann_empty_lbl)
 	ann_list = UIKit.vbox(4)
 	img_v.add_child(ann_list)
@@ -778,7 +759,7 @@ func _build_tab_edit(wrap: Control) -> void:
 	desc_panel.add_child(dv)
 	dv.add_child(UIKit.label("补充描述", 13, UIKit.TEXT))
 	desc_edit = TextEdit.new()
-	desc_edit.placeholder_text = "用一两句话补充目标 / 玩法 / 卡点（可选，AI 标注与整理流程都会参考）"
+	desc_edit.placeholder_text = "补充目标 / 玩法 / 卡点（可选）"
 	desc_edit.custom_minimum_size = Vector2(0, 58)
 	desc_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	desc_edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
@@ -813,7 +794,7 @@ func _build_tab_ai(body: VBoxContainer) -> void:
 	_chat_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_chat_box.add_theme_constant_override("separation", 10)
 	scroll.add_child(_chat_box)
-	_chat_empty = UIKit.label("还没有对话\n在下面输入想法，AI 会结合画布节点与项目规格帮你拆解流程", 12, UIKit.MUTED)
+	_chat_empty = UIKit.label("还没有对话", 12, UIKit.MUTED)
 	_chat_empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_chat_empty.visible = false
 	v.add_child(_chat_empty)
@@ -828,7 +809,7 @@ func _build_tab_ai(body: VBoxContainer) -> void:
 	crow.add_theme_constant_override("separation", 8)
 	cv.add_child(crow)
 	_chat_input = TextEdit.new()
-	_chat_input.placeholder_text = "问当前方案：拆步骤 / 查范围 / 改顺序…（Enter 发送，Shift+Enter 换行）"
+	_chat_input.placeholder_text = "问 AI…"
 	_chat_input.custom_minimum_size = Vector2(0, 46)
 	_chat_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_chat_input.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
@@ -842,7 +823,7 @@ func _build_tab_ai(body: VBoxContainer) -> void:
 	_chat_send.tooltip_text = "发送（Enter）"
 	_chat_send.pressed.connect(_on_chat_send)
 	crow.add_child(_chat_send)
-	_chat_hint = UIKit.label("回答会带上当前节点图、标注与项目规格；模型在 设置 → 模型 里配置", 10, UIKit.FAINT)
+	_chat_hint = UIKit.label("", 10, UIKit.FAINT)
 	cv.add_child(_chat_hint)
 
 
@@ -944,19 +925,16 @@ func _build_tab_stats(body: VBoxContainer) -> void:
 	sp2.custom_minimum_size = Vector2(12, 0)
 	flow_head.add_child(sp2)
 	flow_btn = UIKit.button("AI 整理流程", "secondary", true)
-	flow_btn.tooltip_text = "让 AI 根据标注和描述整理出按依赖排序的开发步骤（覆盖当前步骤，可撤销）"
 	flow_btn.pressed.connect(_on_ai_flow_pressed)
 	flow_head.add_child(flow_btn)
 	var add_step_btn := UIKit.button("＋ 添加步骤", "secondary", true)
-	add_step_btn.tooltip_text = "手动加一步；节点图还是示例时会跟着步骤同步"
 	add_step_btn.pressed.connect(_add_step)
 	flow_head.add_child(add_step_btn)
 	var export_btn := UIKit.button("导出 Markdown", "secondary", true)
-	export_btn.tooltip_text = "把参考图路径、标注、节点图与流程导出到项目根目录 dev_plan.md"
 	export_btn.pressed.connect(_export_md)
 	flow_head.add_child(export_btn)
 	flow_v.add_child(flow_head)
-	steps_hint = UIKit.label("还没有流程步骤：点「AI 整理流程」，或「＋ 添加步骤」自己写。", 11, UIKit.FAINT, true)
+	steps_hint = UIKit.label("还没有步骤", 11, UIKit.FAINT, true)
 	flow_v.add_child(steps_hint)
 	steps_box = UIKit.vbox(6)
 	flow_v.add_child(steps_box)
@@ -971,11 +949,8 @@ func _build_tab_stats(body: VBoxContainer) -> void:
 	var rule_head := UIKit.flow(8, 4)
 	rule_head.add_child(UIKit.label("七宗罪守则 · 范围守门", 13, UIKit.TEXT))
 	guard_check = UIKit.check_box("范围守门（AI 偏离时先提醒）", true)
-	guard_check.tooltip_text = "开启后，AI 想加超出范围的功能时先提醒风险；配置来自「设置」与下方守则"
 	guard_check.toggled.connect(_on_guard_toggled)
 	rule_head.add_child(guard_check)
-	var rule_hint := UIKit.label("点亮一条代表本轮已做到；守则随系统提示每轮注入 AI", 11, UIKit.FAINT, true)
-	rule_head.add_child(rule_hint)
 	rule_v.add_child(rule_head)
 	rules_box = UIKit.flow(6, 6)
 	rule_v.add_child(rules_box)
@@ -998,9 +973,6 @@ func _build_tab_stats(body: VBoxContainer) -> void:
 	var nbig := UIKit.label("无表单 · 暂无统计", 15, UIKit.MUTED)
 	nbig.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	nv.add_child(nbig)
-	var nsmall := UIKit.label("在画布上添加节点、完成步骤后，这里会记录步骤 / 标注 / 守则进度与过程计数", 11, UIKit.FAINT, true)
-	nsmall.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	nv.add_child(nsmall)
 
 
 # ===========================================================================
@@ -1047,9 +1019,8 @@ func _on_rail_pressed(k: String) -> void:
 	if k == "stats":
 		_set_dev_tab("stats")
 	elif k == "edit":
-		# 不再切 tab：直接弹出下方编辑工具栏
+		# 编辑工具条常驻上边栏：切回「画布」页即可，不再展开浮层
 		_set_dev_tab("default")
-		_open_edit_toolbar()
 	else:
 		# 想法：打开记事本（就地弹出，不切 tab）
 		_set_dev_tab("default")
@@ -1065,14 +1036,15 @@ func _on_quick_upload_pressed() -> void:
 		_set_more_open(true)
 
 
-# 就地弹出编辑工具栏（不切 tab），供「修改」按钮等调用
+# 切回画布页并关掉其它浮层（上边栏工具条自带，无需再展开）
 func _open_edit_toolbar() -> void:
 	if _edit_toolbar == null or not is_instance_valid(_edit_toolbar):
 		return
 	if _idea_panel != null and is_instance_valid(_idea_panel):
 		_idea_panel.visible = false
 	_set_more_open(false)
-	_edit_toolbar.visible = true
+	if _dev_tab != "default":
+		_set_dev_tab("default")
 	_refresh_edit_chrome()
 
 
@@ -1104,24 +1076,11 @@ func _on_tool_pressed(k: String) -> void:
 	_refresh_all()
 
 
-func _toggle_edit_toolbar() -> void:
-	if _edit_toolbar == null or not is_instance_valid(_edit_toolbar):
-		return
-	# 打开工具栏前先关掉其它浮层
-	if _idea_panel != null and is_instance_valid(_idea_panel):
-		_idea_panel.visible = false
-	_set_more_open(false)
-	_edit_toolbar.visible = true
-	_refresh_edit_chrome()
-
-
 func _toggle_idea() -> void:
 	if _idea_panel == null or not is_instance_valid(_idea_panel):
 		return
 	var to_open := not _idea_panel.visible
 	if to_open:
-		if _edit_toolbar != null and is_instance_valid(_edit_toolbar):
-			_edit_toolbar.visible = false
 		_set_more_open(false)
 		_building = true
 		_idea_notepad.text = desc_text
@@ -1371,9 +1330,9 @@ func api_add_edge(a: String, b: String) -> bool:
 
 
 func _on_flow_node_clicked(id: String) -> void:
-	# 箭头工具：lab_flow 内部处理选中 / 连线 / 拖动；这里只同步选中态
+	# 箭头工具：lab_flow 内部处理选中 / 连线 / 拖动；这里只同步选中态。
+	# 不清 _link_from：清掉后刷新会把刚点的连线起点覆盖回空，导致第二下永远连不上。
 	_sel_node = id
-	_link_from = ""
 	_refresh_all()
 
 
@@ -1509,22 +1468,17 @@ func _refresh_thumb() -> void:
 
 
 func _refresh_edit_chrome() -> void:
-	# 画布即编辑画布：工具栏常驻在顶部，空画布时给引导提示（不再提已删除的「表单」）。
+	# 画布即编辑画布：上边栏工具栏常驻（仅「画布」页显示），空画布时给一句简短提示。
 	if _blank_hint != null and is_instance_valid(_blank_hint):
 		_blank_hint.visible = nodes.is_empty()
-		_blank_hint.text = "画布还是空的\n点上方「＋ 创建条目」添加节点；「↗ 箭头」可拖动节点、点两个节点连成箭头\n「✎ 想法」记录随手灵感，「参考图」放草图并做标注"
-	# 编辑浮层只在「画布」页显示（切到 AI / 统计时收起）
+		_blank_hint.text = "画布还是空的"
+	if _edit_toolbar != null and is_instance_valid(_edit_toolbar):
+		_edit_toolbar.visible = _dev_tab == "default"
 	if _dev_tab != "default":
-		if _edit_toolbar != null and is_instance_valid(_edit_toolbar):
-			_edit_toolbar.visible = false
 		if _idea_panel != null and is_instance_valid(_idea_panel):
 			_idea_panel.visible = false
 		if _node_input_panel != null and is_instance_valid(_node_input_panel):
 			_node_input_panel.visible = false
-	elif _edit_toolbar != null and is_instance_valid(_edit_toolbar) and (_idea_panel == null or not is_instance_valid(_idea_panel) or not _idea_panel.visible):
-		_edit_toolbar.visible = true
-	if _edit_fab != null and is_instance_valid(_edit_fab):
-		_edit_fab.visible = false
 	# 工具高亮：箭头 / 创建条目
 	for k in ["arrow", "create"]:
 		var b: Button = _tool_btns.get(k)
@@ -1694,7 +1648,7 @@ func _set_chat_busy(on: bool) -> void:
 		_chat_send.disabled = on
 		_chat_send.text = "…" if on else "A"
 	if _chat_hint != null and is_instance_valid(_chat_hint):
-		_chat_hint.text = "AI 正在想…" if on else "回答会带上当前节点图、标注与项目规格；模型在 设置 → 模型 里配置"
+		_chat_hint.text = "AI 正在想…" if on else ""
 	if status_lbl != null and on:
 		status_lbl.text = "AI 正在回复…"
 
@@ -1890,10 +1844,6 @@ func _shortcut_input(event: InputEvent) -> void:
 			return
 		if _node_input_panel != null and is_instance_valid(_node_input_panel) and _node_input_panel.visible:
 			_node_input_panel.visible = false
-			get_viewport().set_input_as_handled()
-			return
-		if _edit_toolbar != null and is_instance_valid(_edit_toolbar) and _edit_toolbar.visible:
-			_edit_toolbar.visible = false
 			get_viewport().set_input_as_handled()
 			return
 	if is_fullscreen:
@@ -2203,11 +2153,11 @@ func _refresh_image_ui() -> void:
 		return
 	if texture != null:
 		var dims: String = "%d×%d" % [texture.get_width(), texture.get_height()]
-		img_hint.text = "当前参考图：%s · %s（图上的编号可点选；用「＋ 加标注点」补充标注）" % [image_path.get_file() if image_path != "" else "图片", dims]
+		img_hint.text = "当前参考图：%s · %s" % [image_path.get_file() if image_path != "" else "图片", dims]
 	elif image_path != "":
-		img_hint.text = "上次的参考图找不到了：%s（请重新选择）" % image_path
+		img_hint.text = "参考图不见了：%s" % image_path
 	else:
-		img_hint.text = "支持 png / jpg / webp / bmp；也可在项目 res:// 里放好图片后直接填路径。"
+		img_hint.text = "支持 png / jpg / webp / bmp"
 	if canvas != null and is_instance_valid(canvas):
 		canvas.set_state(texture, annotations, _sel_ann, _add_mode)
 	_refresh_thumb()
@@ -2581,7 +2531,7 @@ func _build_rules() -> void:
 	rule_chips.clear()
 	var notes: Array = _rules_list()
 	if notes.is_empty():
-		rules_box.add_child(UIKit.label("还没有守则：可在 设置 或 设计 里添加文字提醒。", 11, UIKit.FAINT, true))
+		rules_box.add_child(UIKit.label("还没有守则", 11, UIKit.FAINT, true))
 		return
 	for i in range(notes.size()):
 		var text := str(notes[i])
@@ -2590,7 +2540,7 @@ func _build_rules() -> void:
 		b.add_theme_font_size_override("font_size", 11)
 		b.toggle_mode = true
 		b.button_pressed = rules_done.has(text)
-		b.tooltip_text = "点一下切换「已做到」；守则随系统提示注入 AI"
+		b.tooltip_text = "已做到"
 		var done: bool = rules_done.has(text)
 		b.text = ("✓ " if done else "○ ") + Util.truncate(text, 28)
 		b.pressed.connect(_on_rule_pressed.bind(text, b))

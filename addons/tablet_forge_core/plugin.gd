@@ -12,7 +12,7 @@ extends EditorPlugin
 ##   ui/    共享 UI 组件（ui_kit.gd）
 ##   界面统一纯文字视觉，不使用任何图标图集资源
 ##   glue.gd 跨模块胶水约定：记录独立模块之间通过共享 App 信号的接线约定
-##   AI 助手与五个顶栏工具模块（像素开发 / 像素画板 / 像素配乐 / 像素 3D 白盒 / 像素工具链）都通过 res://addons/tablet_forge_core/ 引用公共库。
+##   AI 助手与四个顶栏工具模块（像素开发 / 像素画板 / 像素配乐 / 像素 3D 白盒）都通过 res://addons/tablet_forge_core/ 引用公共库。
 
 const Glue = preload("res://addons/tablet_forge_core/glue.gd")
 const AppScript = preload("res://addons/tablet_forge_core/core/app.gd")

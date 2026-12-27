@@ -45,7 +45,7 @@ func _deferred_setup() -> void:
 		return
 	overlay = CanvasLayer.new()
 	overlay.name = "TabletForgeOverlay"
-	overlay.layer = 140  # 高于五个主屏全屏层 130，主屏全屏时 AI 全屏仍可见
+	overlay.layer = 140  # 高于四个主屏全屏层 130，主屏全屏时 AI 全屏仍可见
 	overlay.visible = false
 	base.add_child(overlay)
 

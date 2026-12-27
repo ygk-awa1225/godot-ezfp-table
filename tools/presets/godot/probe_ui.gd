@@ -7,7 +7,6 @@ const VIEW_PATHS := {
 	"music": "res://addons/tablet_forge_music/ui/music_view.gd",
 	"art": "res://addons/tablet_forge_art/ui/board_view.gd",
 	"blockout3d": "res://addons/tablet_forge_3d/ui/blockout_view.gd",
-	"tools": "res://addons/tablet_forge_tools/ui/tools_view.gd",
 	"lab": "res://addons/tablet_forge_lab/lab_view.gd",
 	"chat": "res://addons/tablet_forge/ui/chat_view.gd",
 	"settings": "res://addons/tablet_forge/ui/settings_view.gd",
