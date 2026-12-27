@@ -24,7 +24,7 @@ GODOT_BIN=/path/to/Godot_v4.7.2-stable_linux.x86_64 tools/pf env
 | `syntax`（别名 `check`） | 全量 GDScript 语法检查（`--check-only`） | 无 |
 | `shot` | 实跑四视图并截图到 `.pf-shots/` | `music,art,blockout3d,tools`、`--tab=音效`、`--mtab=音色`、`--scroll`、`--out=DIR`、`--res=1280x800` |
 | `dump` | 导出可见控件文本/坐标/尺寸 | 视图名、`--match=关键词`、`--json` |
-| `probe` | 运行时回调探针与核心导出回归 | `ui` / `core` / `all`；`ui` 后可接视图名（不接则全 10 视图） |
+| `probe` | 运行时回调探针、核心导出回归、画板触控回归 | `ui` / `core` / `art` / `all`；`ui` 后可接视图名（不接则全 10 视图） |
 | `audit` | 死控件、信号断链、不可达函数、4.7 API 残留、规范删除项残留 | `--spec=原始UI修改JSON`、`--only=api47,signals`、`--json` |
 | `api47` | 只扫 Godot 4.7 废弃 API | 无 |
 | `ai` | 启动本地 OpenAI 兼容 mock，实跑 AI 全链路检查（配置 / 工具 / 计费 / 请求 / 工具循环 / 权限 / 省钱代理 / 界面） | 无 |
@@ -36,6 +36,8 @@ GODOT_BIN=/path/to/Godot_v4.7.2-stable_linux.x86_64 tools/pf env
 
 环境变量：`GODOT_BIN`、`PF_RES`、`PF_SHOT_DIR`、`PF_WORK_DIR`、`PF_NO_XVFB`。
 
+> `probe art` 专门回归像素画板触控：单指绘制不得平移/缩放画布，长按取色后平移、双指缩放、抓手平移仍可用。
+>
 > `probe` 以探针打印的 `ALL DONE` 与无 `SCRIPT ERROR` 为判定标准；Godot 4.7 在构建多视图后的退出阶段偶尔清理挂起或中止，运行器会在完成标记出现后主动收尾，不影响判定。`all` 的 UI 探针固定跑四个主视图（其余五个辅助视图可用 `tools/pf probe ui` 单独跑）。
 
 ## 常用组合

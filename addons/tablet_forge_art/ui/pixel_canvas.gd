@@ -112,6 +112,8 @@ var _touch_start_pos: Vector2 = Vector2.ZERO
 var _touch_start_ms: int = 0
 var _touch_before_undo: int = 0
 var _touch_hold_done: bool = false
+## 单指平移模式：仅在长按取色后或双指手势期间开启；正常落笔绘制绝不进入
+var _touch_pan_mode: bool = false
 var _touch_pinch_dist: float = 0.0
 var _touch_pinch_mid: Vector2 = Vector2.ZERO
 var _last_touch_ms: int = -10000
@@ -1939,6 +1941,9 @@ func _end_touch_stroke() -> void:
 
 func _touch_pick_at(pos: Vector2) -> void:
 	_end_touch_stroke()
+	# 长按取色结束后，允许这根手指继续拖动平移视图（不影响正常单指绘制）
+	if not _touch_points.is_empty():
+		_touch_pan_mode = true
 	if undo_stack.size() > _touch_before_undo:
 		undo()
 	var p: Vector2i = _pos_to_px(pos)
@@ -1974,6 +1979,7 @@ func _handle_touch(st: InputEventScreenTouch) -> void:
 			_touch_before_undo = undo_stack.size()
 			_panning = false
 			_touch_hold_done = true
+			_touch_pan_mode = true
 			_touch_pinch_dist = _touch_pair_dist()
 			_touch_pinch_mid = _touch_pair_mid()
 	else:
@@ -1982,6 +1988,7 @@ func _handle_touch(st: InputEventScreenTouch) -> void:
 			_end_touch_stroke()
 			_panning = false
 			_touch_hold_done = false
+			_touch_pan_mode = false
 			_touch_start_ms = 0
 		else:
 			_touch_pinch_dist = _touch_pair_dist()
@@ -1997,12 +2004,14 @@ func _handle_touch_drag(sd: InputEventScreenDrag) -> void:
 		_touch_points[sd.index] = sd.position
 	else:
 		_touch_points[sd.index] = sd.position
+	# 单指拖过阈值只是「开始画一笔」，用于取消长按取色候选，不能切换成平移模式
 	if _touch_points.size() == 1 and not _touch_hold_done:
 		if sd.position.distance_to(_touch_start_pos) > 12.0:
 			_touch_hold_done = true
 	if _touch_points.size() >= 2:
 		_end_touch_stroke()
 		_panning = false
+		_touch_pan_mode = true
 		var d: float = _touch_pair_dist()
 		var m: Vector2 = _touch_pair_mid()
 		if allow_zoom_pan:
@@ -2016,7 +2025,9 @@ func _handle_touch_drag(sd: InputEventScreenDrag) -> void:
 		_touch_pinch_dist = d
 		_touch_pinch_mid = m
 		return
-	if _panning or _touch_hold_done:
+	if _panning or _touch_pan_mode:
+		if _drawing:
+			_end_touch_stroke()
 		if allow_zoom_pan:
 			if view_zoom <= 0.0:
 				view_zoom = zoom_level()

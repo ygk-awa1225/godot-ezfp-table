@@ -18,7 +18,7 @@ usage() {
   syntax | check           全量 GDScript 语法检查
   shot   [视图...]         实跑截图（支持 --tab=音效 --mtab=音色 --scroll --out=DIR --res=1280x800）
   dump   [视图...]         导出可见控件树与坐标（支持 --json --match=关键字）
-  probe  [ui|core|all]     运行时回调探针 / 核心导出回归
+  probe  [ui|core|art|all] 运行时回调探针 / 核心导出 / 画板触控回归
   audit  [--spec=JSON]     审计：死控件、断链信号、不可达函数、4.7 API 残留、规范删除项残留
   api47                    快捷：只扫描 Godot 4.7 废弃 API 残留
   ai                       启动本地 OpenAI 兼容 mock，实跑 AI 全链路检查
@@ -150,11 +150,13 @@ case "$cmd" in
     }
     run_ui() { PF_SCRIPT_ARGS="$(IFS=,; echo "$*")" run_probe "probe ui" "[probe] ALL DONE" 120 --script probe_ui.gd; }
     run_core() { run_probe "probe core" "[core] ALL DONE" 120 --script probe_core.gd; }
+    run_art() { run_probe "probe art" "[touch] ALL DONE" 60 --script probe_art_touch.gd; }
     case "$kind" in
       ui) run_ui "$@" ;;
       core) run_core ;;
-      all) run_ui "$@"; run_core ;;
-      *) echo "[pf] probe 参数只能是 ui / core / all" >&2; exit 2 ;;
+      art) run_art ;;
+      all) run_ui "$@"; run_core; run_art ;;
+      *) echo "[pf] probe 参数只能是 ui / core / art / all" >&2; exit 2 ;;
     esac ;;
   audit)
     python3 "$PF_PRESETS/audit.py" "$@" ;;
@@ -182,6 +184,7 @@ case "$cmd" in
     "$0" syntax
     "$0" probe ui music,art,blockout3d,tools
     "$0" probe core
+    "$0" probe art
     "$0" shot
     "$0" audit ;;
   clean)
