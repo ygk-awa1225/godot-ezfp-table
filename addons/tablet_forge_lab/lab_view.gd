@@ -140,12 +140,25 @@ var _flow_edit
 var _empty_default: Control
 var _quick_panel: Control
 var _blank_hint: Label
-var _edit_toolbar: PanelContainer
+var _edit_toolbar: PanelContainer	# 现在指向右侧边栏容器（上边栏那条已搬走）
+var _rail_panel: PanelContainer
+var _rail_col: VBoxContainer
+var _rail_scroll: ScrollContainer
+const RAIL_W_DESIGN := 132.0	# 右侧边栏宽度（设计值，交给 UIKit 缩放）
 var _tool_btns: Dictionary = {}
 var _node_editor: PanelContainer
 var _node_title_edit: LineEdit
 var _node_sub_edit: LineEdit
 var _node_del_btn: Button
+var _node_ok_btn: Button
+var _node_close_btn: Button
+var _node_link_btn: Button
+var _node_child_btn: Button
+var _node_move_btn: Button
+var _canvas_wrap: Control
+var _confirm_panel: PanelContainer
+var _confirm_label: Label
+var _confirm_id: String = ""
 # v3：弹出工具栏 + 想法记事本 + 节点输入浮条
 var _idea_notepad: TextEdit
 var _idea_panel: PanelContainer
@@ -153,7 +166,7 @@ var _node_input: LineEdit
 var _node_input_panel: PanelContainer
 var _node_input_id: String = ""
 var _rail_stats_btn: Button
-var _rail_idea_btn: Button
+
 var _rail_edit_btn: Button
 var _img_count_lbl: Label
 var _thumb_tex: TextureRect
@@ -224,7 +237,6 @@ func build(p_app) -> void:
 	body.add_theme_constant_override("separation", 0)
 	add_child(body)
 
-	_build_edit_topbar(body)
 	_build_tab_default(body)
 	_build_tab_edit(_tab_panels["default"])
 	_build_scope_sheet(_tab_panels["default"])
@@ -395,10 +407,18 @@ func _build_tab_default(body: VBoxContainer) -> void:
 	wrap.custom_minimum_size = Vector2(0, 360)
 	body.add_child(wrap)
 	_tab_panels["default"] = wrap
+	_canvas_wrap = wrap
 
 	_flow_default = LabFlow.new()
 	wrap.add_child(_flow_default)
-	_flow_default.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_flow_default.anchor_left = 0.0
+	_flow_default.anchor_top = 0.0
+	_flow_default.anchor_right = 1.0
+	_flow_default.anchor_bottom = 1.0
+	_flow_default.offset_left = 0.0
+	_flow_default.offset_top = 0.0
+	_flow_default.offset_right = -RAIL_W_DESIGN
+	_flow_default.offset_bottom = 0.0
 	_flow_default.node_clicked.connect(_on_flow_node_clicked)
 	_flow_default.node_moved.connect(_on_flow_node_moved)
 	_flow_default.blank_clicked.connect(_on_flow_blank_clicked)
@@ -406,31 +426,44 @@ func _build_tab_default(body: VBoxContainer) -> void:
 	_flow_default.node_created.connect(_on_flow_node_created)
 	_flow_default.node_dblclick.connect(_on_flow_node_dblclick)
 	_flow_default.link_from_changed.connect(func(fid: String): _link_from = fid)
+	_flow_default.node_long_pressed.connect(_on_flow_node_long_pressed)
+	_flow_default.blank_long_pressed.connect(_on_flow_blank_long_pressed)
 
-	# 右侧竖排：统计 / 想法 / 修改 + 「图 N 次」
+	# 右侧边栏 LabRail：原本挤在上边栏下面那条工具条搬进来了，和 统计 / 修改 / 图N次 合成一条
+	_rail_panel = PanelContainer.new()
+	_rail_panel.name = "LabRail"
+	_rail_panel.add_theme_stylebox_override("panel", UIKit.style(UIKit.CARD, 12, UIKit.BORDER, 1, Vector4(10, 10, 10, 10)))
+	_rail_panel.anchor_left = 1.0
+	_rail_panel.anchor_right = 1.0
+	_rail_panel.anchor_top = 0.0
+	_rail_panel.anchor_bottom = 1.0
+	_rail_panel.offset_left = -RAIL_W_DESIGN
+	_rail_panel.offset_right = -10.0
+	_rail_panel.offset_top = 10.0
+	_rail_panel.offset_bottom = -10.0
+	wrap.add_child(_rail_panel)
+	_rail_scroll = ScrollContainer.new()
+	_rail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_rail_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_rail_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_rail_panel.add_child(_rail_scroll)
 	var rail := VBoxContainer.new()
-	rail.add_theme_constant_override("separation", 8)
-	rail.anchor_left = 1.0
-	rail.anchor_right = 1.0
-	rail.anchor_top = 0.0
-	rail.anchor_bottom = 0.0
-	rail.offset_left = -100.0
-	rail.offset_right = -14.0
-	rail.offset_top = 16.0
-	rail.offset_bottom = 240.0
-	wrap.add_child(rail)
+	_rail_col = rail
+	rail.add_theme_constant_override("separation", 6)
+	rail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rail_scroll.add_child(rail)
+	rail.add_child(UIKit.label("编辑工具", 12, UIKit.TEXT2))
+	_build_rail_tools(rail)
+	rail.add_child(UIKit.hline())
+	# 上边栏工具栏容器改指右栏：可见性、工具高亮等原有逻辑不用动
+	_edit_toolbar = _rail_panel
 	_rail_stats_btn = UIKit.button("▤ 统计", "secondary", true)
-	_rail_stats_btn.custom_minimum_size = Vector2(84, 44)
+	_rail_stats_btn.custom_minimum_size = Vector2(0, 44)
 	_rail_stats_btn.tooltip_text = "进度统计"
 	_rail_stats_btn.pressed.connect(_on_rail_pressed.bind("stats"))
 	rail.add_child(_rail_stats_btn)
-	_rail_idea_btn = UIKit.button("✦ 想法", "secondary", true)
-	_rail_idea_btn.custom_minimum_size = Vector2(84, 44)
-	_rail_idea_btn.tooltip_text = "想法"
-	_rail_idea_btn.pressed.connect(_on_rail_pressed.bind("idea"))
-	rail.add_child(_rail_idea_btn)
 	_rail_edit_btn = UIKit.button("✎ 修改", "secondary", true)
-	_rail_edit_btn.custom_minimum_size = Vector2(84, 44)
+	_rail_edit_btn.custom_minimum_size = Vector2(0, 44)
 	_rail_edit_btn.tooltip_text = "编辑"
 	_rail_edit_btn.pressed.connect(_on_rail_pressed.bind("edit"))
 	rail.add_child(_rail_edit_btn)
@@ -499,37 +532,34 @@ func _build_tab_default(body: VBoxContainer) -> void:
 # 栏 2：编辑（空白画布 + 上边栏工具条 + 浮层：记事本 / 输入条）
 # ===========================================================================
 
-## 编辑工具栏固定显示在页面上边栏（画布之上占位，不遮挡节点）。
-## 点右侧「✎ 修改」只切回本页，不再从按钮旁展开浮层。
-func _build_edit_topbar(body: VBoxContainer) -> void:
-	_edit_toolbar = PanelContainer.new()
-	_edit_toolbar.add_theme_stylebox_override("panel", UIKit.style(UIKit.CARD, 10, UIKit.BORDER, 1, Vector4(10, 7, 10, 7)))
-	_edit_toolbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_edit_toolbar.visible = true
-	body.add_child(_edit_toolbar)
-	var tools := HFlowContainer.new()
-	tools.add_theme_constant_override("h_separation", 6)
-	tools.add_theme_constant_override("v_separation", 4)
-	_edit_toolbar.add_child(tools)
+## 右侧边栏里的编辑工具（竖排，按钮宽度随栏自适应）：箭头 / ＋条目 / 想法 / 项目内容 / 参考图 / AI
+func _build_rail_tools(box: VBoxContainer) -> void:
 	var defs := [["arrow", "箭头"], ["create", "＋ 条目"], ["idea", "想法"], ["scope", "项目内容"], ["more", "参考图"], ["ai", "AI"]]
 	for d in defs:
 		var k := str(d[0])
 		var b := UIKit.button(str(d[1]), "secondary", true)
 		b.custom_minimum_size = Vector2(0, 44)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if k == "arrow":
-			# 箭头即一切：点选 / 连两点成线 / 按住拖动
+			# 箭头即一切：点选 / 连两点成线 / 按住拖动节点 / 长按
+			b.tooltip_text = "点选、连线、拖动节点都用它"
 			b.pressed.connect(_on_tool_pressed.bind("arrow"))
 		elif k == "create":
+			b.tooltip_text = "点画布空白处就地新建条目"
 			b.pressed.connect(_on_tool_pressed.bind("create"))
 		elif k == "idea":
+			b.tooltip_text = "随手记想法，内容会进补充描述给 AI 参考"
 			b.pressed.connect(_toggle_idea)
 		elif k == "scope":
+			b.tooltip_text = "项目主要内容与七宗罪守则"
 			b.pressed.connect(func(): _toggle_scope_sheet(true))
 		elif k == "more":
+			b.tooltip_text = "参考图与图上标注"
 			b.pressed.connect(_toggle_more)
 		else:
+			b.tooltip_text = "把这一页交给 AI 处理"
 			b.pressed.connect(_on_tool_pressed.bind("ai"))
-		tools.add_child(b)
+		box.add_child(b)
 		_tool_btns[k] = b
 	_more_toggle_btn = _tool_btns["more"]
 
@@ -540,28 +570,63 @@ func _build_tab_edit(wrap: Control) -> void:
 	_flow_edit = _flow_default
 
 	# 节点输入浮条：点空白建框 / 点已有框时弹出，输入标题回车即写入
+	# 节点操作条：不再钉在页面顶部，而是**贴着被编辑的节点**弹出（点 / 长按节点都能就地找到）
 	_node_input_panel = UIKit.panel(Color("#16181B"), 10, UIKit.BORDER, 1, Vector4(10, 8, 10, 8))
 	_node_input_panel.anchor_left = 0.0
-	_node_input_panel.anchor_right = 1.0
+	_node_input_panel.anchor_right = 0.0
 	_node_input_panel.anchor_top = 0.0
 	_node_input_panel.anchor_bottom = 0.0
-	_node_input_panel.offset_left = 14.0
-	_node_input_panel.offset_right = -14.0
-	_node_input_panel.offset_top = 12.0
-	_node_input_panel.offset_bottom = 66.0
 	_node_input_panel.visible = false
 	wrap.add_child(_node_input_panel)
+	_node_input_panel.add_child(UIKit.vbox(6))
+	var nbox: VBoxContainer = _node_input_panel.get_child(0)
 	var nir := HBoxContainer.new()
 	nir.add_theme_constant_override("separation", 6)
-	_node_input_panel.add_child(nir)
+	nbox.add_child(nir)
 	_node_input = UIKit.line_edit("输入条目文字，回车确定")
 	_node_input.max_length = 40
 	_node_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_node_input.text_submitted.connect(_on_node_input_submitted)
 	nir.add_child(_node_input)
-	_node_del_btn = UIKit.button("删除", "ghost", true)
+	_node_ok_btn = UIKit.button("", "secondary", true)
+	_node_ok_btn.set_meta("_pf_text", "完成")
+	UIKit.set_button_icon(_node_ok_btn, "check", Color.TRANSPARENT, 16, "完成")
+	_node_ok_btn.custom_minimum_size = Vector2(40, 40)
+	_node_ok_btn.tooltip_text = "完成（回车同样生效）"
+	_node_ok_btn.pressed.connect(func(): _on_node_input_submitted(_node_input.text))
+	nir.add_child(_node_ok_btn)
+	_node_close_btn = UIKit.button("", "ghost", true)
+	_node_close_btn.set_meta("_pf_text", "收起")
+	UIKit.set_button_icon(_node_close_btn, "close", Color.TRANSPARENT, 16, "收起")
+	_node_close_btn.custom_minimum_size = Vector2(40, 40)
+	_node_close_btn.tooltip_text = "收起"
+	_node_close_btn.pressed.connect(_hide_node_input)
+	nir.add_child(_node_close_btn)
+	# 就地操作行：箭头连线 / 从这里新建 / 删除 —— 全部贴着节点，不用回上边栏找
+	var nrow := HFlowContainer.new()
+	nrow.add_theme_constant_override("h_separation", 6)
+	nrow.add_theme_constant_override("v_separation", 4)
+	nbox.add_child(nrow)
+	_node_link_btn = UIKit.button("连线", "secondary", true)
+	_node_link_btn.custom_minimum_size = Vector2(0, 40)
+	_node_link_btn.tooltip_text = "以该条目为起点，再点一个条目就连上箭头"
+	_node_link_btn.pressed.connect(_start_link_from_node)
+	nrow.add_child(_node_link_btn)
+	_node_child_btn = UIKit.button("新建下游", "secondary", true)
+	_node_child_btn.custom_minimum_size = Vector2(0, 40)
+	_node_child_btn.tooltip_text = "在该条目右下方新建一个条目并自动连上箭头"
+	_node_child_btn.pressed.connect(_add_child_of_node)
+	nrow.add_child(_node_child_btn)
+	_node_move_btn = UIKit.button("拖动", "secondary", true)
+	_node_move_btn.custom_minimum_size = Vector2(0, 40)
+	_node_move_btn.tooltip_text = "单指按住条目即可移动（这里切回箭头工具）"
+	_node_move_btn.pressed.connect(func(): _on_tool_pressed("arrow"))
+	nrow.add_child(_node_move_btn)
+	_node_del_btn = UIKit.button("删除", "danger", true)
+	_node_del_btn.custom_minimum_size = Vector2(0, 40)
+	_node_del_btn.tooltip_text = "删除该条目（也可长按条目）"
 	_node_del_btn.pressed.connect(_on_delete_node_pressed)
-	nir.add_child(_node_del_btn)
+	nrow.add_child(_node_del_btn)
 
 	# 想法记事本（弹出）：随手记，内容进补充描述供 AI 参考
 	_idea_panel = UIKit.panel(Color("#101216"), 12, UIKit.BORDER, 1, Vector4(12, 10, 12, 10))
@@ -603,7 +668,7 @@ func _build_tab_edit(wrap: Control) -> void:
 	_blank_hint.anchor_top = 0.44
 	_blank_hint.anchor_bottom = 0.44
 	_blank_hint.offset_left = 0.0
-	_blank_hint.offset_right = 0.0
+	_blank_hint.offset_right = -RAIL_W_DESIGN
 	_blank_hint.offset_top = -30.0
 	_blank_hint.offset_bottom = 50.0
 	_blank_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1108,8 +1173,164 @@ func _show_node_input(id: String) -> void:
 	_building = true
 	_node_input.text = str(n.get("title", ""))
 	_building = false
+	_place_panel_at_node(_node_input_panel, n, 296.0, 96.0)
 	_node_input.grab_focus()
 	_node_input.select_all()
+
+
+func _hide_node_input() -> void:
+	if _node_input_panel != null and is_instance_valid(_node_input_panel):
+		_node_input_panel.visible = false
+	_node_input_id = ""
+
+
+## 把浮层放到被编辑节点的旁边（默认放在节点下边，放不下就放上边 / 左右两侧）。
+## offset 与 _ofs_base 都写「设计值」，实际位置由 UIKit.apply_tree 乘界面缩放，避免叠乘。
+func _place_panel_at_node(panel: Control, n: Dictionary, w_design: float, h_design: float) -> void:
+	if panel == null or not is_instance_valid(panel) or _flow_default == null:
+		return
+	var mul: float = UIKit.ui_scale
+	var host: Control = _canvas_wrap if (_canvas_wrap != null and is_instance_valid(_canvas_wrap)) else (panel.get_parent() as Control)
+	if host == null:
+		return
+	var hs: Vector2 = host.size
+	var rail_w: float = RAIL_W_DESIGN * UIKit.ui_scale
+	if hs.x <= 20.0:
+		hs = Vector2(820.0 + rail_w, 560.0)
+	hs.x = maxf(140.0, hs.x - rail_w)	# 右侧边栏占掉的宽度不给浮层用
+	var nr: Rect2 = _flow_default._node_rect(n)
+	var w: float = min(w_design * mul, maxf(120.0, hs.x - 16.0))
+	var h: float = h_design * mul
+	var left: float = clampf(nr.position.x, 8.0, maxf(8.0, hs.x - w - 8.0))
+	var top: float = nr.end.y + 8.0
+	if top + h > hs.y - 8.0:
+		top = maxf(8.0, nr.position.y - h - 8.0)
+	if top < 4.0:
+		top = clampf(nr.position.y, 8.0, maxf(8.0, hs.y - h - 8.0))
+	panel.anchor_left = 0.0
+	panel.anchor_right = 0.0
+	panel.anchor_top = 0.0
+	panel.anchor_bottom = 0.0
+	var dl: float = round(left / mul)
+	var dt: float = round(top / mul)
+	var dr: float = round((left + w) / mul)
+	var db: float = round((top + h) / mul)
+	panel.set_meta("_ofs_base", Vector4(dl, dt, dr, db))
+	panel.set_meta("_ui_scale_group", mul)
+	panel.offset_left = left
+	panel.offset_top = top
+	panel.offset_right = dr * mul
+	panel.offset_bottom = db * mul
+	panel.move_to_front()
+
+
+## 以该条目为连线起点（箭头工具的第二下由 lab_flow 完成连线）
+func _start_link_from_node() -> void:
+	if _node_input_id == "":
+		return
+	_edit_tool = "arrow"
+	_link_from = _node_input_id
+	if _flow_default != null:
+		_flow_default.begin_link(_node_input_id)
+	_refresh_all()
+	notify_safe("已选为连线起点：再点一个条目即可连上箭头")
+
+
+## 在该条目右下方新建条目并自动连线
+func _add_child_of_node() -> void:
+	var src: Dictionary = _find_node(_node_input_id)
+	if src.is_empty():
+		return
+	var nx: float = clampf(float(src.get("x", 20.0)) + 6.0, 2.0, 74.0)
+	var ny: float = clampf(float(src.get("y", 20.0)) + 12.0, 2.0, 68.0)
+	var nid: String = _add_node_at("", "", nx, ny)
+	_add_edge(_node_input_id, nid)
+	_show_node_input(nid)
+
+
+func _add_node_at(title: String, sub: String, nx: float, ny: float) -> String:
+	_blank = false
+	_nodes_auto = false
+	var id := "n%d" % _next_node
+	_next_node += 1
+	var t := title.strip_edges()
+	if t == "":
+		t = "新步骤 %d" % (nodes.size() + 1)
+	nodes.append({"id": id, "x": nx, "y": ny, "w": 170.0, "title": t.substr(0, 40), "sub": sub.substr(0, 80), "sample": false})
+	_sel_node = id
+	_link_from = ""
+	_bump("req_add")
+	_bump("edits")
+	_refresh_all()
+	_save_data()
+	return id
+
+
+## 长按条目 = 就地确认删除（不在菜单位置以外的地方，反馈就在手指下面）
+func _on_flow_node_long_pressed(id: String) -> void:
+	var n: Dictionary = _find_node(id)
+	if n.is_empty():
+		return
+	_sel_node = id
+	_refresh_flows()
+	_ensure_confirm_panel()
+	if _confirm_panel == null:
+		_delete_node(id)
+		return
+	_confirm_id = id
+	_confirm_label.text = "删除「%s」？" % str(n.get("title", "条目"))
+	_place_panel_at_node(_confirm_panel, n, 236.0, 62.0)
+	_confirm_panel.visible = true
+	notify_safe("长按已选中该条目：确认即删除")
+
+
+func _ensure_confirm_panel() -> void:
+	if _confirm_panel != null and is_instance_valid(_confirm_panel):
+		return
+	var host: Control = _canvas_wrap if (_canvas_wrap != null and is_instance_valid(_canvas_wrap)) else null
+	if host == null:
+		return
+	_confirm_panel = UIKit.panel(Color("#1A1214"), 10, UIKit.DANGER_BORDER, 1, Vector4(10, 8, 10, 8))
+	_confirm_panel.anchor_left = 0.0
+	_confirm_panel.anchor_right = 0.0
+	_confirm_panel.anchor_top = 0.0
+	_confirm_panel.anchor_bottom = 0.0
+	_confirm_panel.visible = false
+	host.add_child(_confirm_panel)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	_confirm_panel.add_child(row)
+	_confirm_label = UIKit.label("删除该条目？", 12, UIKit.TEXT)
+	row.add_child(_confirm_label)
+	var yes := UIKit.button("删除", "danger", true)
+	# 确认条里的删除按钮必须保留文字（图标 +「删除」），避免只剩一个图标看不清含义
+	yes.set_meta("_pf_keep_text", true)
+	yes.text = "删除"
+	yes.custom_minimum_size = Vector2(0, 40)
+	yes.pressed.connect(func():
+		var did: String = _confirm_id
+		_confirm_panel.visible = false
+		_confirm_id = ""
+		if did != "" and _delete_node(did):
+			notify_safe("已删除条目：" + did))
+	row.add_child(yes)
+	var no := UIKit.button("取消", "ghost", true)
+	no.custom_minimum_size = Vector2(0, 40)
+	no.pressed.connect(func():
+		_confirm_panel.visible = false
+		_confirm_id = "")
+	row.add_child(no)
+
+
+## 长按空白 = 就地新建一个条目并马上可以打字
+func _on_flow_blank_long_pressed(nx: float, ny: float) -> void:
+	var id: String = _add_node_at("", "", clampf(nx, 2.0, 84.0), clampf(ny, 2.0, 76.0))
+	_show_node_input(id)
+	notify_safe("已在手指位置新建条目，直接打字即可")
+
+
+func notify_safe(msg: String) -> void:
+	notify.emit(msg)
 
 
 func _on_node_input_submitted(text: String) -> void:
@@ -1330,10 +1551,10 @@ func api_add_edge(a: String, b: String) -> bool:
 
 
 func _on_flow_node_clicked(id: String) -> void:
-	# 箭头工具：lab_flow 内部处理选中 / 连线 / 拖动；这里只同步选中态。
-	# 不清 _link_from：清掉后刷新会把刚点的连线起点覆盖回空，导致第二下永远连不上。
+	# 箭头工具：lab_flow 内部处理选中 / 连线 / 拖动；这里同步选中态并把操作条贴到该节点旁
 	_sel_node = id
 	_refresh_all()
+	_show_node_input(id)
 
 
 func _on_flow_node_linked(a: String, b: String) -> void:

@@ -2,19 +2,22 @@
 # -*- coding: utf-8 -*-
 """像素工坊 Pixel Forge 统一版本号工具。
 
-版本号的唯一事实源是仓库根目录的 VERSION 文件。
-正式版：语义化版本 X.Y.Z；测试版：X.Y.Z.<YYYYMMDDHHMM>（时间戳后缀，界面显示统一加 v 前缀）。
+版本号的唯一事实源是仓库根目录的 VERSION 文件；规则见 docs/VERSIONING.md。
+格式：大版本.恶性修复.小更新.时间（时间 = 10 位 YYMMDDHHMM，界面显示统一加 v 前缀）。
+不带时间段即正式版（仅大版本 >= 1，且必须 --confirm-formal 人工确认）。
 本脚本负责把 VERSION 同步到所有派生位置（全部 addons/*/plugin.cfg、version.gd、README 徽章、CHANGELOG），并在发版前做一致性校验：
 
   python3 tools/version.py show              # 打印当前版本
   python3 tools/version.py sync              # 从 VERSION 同步所有派生文件
   python3 tools/version.py check             # 校验所有派生文件与 VERSION 一致
-  python3 tools/version.py bump patch        # 升级补丁号（也可写 minor / major / 1.3.0）
-  python3 tools/version.py bump minor --notes-file notes.md
-  python3 tools/version.py bump major --notes "- 新增 xxx" --notes "- 修复 yyy"
-  python3 tools/version.py bump 1.3.0        # 直接指定目标版本
-  python3 tools/version.py bump test         # 生成测试版 0.0.2.<当前时间 YYYYMMDDHHMM>
-  python3 tools/version.py bump test --base 0.0.3 --time 202612232124
+  python3 tools/version.py bump              # 默认：小更新 +1，并追加当前时间
+  python3 tools/version.py bump hot          # 恶性修复 / 中等改动 +1，小更新归零
+  python3 tools/version.py bump major        # 大版本 +1，后两段归零
+  python3 tools/version.py bump patch        # 同 bump（小更新 +1）
+  python3 tools/version.py bump minor        # 同 hot（中等改动）
+  python3 tools/version.py bump 0.2.0        # 直接指定目标版本
+  python3 tools/version.py bump same         # 只换时间戳，不动三段数字
+  python3 tools/version.py bump hot --time 2612271621
 
 派生位置（均由本脚本维护，不要手改）：
   - addons/<每个插件>/plugin.cfg 的 version="..."
@@ -38,8 +41,11 @@ README_FILE = ROOT / "README.md"
 ADDONS_DIR = ROOT / "addons"
 VERSION_GD = ADDONS_DIR / "tablet_forge_core" / "version.gd"
 
-# 正式版 X.Y.Z；测试版在末尾追加 12 位时间 YYYYMMDDHHMM，如 0.0.2.202612232124
-SEMVER_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\.(\d{12}))?$")
+# 大版本.恶性修复.小更新[.时间]；时间 10 位 YYMMDDHHMM（旧的 12 位 YYYYMMDDHHMM 仍可读取）
+SEMVER_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\.(\d{10}|\d{12}))?$")
+# 三段进位语义见 docs/VERSIONING.md
+HOT_TARGETS = {"hot", "hotfix", "medium", "fix", "critical", "minor"}
+SMALL_TARGETS = {"change", "default", "patch", "small", "patch-test", "minor+"}
 BASE_VERSION_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 PLUGIN_VERSION_RE = re.compile(r'^(version=")([^"]*)(")', re.MULTILINE)
 README_BADGE_RE = re.compile(r"(https://img\.shields\.io/badge/version-)([0-9A-Za-z.\-]+)(-blue\.svg)")
@@ -83,7 +89,7 @@ def normalize_version(raw: str) -> str:
     if raw.startswith("v"):
         raw = raw[1:]
     if not SEMVER_RE.match(raw):
-        fail(f"版本号格式不合法：{raw!r}（应为 X.Y.Z 或测试版 X.Y.Z.YYYYMMDDHHMM）")
+        fail(f"版本号格式不合法：{raw!r}（应为 大版本.恶性修复.小更新[.YYMMDDHHMM]，如 0.1.0.2612271621）")
     return raw
 
 
@@ -196,21 +202,29 @@ def check(version: str) -> list[str]:
     return problems
 
 
+def now_stamp() -> str:
+    """构建时间戳：YYMMDDHHMM（10 位）。"""
+    return _dt.datetime.now().strftime("%y%m%d%H%M")
+
+
 def _bump_part(version: str, part: str) -> str:
     m = SEMVER_RE.match(version)
     assert m is not None
-    major, minor, patch = int(m.group(1)), int(m.group(2)), int(m.group(3))
-    if part == "major":
+    major, hot, small = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    key = (part or "change").strip().lower()
+    if key == "major":                      # 大版本：不兼容改动，后两段归零
         return f"{major + 1}.0.0"
-    if part == "minor":
-        return f"{major}.{minor + 1}.0"
-    if part == "patch":
-        return f"{major}.{minor}.{patch + 1}"
-    fail(f"未知的升级类型：{part!r}（可用 major / minor / patch / test 或显式版本号）")
+    if key == "same":                       # 只换时间戳
+        return f"{major}.{hot}.{small}"
+    if key in HOT_TARGETS:                  # 恶性修复 / 中等改动：小更新归零
+        return f"{major}.{hot + 1}.0"
+    if key in SMALL_TARGETS:                # 小更新
+        return f"{major}.{hot}.{small + 1}"
+    fail(f"未知的升级类型：{part!r}（可用 major / hot / medium / minor / change / patch / same 或显式版本号）")
 
 
 def _base_of(version: str) -> str:
-    """去掉测试版时间戳，返回 X.Y.Z 基础版本。"""
+    """去掉时间戳，返回 大版本.恶性修复.小更新 基础版本。"""
     m = SEMVER_RE.match(version)
     assert m is not None
     return f"{m.group(1)}.{m.group(2)}.{m.group(3)}"
@@ -220,9 +234,9 @@ def _test_version(base: str, time_str: str | None) -> str:
     base = normalize_version(base)
     if not BASE_VERSION_RE.match(base):
         fail(f"测试版的基础版本不合法：{base!r}（应为 X.Y.Z，如 0.0.2）")
-    ts = time_str or _dt.datetime.now().strftime("%Y%m%d%H%M")
-    if not re.fullmatch(r"\d{12}", ts):
-        fail(f"测试版时间戳不合法：{ts!r}（应为 12 位 YYYYMMDDHHMM）")
+    ts = (time_str or now_stamp()).strip()
+    if not re.fullmatch(r"\d{10}", ts):
+        fail(f"时间戳不合法：{ts!r}（应为 10 位 YYMMDDHHMM，例如 2612271621）")
     return f"{base}.{ts}"
 
 
@@ -256,11 +270,11 @@ def main() -> int:
     sub.add_parser("sync", help="把 VERSION 同步到全部派生文件")
     sub.add_parser("check", help="校验所有派生文件与 VERSION 一致")
 
-    p_bump = sub.add_parser("bump", help="升级版本号并同步（默认每次改动补丁 +0.0.1 并追加时间戳）")
+    p_bump = sub.add_parser("bump", help="升级版本号并同步（默认小更新 +1 并追加 10 位时间戳）")
     p_bump.add_argument("target", nargs="?", default="change",
-                        help="默认 change（补丁 +0.0.1 并追加时间戳）；也可用 change / test / formal / major / minor / patch / 显式版本号")
-    p_bump.add_argument("--base", default=None, help="test / change 的基础版本 X.Y.Z（默认按当前版本推算）")
-    p_bump.add_argument("--time", help="test / change 的时间戳 YYYYMMDDHHMM（默认当前本地时间）")
+                        help="默认 change（小更新 +1）；也可用 hot / medium / minor / major / same / patch / test / formal / 显式版本号")
+    p_bump.add_argument("--base", default=None, help="基础版本 大版本.恶性修复.小更新（默认按当前版本推算）")
+    p_bump.add_argument("--time", help="时间戳 YYMMDDHHMM（10 位，默认取当前本地时间）")
     p_bump.add_argument("--confirm-formal", action="store_true",
                         help="确认生成正式版（v1.0.0 及以上）；未加此参数时拒绝切到正式版")
     p_bump.add_argument("--notes", action="append", default=[], help="更新说明条目，可重复传入多条")
@@ -299,22 +313,28 @@ def main() -> int:
         old = read_version()
         old_base = _base_of(old)
         target = args.target
-        if target in ("change", "default", "patch-test"):
-            base = normalize_version(args.base) if args.base else _bump_part(old_base, "patch")
+        if target in ("formal",):
+            new = "1.0.0"
+        elif target in SMALL_TARGETS:
+            base = normalize_version(args.base) if args.base else _bump_part(old_base, "change")
+            new = _test_version(base, args.time)
+        elif target in HOT_TARGETS:
+            base = normalize_version(args.base) if args.base else _bump_part(old_base, target)
+            new = _test_version(base, args.time)
+        elif target == "same":
+            base = normalize_version(args.base) if args.base else old_base
             new = _test_version(base, args.time)
         elif target == "test":
             base = normalize_version(args.base) if args.base else old_base
             new = _test_version(base, args.time)
-        elif target == "formal":
-            new = "1.0.0"
-        elif target in ("major", "minor", "patch"):
+        elif target in ("major", "minor", "patch", "hot", "medium"):
             new = _bump_part(old_base, target)
         else:
             new = normalize_version(target)
         if not is_test_version(new):
             m = BASE_VERSION_RE.match(new)
             if not m or int(m.group(1)) < 1:
-                fail(f"正式版必须为 v1.0.0 及以上；当前版本线请使用默认 `bump`（每次改动补丁 +0.0.1 并追加时间戳）")
+                fail("正式版必须为 v1.0.0 及以上；当前版本线请用 `bump`（小更新）或 `bump hot`（恶性修复 / 中等改动）")
             if not args.confirm_formal:
                 fail(f"切换到正式版 v{new} 需要确认：请在命令末尾追加 --confirm-formal（或改回默认 `bump` 生成测试版）")
         if new == old:
@@ -332,7 +352,7 @@ def main() -> int:
         print(f'  git add -A && git commit -m "release: v{new}"')
         print(f"  git tag -a v{new} -m \"像素工坊 v{new}\" && git push origin main --tags")
         if is_test_version(new):
-            print("[version] 测试版发布时请将 GitHub Release 勾选为 pre-release（预发布）。")
+            print("[version] 带时间戳即测试版：发布 GitHub Release 时请勾选 pre-release（预发布）。")
         return 0
 
     return 2

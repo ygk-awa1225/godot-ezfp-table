@@ -21,6 +21,9 @@ signal node_dblclick(id: String)
 signal node_created(id: String)
 signal blank_clicked()
 signal blank_clicked_at(nx: float, ny: float)
+## 长按（约 0.5 秒，没有移动）：上层用来就地弹出删除 / 操作确认
+signal node_long_pressed(id: String)
+signal blank_long_pressed(nx: float, ny: float)
 
 const NODE_H_NORMAL := 54.0
 const NODE_H_SUB := 68.0
@@ -44,12 +47,48 @@ var _drag_active: bool = false
 var _drag_grab: Vector2 = Vector2.ZERO
 var _hover_id: String = ""
 var _mouse_pos: Vector2 = Vector2.ZERO
+var _dots_cache: Texture2D = null
+var _dots_key: String = ""
+var _sb_cache: Dictionary = {}
+## 长按判定：按住不放且不移动即触发；触发后本次按压不再当点击处理
+const HOLD_SECONDS := 0.5
+const TAP_SLOP := 9.0
+var _pressed_secs: float = 0.0
+var _hold_done: bool = false
+var _pending_create_id: String = ""
+var _emulated_mouse: bool = true
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
 	focus_mode = Control.FOCUS_NONE
+	_emulated_mouse = bool(ProjectSettings.get_setting("input_devices/pointing/emulate_mouse_from_touch", true))
+	# 只有按住待判定长按 / 待刷新进度环时才需要每帧；抬手即停，别在 60 帧预算里白跑
+	set_process(false)
+
+
+## 单指按住不动 = 长按（触发后就地弹操作条）；单指拖动 = 直接移动节点，不需要先切工具。
+func _process(delta: float) -> void:
+	# 只在「按住待判定长按」这段时间里跑，其他时候自己关掉，别占 60 帧预算
+	if _drag_active or _hold_done or _pressed_secs >= HOLD_SECONDS:
+		set_process(false)
+	if not editable or not _pressed or _drag_active or _hold_done:
+		return
+	_pressed_secs += delta
+	if _pressed_secs < HOLD_SECONDS:
+		queue_redraw()
+		return
+	_hold_done = true
+	set_process(false)
+	var s: Vector2 = size
+	if s.x <= 1.0 or s.y <= 1.0:
+		return
+	if _pressed_id != "":
+		node_long_pressed.emit(_pressed_id)
+	elif _pending_create_id == "":
+		blank_long_pressed.emit(clampf(_pressed_pos.x / s.x * 100.0, 2.0, 84.0), clampf(_pressed_pos.y / s.y * 100.0, 2.0, 78.0))
+	queue_redraw()
 
 
 func set_state(p_nodes: Array, p_edges: Array, p_sel: String, p_link_from: String, p_tool: String, p_editable: bool) -> void:
@@ -171,17 +210,13 @@ func _draw() -> void:
 	var h: float = size.y
 	if w < 40.0 or h < 40.0:
 		return
-	# 空白纸面 + 点阵网格
+	# 空白纸面 + 点阵网格：点阵缓存成一格小纹理，一次平铺绘制（原来每帧上千个 draw_rect，
+	# 无显卡时就是这里的开销把帧率拖下去的）；性能受限模式直接只铺底色。
 	draw_rect(Rect2(0, 0, w, h), Color("#0D0E11"), true)
-	var step: float = 22.0 * sc
-	var dot := Color(1, 1, 1, 0.055)
-	var y: float = step * 0.5
-	while y < h:
-		var x: float = step * 0.5
-		while x < w:
-			draw_rect(Rect2(x, y, 1.5, 1.5), dot, true)
-			x += step
-		y += step
+	if not UIKit.perf_low:
+		var tile: Texture2D = _dots_tile(sc)
+		if tile != null:
+			draw_texture_rect(tile, Rect2(0, 0, w, h), true)
 	# 连线
 	for e in edges:
 		if typeof(e) != TYPE_ARRAY or (e as Array).size() < 2:
@@ -202,6 +237,51 @@ func _draw() -> void:
 	for n in nodes:
 		if typeof(n) == TYPE_DICTIONARY:
 			_draw_node(n, f)
+
+
+## 一格点阵（点 + 透明底），用 tiling 平铺整张画布
+func _dots_tile(sc: float) -> Texture2D:
+	var key: String = "%.3f" % sc
+	if _dots_cache != null and _dots_key == key:
+		return _dots_cache
+	var cell: int = maxi(6, int(round(22.0 * sc)))
+	var img := Image.create(cell, cell, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var d: int = maxi(1, int(round(1.5 * sc)))
+	var ox: int = int(cell * 0.5)
+	var oy: int = int(cell * 0.5)
+	img.fill_rect(Rect2i(ox, oy, d, d), Color(1, 1, 1, 0.055))
+	_dots_cache = ImageTexture.create_from_image(img)
+	_dots_key = key
+	return _dots_cache
+
+
+## 样式盒缓存：key 含缩放，界面大小变了自然重建
+func _sb(sc: float, key: String) -> StyleBoxFlat:
+	var k: String = "%.3f|%s" % [sc, key]
+	if _sb_cache.has(k):
+		return _sb_cache[k]
+	var sb := StyleBoxFlat.new()
+	if key == "glow":
+		sb.bg_color = Color(0, 0, 0, 0)
+		sb.border_color = Color(ACCENT.r, ACCENT.g, ACCENT.b, 0.16)
+		sb.set_border_width_all(int(5.0 * sc))
+		sb.set_corner_radius_all(int(13.0 * sc))
+	else:
+		var parts: PackedStringArray = key.split("|")
+		var bw: int = int(parts[1]) if parts.size() > 1 else 1
+		var rad: int = int(parts[2]) if parts.size() > 2 else 10
+		var bd: Color = Color(str(parts[3])) if parts.size() > 3 else Color("#25272C")
+		var bg: Color = Color(str(parts[4])) if parts.size() > 4 else Color("#16181B")
+		sb.bg_color = bg
+		sb.border_color = bd
+		sb.set_border_width_all(bw)
+		sb.set_corner_radius_all(rad)
+		sb.draw_center = sb.bg_color.a > 0.0 or bw == 0
+		if _sb_cache.size() > 96:
+			_sb_cache = {}
+	_sb_cache[k] = sb
+	return sb
 
 
 func _draw_edge(ra: Rect2, rb: Rect2, col: Color) -> void:
@@ -262,19 +342,16 @@ func _draw_node(n: Dictionary, f: Font) -> void:
 		bw = 2
 	elif id == _hover_id:
 		bd = Color("#454A54")
-	if is_sel:
-		var glow := StyleBoxFlat.new()
-		glow.bg_color = Color(0, 0, 0, 0)
-		glow.border_color = Color(ACCENT.r, ACCENT.g, ACCENT.b, 0.16)
-		glow.set_border_width_all(int(5.0 * sc))
-		glow.set_corner_radius_all(int(13.0 * sc))
-		draw_style_box(glow, r.grow(4.0 * sc))
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = bd
-	sb.set_border_width_all(bw)
-	sb.set_corner_radius_all(int(10.0 * sc))
-	draw_style_box(sb, r)
+	# 长按进度环：按住不动时就在节点右下角长出来，一眼看得出“再按一下就出删除条”
+	if _pressed and id == _pressed_id and not _drag_active and _pressed_secs > 0.08:
+		var prog: float = clampf(_pressed_secs / HOLD_SECONDS, 0.0, 1.0)
+		var cc: Vector2 = Vector2(r.end.x - 11.0 * sc, r.end.y - 11.0 * sc)
+		draw_circle(cc, 11.0 * sc, Color(0, 0, 0, 0.42))
+		draw_arc(cc, 8.5 * sc, -PI / 2.0, -PI / 2.0 + TAU * prog, 24, ACCENT, 3.0 * sc, true)
+	# 样式盒按「缩放 + 状态」缓存复用，避免每帧每个节点 new 两个 StyleBoxFlat
+	if is_sel and not UIKit.perf_low:
+		draw_style_box(_sb(sc, "glow"), r.grow(4.0 * sc))
+	draw_style_box(_sb(sc, "bg|%d|%d|%s|%s" % [bw, int(10.0 * sc), bd.to_html(), bg.to_html()]), r)
 	var pad_x: float = (10.0 if small else 12.0) * sc
 	var title := str(n.get("title", ""))
 	var sub := str(n.get("sub", ""))
@@ -303,81 +380,117 @@ func _draw_node(n: Dictionary, f: Font) -> void:
 func _gui_input(event: InputEvent) -> void:
 	if not editable:
 		return
-	if event is InputEventMouseMotion:
-		var mm := event as InputEventMouseMotion
-		_mouse_pos = mm.position
-		if tool == "arrow" and _pressed and _pressed_id != "":
-			if not _drag_active and (mm.position - _pressed_pos).length() > 6.0 * UIKit.ui_scale:
-				_drag_active = true
-				var nd: Dictionary = _node_by_id(_pressed_id)
-				if not nd.is_empty():
-					# 抓取偏移必须用按下点算，否则第一帧移动节点会原地不动
-					_drag_grab = _pressed_pos - _node_rect(nd).position
-			if _drag_active:
-				var nd: Dictionary = _node_by_id(_pressed_id)
-				if not nd.is_empty():
-					var s: Vector2 = size
-					if s.x > 10.0 and s.y > 10.0:
-						var p: Vector2 = mm.position - _drag_grab
-						var nx: float = clampf(p.x / s.x * 100.0, 0.0, 86.0)
-						var ny: float = clampf(p.y / s.y * 100.0, 0.0, 80.0)
-						nd["x"] = nx
-						nd["y"] = ny
-						queue_redraw()
-			accept_event()
-			return
-		var h: String = node_at(mm.position)
-		if h != _hover_id:
-			_hover_id = h
-			queue_redraw()
-		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return
-		if mb.pressed:
-			var id: String = node_at(mb.position)
-			if tool == "create":
-				if id == "":
-					var nx: float = clampf(mb.position.x / maxf(size.x, 1.0) * 100.0, 2.0, 84.0)
-					var ny: float = clampf(mb.position.y / maxf(size.y, 1.0) * 100.0, 2.0, 78.0)
-					var nid: String = add_node(nx, ny)
-					node_created.emit(nid)
-				else:
-					node_dblclick.emit(id)
-				accept_event()
-				return
-			# arrow
-			_pressed = true
-			_pressed_id = id
-			_pressed_pos = mb.position
-			_drag_active = false
+		_handle_press(mb.position, mb.pressed)
+		accept_event()
+	elif event is InputEventMouseMotion:
+		_handle_motion((event as InputEventMouseMotion).position)
+	elif event is InputEventScreenTouch:
+		# 没有开「触摸模拟鼠标」时才自己吃触摸事件，避免一次触摸被处理两遍
+		if not _emulated_mouse:
+			var st := event as InputEventScreenTouch
+			_handle_press(st.position, st.pressed)
 			accept_event()
-		else:
-			if tool == "arrow" and _pressed:
-				var id: String = _pressed_id
-				if _drag_active and id != "":
-					var n: Dictionary = _node_by_id(id)
-					if not n.is_empty():
-						node_moved.emit(id, float(n.get("x", 0.0)), float(n.get("y", 0.0)))
-				elif id == "":
-					if _link_from != "":
-						_link_from = ""
-						link_from_changed.emit("")
-					blank_clicked.emit()
-				else:
-					if _link_from == "" or _link_from == id:
-						_link_from = id
-						link_from_changed.emit(_link_from)
-						sel_id = id
-						node_clicked.emit(id)
-					else:
-						var a: String = _link_from
-						_link_from = ""
-						link_from_changed.emit("")
-						node_linked.emit(a, id)
+	elif event is InputEventScreenDrag:
+		if not _emulated_mouse:
+			_handle_motion((event as InputEventScreenDrag).position)
+
+
+## 单指 / 鼠标按住节点直接移动，不需要先切「箭头」工具
+func _handle_motion(pos: Vector2) -> void:
+	_mouse_pos = pos
+	if _pressed and _pressed_id != "":
+		if not _drag_active and pos.distance_to(_pressed_pos) > TAP_SLOP * UIKit.ui_scale:
+			_drag_active = true
+			var nd0: Dictionary = _node_by_id(_pressed_id)
+			if not nd0.is_empty():
+				# 抓取偏移必须用按下点算，否则第一帧移动节点会原地不动
+				_drag_grab = _pressed_pos - _node_rect(nd0).position
+		if _drag_active:
+			var nd: Dictionary = _node_by_id(_pressed_id)
+			var s: Vector2 = size
+			if not nd.is_empty() and s.x > 10.0 and s.y > 10.0:
+				var pt: Vector2 = pos - _drag_grab
+				nd["x"] = clampf(pt.x / s.x * 100.0, 0.0, 86.0)
+				nd["y"] = clampf(pt.y / s.y * 100.0, 0.0, 80.0)
 				queue_redraw()
-			_pressed = false
-			_pressed_id = ""
-			_drag_active = false
 			accept_event()
+			return
+	var h: String = node_at(pos)
+	if h != _hover_id:
+		_hover_id = h
+		queue_redraw()
+
+
+## 统一的按下 / 抬起：点空白就地新建、点节点就地编辑、按住 0.5 秒 = 长按
+func _handle_press(pos: Vector2, is_down: bool) -> void:
+	if is_down:
+		set_process(true)
+		var id: String = node_at(pos)
+		_pressed = true
+		_pressed_id = id
+		_pressed_pos = pos
+		_pressed_secs = 0.0
+		_hold_done = false
+		_drag_active = false
+		if tool == "create" and id == "":
+			var s: Vector2 = size
+			var nx: float = clampf(pos.x / maxf(s.x, 1.0) * 100.0, 2.0, 84.0)
+			var ny: float = clampf(pos.y / maxf(s.y, 1.0) * 100.0, 2.0, 78.0)
+			_pending_create_id = add_node(nx, ny)
+			node_created.emit(_pending_create_id)
+		queue_redraw()
+		return
+	if not _pressed:
+		return
+	var pid: String = _pressed_id
+	if _drag_active and pid != "":
+		var n: Dictionary = _node_by_id(pid)
+		if not n.is_empty():
+			node_moved.emit(pid, float(n.get("x", 0.0)), float(n.get("y", 0.0)))
+	elif not _hold_done:
+		if pid == "":
+			if _pending_create_id == "":
+				if _link_from != "":
+					_link_from = ""
+					link_from_changed.emit("")
+				blank_clicked.emit()
+		elif tool == "create":
+			node_dblclick.emit(pid)
+		elif _link_from == "" or _link_from == pid:
+			_link_from = pid
+			link_from_changed.emit(_link_from)
+			sel_id = pid
+			node_clicked.emit(pid)
+		else:
+			var a: String = _link_from
+			_link_from = ""
+			link_from_changed.emit("")
+			node_linked.emit(a, pid)
+	_pending_create_id = ""
+	set_process(false)
+	_pressed = false
+	_pressed_id = ""
+	_pressed_secs = 0.0
+	_hold_done = false
+	_drag_active = false
+	queue_redraw()
+
+
+## 外部指定连线起点（节点操作条上的「连线」按钮）
+func begin_link(id: String) -> void:
+	_link_from = id
+	link_from_changed.emit(id)
+	sel_id = id
+	queue_redraw()
+
+
+func clear_press() -> void:
+	_pressed = false
+	_pressed_id = ""
+	_pressed_secs = 0.0
+	_hold_done = false
+	_drag_active = false

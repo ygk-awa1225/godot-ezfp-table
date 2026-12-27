@@ -187,6 +187,31 @@ static func plugin_catalog() -> Array:
 	]
 
 
+## 模型协议：profile 里可显式指定；留空时 Providers 会按 Base URL 猜。
+const PROTOCOLS := [
+	["openai", "OpenAI 兼容（Chat Completions）"],
+	["anthropic", "Anthropic Messages"],
+	["gemini", "Google Gemini generateContent"]
+]
+
+## 服务商模板：只填「地址 + 协议 + 一个示例模型名」，Key 与价格由用户自己填。
+## 模板不会自动生效，用户在选择里点一下才会写入当前配置。
+const VENDOR_TEMPLATES := [
+	["OpenAI 兼容 / 自建网关", "https://api.openai.com/v1", "openai", "gpt-4.1-mini", true],
+	["DeepSeek 官方", "https://api.deepseek.com", "openai", "deepseek-chat", true],
+	["Anthropic Claude", "https://api.anthropic.com", "anthropic", "claude-sonnet-4-5", true],
+	["Google Gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini", "gemini-2.5-flash", true],
+	[" Moonshot Kimi", "https://api.moonshot.cn/v1", "openai", "kimi-k2-0905-preview", true],
+	["智谱 GLM", "https://open.bigmodel.cn/api/paas/v4", "openai", "glm-4.6", true],
+	["阿里通义千问", "https://dashscope.aliyuncs.com/compatible-mode/v1", "openai", "qwen-plus", true],
+	["火山方舟 豆包", "https://ark.cn-beijing.volces.com/api/v3", "openai", "doubao-pro-32k", true],
+	["硅基流动 SiliconFlow", "https://api.siliconflow.cn/v1", "openai", "", true],
+	["OpenRouter", "https://openrouter.ai/api/v1", "openai", "", true],
+	["本地 Ollama", "http://127.0.0.1:11434/v1", "openai", "qwen2.5-coder:7b", false],
+	["本地 LM Studio", "http://127.0.0.1:1234/v1", "openai", "", false]
+]
+
+
 func _init(p_project_root: String) -> void:
 	project_root = p_project_root
 	config_path = project_root.path_join(".tablet_forge").path_join("config.json")

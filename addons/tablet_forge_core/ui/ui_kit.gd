@@ -57,6 +57,7 @@ static func set_ui_scale(s: float) -> void:
 	ui_scale = clampf(raw, SCALE_MIN, SCALE_MAX)
 	_rescale_styleboxes()
 	_rescale_theme()
+	refresh_icons()
 
 
 ## 触屏设备（华为 / 鸿蒙 / 安卓平板）上，部分定制系统不会在输入框获得焦点时自动弹出软键盘。
@@ -116,6 +117,10 @@ static func apply_tree(root: Node, scale_mul: float = -1.0) -> void:
 static func _apply_node(n: Node, mul: float = -1.0) -> void:
 	if mul < 0.0:
 		mul = ui_scale
+	# 缩放组是「粘性」的：节点自己带 _ui_scale_group 时（例如画板色卡比全局小 0.3），
+	# 之后任何一次整树重算都继续用它自己的系数，不会被全局系数冲掉，也不会叠乘。
+	if n.has_meta("_ui_scale_group"):
+		mul = float(n.get_meta("_ui_scale_group"))
 	if n is Control:
 		var c := n as Control
 		if c.has_meta("_fs_base"):
@@ -218,6 +223,72 @@ const FONT_PACK_FAMILIES := {
 	"mono": ["Noto Sans Mono CJK SC", "Sarasa Mono SC", "JetBrains Mono", "Cascadia Mono", "Consolas", "DejaVu Sans Mono", "monospace"]
 }
 
+# ---------------------------------------------------------------------------
+# 性能守卫（无显卡 / 无声卡的设备）：
+# - 由宿主每帧调 `perf_tick(delta)`，连续掉帧就把 `perf_low` 置为 true，
+#   装饰性绘制（点阵纸面、逐像素网格、棋盘底、洋葱皮、实时波形）自动降级或跳过，
+#   把 CPU 留给交互，稳在 60 帧；用户也可在 设置 → 全部插件 里强制打开。
+# - 没有音频输出时 `audio_out = false`，播放 / 预渲染直接跳过，不再白烧 CPU / 线程。
+# ---------------------------------------------------------------------------
+static var perf_low: bool = false
+static var perf_force: bool = false
+static var audio_out: bool = true
+static var _perf_avg: float = 1.0 / 60.0
+static var _perf_frames: int = 0
+static var _perf_calm: int = 0
+
+
+## 每秒重算一次平均帧时：连续 3 秒低于 ~50fps 判定为性能受限，回到 65fps 以上再解除
+static func perf_tick(delta: float) -> void:
+	if delta <= 0.0 or delta > 1.0:
+		return
+	_perf_avg = _perf_avg * 0.9 + delta * 0.1
+	_perf_frames += 1
+	if _perf_frames < 60:
+		return
+	_perf_frames = 0
+	var fps: float = 1.0 / maxf(_perf_avg, 0.0001)
+	if perf_force:
+		perf_low = true
+		return
+	if fps < 50.0:
+		_perf_calm = 0
+		if not perf_low:
+			perf_low = true
+	else:
+		_perf_calm += 1
+		if perf_low and _perf_calm >= 3:
+			perf_low = false
+			_perf_calm = 0
+
+
+static func set_perf_force(on: bool) -> void:
+	perf_force = on
+	_perf_calm = 0
+	if on:
+		perf_low = true
+	else:
+		perf_low = false
+
+
+## 音频输出探测：没有可用输出（无声卡 / 驱动被禁）时不再走播放与实时渲染线程
+static func probe_audio_output() -> bool:
+	if not Engine.has_singleton("AudioServer"):
+		audio_out = false
+		return false
+	var srv = Engine.get_singleton("AudioServer")
+	if srv == null:
+		audio_out = false
+		return false
+	# Godot 4 的 AudioServer 没有 get_device_count / get_device_sample_rate：
+	# 用 get_bus_index("Master") + 驱动名 + 混音采样率判断。无声卡 / 无头环境驱动为 "Dummy"。
+	var has_master: bool = int(srv.call("get_bus_index", "Master")) >= 0
+	var drv: String = str(srv.call("get_driver_name")) if bool(srv.call("has_method", "get_driver_name")) else ""
+	var rate: float = float(srv.call("get_mix_rate")) if bool(srv.call("has_method", "get_mix_rate")) else 0.0
+	audio_out = has_master and rate > 0.0 and drv != "" and drv.to_lower() != "dummy"
+	return audio_out
+
+
 static var font_pack: String = "default"
 static var font_file: String = ""
 static var last_font_error: String = ""
@@ -292,6 +363,8 @@ static func cleanup_static() -> void:
 	_font = null
 	_font_theme = null
 	_sb_bases = []
+	_icon_cache = {}
+	_icon_users = []
 
 
 ## 当前生效字体（内置默认时为 null，控件走引擎默认字体）。
@@ -366,8 +439,298 @@ static func draw_font(ctrl: Control) -> Font:
 	return ctrl.get_theme_default_font()
 
 
-static func icon_tex(_alias: String) -> Texture2D:
-	return null
+# ---------------------------------------------------------------------------
+# 插件自绘图标：24 格矢量路径 + 超采样光栅化成 ImageTexture。
+# 不依赖字体、emoji 或任何外部图标素材，颜色与尺寸随界面缩放重算，
+# 所以画板可以「用图标代替文字」，也不会出现文字被切 / 图标缺失。
+# ---------------------------------------------------------------------------
+const ICON_GRID := 24.0
+const ICON_SUPERSAMPLE := 4
+
+static var _icon_cache: Dictionary = {}
+static var _icon_users: Array = []
+
+## 每个图标 = 若干条 stroke（描边折线，首尾相同视为闭合）、fill（填充多边形）、dot（圆点）。
+static var ICON_SHAPES := {
+	"pen": {"stroke": [PackedVector2Array([Vector2(4.5, 19.5), Vector2(8.0, 16.5), Vector2(17.5, 7.0), Vector2(20.0, 4.0), Vector2(16.5, 8.0), Vector2(7.5, 17.0)])]},
+	"eraser": {"stroke": [PackedVector2Array([Vector2(4.0, 15.0), Vector2(12.0, 7.0), Vector2(19.0, 14.0), Vector2(11.0, 21.0), Vector2(4.0, 15.0)]), PackedVector2Array([Vector2(4.0, 21.5), Vector2(20.0, 21.5)])]},
+	"bucket": {"stroke": [PackedVector2Array([Vector2(6.0, 12.5), Vector2(13.0, 5.5), Vector2(19.5, 12.0), Vector2(12.5, 19.0), Vector2(6.0, 12.5)]), PackedVector2Array([Vector2(10.0, 8.5), Vector2(16.0, 14.5)]), PackedVector2Array([Vector2(20.5, 15.0), Vector2(20.5, 20.0)])]},
+	"line": {"stroke": [PackedVector2Array([Vector2(5.0, 19.0), Vector2(19.0, 5.0)])], "dot": [Vector2(5.0, 19.0), Vector2(19.0, 5.0)]},
+	"rect": {"stroke": [PackedVector2Array([Vector2(4.5, 6.5), Vector2(19.5, 6.5), Vector2(19.5, 18.0), Vector2(4.5, 18.0), Vector2(4.5, 6.5)])]},
+	"ellipse": {"stroke": [PackedVector2Array([Vector2(19.60, 12.00), Vector2(19.41, 13.31), Vector2(18.85, 14.56), Vector2(17.94, 15.68), Vector2(16.74, 16.61), Vector2(15.30, 17.32), Vector2(13.69, 17.75), Vector2(12.00, 17.90), Vector2(10.31, 17.75), Vector2(8.70, 17.32), Vector2(7.26, 16.61), Vector2(6.06, 15.68), Vector2(5.15, 14.56), Vector2(4.59, 13.31), Vector2(4.40, 12.00), Vector2(4.59, 10.69), Vector2(5.15, 9.44), Vector2(6.06, 8.32), Vector2(7.26, 7.39), Vector2(8.70, 6.68), Vector2(10.31, 6.25), Vector2(12.00, 6.10), Vector2(13.69, 6.25), Vector2(15.30, 6.68), Vector2(16.74, 7.39), Vector2(17.94, 8.32), Vector2(18.85, 9.44), Vector2(19.41, 10.69)])]},
+	"gradient": {"stroke": [PackedVector2Array([Vector2(4.5, 6.5), Vector2(19.5, 6.5), Vector2(19.5, 17.5), Vector2(4.5, 17.5), Vector2(4.5, 6.5)])], "fill": [PackedVector2Array([Vector2(5.5, 7.5), Vector2(9.5, 7.5), Vector2(9.5, 16.5), Vector2(5.5, 16.5)]), PackedVector2Array([Vector2(10.5, 7.5), Vector2(14.0, 7.5), Vector2(14.0, 16.5), Vector2(10.5, 16.5)])]},
+	"picker": {"stroke": [PackedVector2Array([Vector2(5.0, 19.0), Vector2(11.0, 13.0)]), PackedVector2Array([Vector2(11.0, 6.0), Vector2(13.5, 4.0), Vector2(18.0, 8.0), Vector2(14.0, 11.0)])]},
+	"select": {"stroke": [PackedVector2Array([Vector2(4.5, 7.5), Vector2(19.5, 7.5)]), PackedVector2Array([Vector2(4.5, 16.5), Vector2(19.5, 16.5)]), PackedVector2Array([Vector2(6.5, 5.0), Vector2(6.5, 19.0)]), PackedVector2Array([Vector2(17.5, 5.0), Vector2(17.5, 19.0)])]},
+	"move": {"stroke": [PackedVector2Array([Vector2(12.0, 4.0), Vector2(12.0, 20.0)]), PackedVector2Array([Vector2(4.0, 12.0), Vector2(20.0, 12.0)]), PackedVector2Array([Vector2(9.5, 6.5), Vector2(12.0, 4.0), Vector2(14.5, 6.5)]), PackedVector2Array([Vector2(9.5, 17.5), Vector2(12.0, 20.0), Vector2(14.5, 17.5)]), PackedVector2Array([Vector2(6.5, 9.5), Vector2(4.0, 12.0), Vector2(6.5, 14.5)]), PackedVector2Array([Vector2(17.5, 9.5), Vector2(20.0, 12.0), Vector2(17.5, 14.5)])]},
+	"hand": {"stroke": [PackedVector2Array([Vector2(8.0, 12.0), Vector2(8.0, 6.0)]), PackedVector2Array([Vector2(11.0, 11.0), Vector2(11.0, 4.5)]), PackedVector2Array([Vector2(14.0, 11.0), Vector2(14.0, 5.5)]), PackedVector2Array([Vector2(17.0, 13.0), Vector2(17.0, 8.0)]), PackedVector2Array([Vector2(8.0, 12.0), Vector2(5.5, 15.0), Vector2(8.0, 20.0), Vector2(17.0, 20.0), Vector2(17.0, 13.0)])]},
+	"undo": {"stroke": [PackedVector2Array([Vector2(6.5, 11.0), Vector2(4.0, 13.5), Vector2(6.5, 16.0)]), PackedVector2Array([Vector2(4.0, 13.5), Vector2(12.0, 13.5), Vector2(16.5, 11.0), Vector2(19.0, 6.5)])], "dot": [Vector2(19.5, 5.0)]},
+	"redo": {"stroke": [PackedVector2Array([Vector2(17.5, 11.0), Vector2(20.0, 13.5), Vector2(17.5, 16.0)]), PackedVector2Array([Vector2(20.0, 13.5), Vector2(12.0, 13.5), Vector2(7.5, 11.0), Vector2(5.0, 6.5)])], "dot": [Vector2(4.5, 5.0)]},
+	"grid": {"stroke": [PackedVector2Array([Vector2(4.5, 4.5), Vector2(19.5, 4.5), Vector2(19.5, 19.5), Vector2(4.5, 19.5), Vector2(4.5, 4.5)]), PackedVector2Array([Vector2(9.5, 4.5), Vector2(9.5, 19.5)]), PackedVector2Array([Vector2(14.5, 4.5), Vector2(14.5, 19.5)]), PackedVector2Array([Vector2(4.5, 9.5), Vector2(19.5, 9.5)]), PackedVector2Array([Vector2(4.5, 14.5), Vector2(19.5, 14.5)])]},
+	"mirror_h": {"stroke": [PackedVector2Array([Vector2(12.0, 3.5), Vector2(12.0, 20.5)]), PackedVector2Array([Vector2(9.0, 7.0), Vector2(4.0, 12.0), Vector2(9.0, 17.0)]), PackedVector2Array([Vector2(15.0, 7.0), Vector2(20.0, 12.0), Vector2(15.0, 17.0)])]},
+	"mirror_v": {"stroke": [PackedVector2Array([Vector2(3.5, 12.0), Vector2(20.5, 12.0)]), PackedVector2Array([Vector2(7.0, 9.0), Vector2(12.0, 4.0), Vector2(17.0, 9.0)]), PackedVector2Array([Vector2(7.0, 15.0), Vector2(12.0, 20.0), Vector2(17.0, 15.0)])]},
+	"flip_h": {"stroke": [PackedVector2Array([Vector2(12.0, 3.0), Vector2(12.0, 21.0)]), PackedVector2Array([Vector2(9.5, 6.0), Vector2(4.5, 12.0), Vector2(9.5, 18.0), Vector2(9.5, 6.0)]), PackedVector2Array([Vector2(14.5, 6.0), Vector2(14.5, 18.0), Vector2(19.5, 12.0), Vector2(14.5, 6.0)])]},
+	"flip_v": {"stroke": [PackedVector2Array([Vector2(3.0, 12.0), Vector2(21.0, 12.0)]), PackedVector2Array([Vector2(6.0, 9.5), Vector2(12.0, 4.5), Vector2(18.0, 9.5), Vector2(6.0, 9.5)]), PackedVector2Array([Vector2(6.0, 14.5), Vector2(18.0, 14.5), Vector2(12.0, 19.5), Vector2(6.0, 14.5)])]},
+	"rotate": {"stroke": [PackedVector2Array([Vector2(19.0, 12.0), Vector2(17.4, 16.2), Vector2(13.6, 19.0), Vector2(9.0, 19.4), Vector2(5.4, 17.0), Vector2(4.0, 13.0)]), PackedVector2Array([Vector2(4.0, 13.0), Vector2(2.0, 15.5), Vector2(5.5, 16.0), Vector2(6.0, 12.5)]), PackedVector2Array([Vector2(12.0, 4.5), Vector2(12.0, 12.0), Vector2(16.5, 12.0)])]},
+	"copy": {"stroke": [PackedVector2Array([Vector2(8.5, 4.5), Vector2(19.5, 4.5), Vector2(19.5, 15.5), Vector2(8.5, 15.5), Vector2(8.5, 4.5)]), PackedVector2Array([Vector2(15.5, 19.5), Vector2(4.5, 19.5), Vector2(4.5, 8.5)])]},
+	"cut": {"stroke": [PackedVector2Array([Vector2(6.5, 6.5), Vector2(17.5, 17.5)]), PackedVector2Array([Vector2(17.5, 6.5), Vector2(6.5, 17.5)])], "dot": [Vector2(5.0, 19.0), Vector2(19.0, 19.0)]},
+	"paste": {"stroke": [PackedVector2Array([Vector2(6.0, 5.5), Vector2(18.0, 5.5), Vector2(18.0, 20.0), Vector2(6.0, 20.0), Vector2(6.0, 5.5)]), PackedVector2Array([Vector2(9.5, 5.5), Vector2(9.5, 3.5), Vector2(14.5, 3.5), Vector2(14.5, 5.5)]), PackedVector2Array([Vector2(9.0, 11.0), Vector2(15.0, 11.0)]), PackedVector2Array([Vector2(9.0, 15.0), Vector2(15.0, 15.0)])]},
+	"trash": {"stroke": [PackedVector2Array([Vector2(4.5, 7.0), Vector2(19.5, 7.0)]), PackedVector2Array([Vector2(9.5, 7.0), Vector2(9.5, 4.5), Vector2(14.5, 4.5), Vector2(14.5, 7.0)]), PackedVector2Array([Vector2(6.5, 7.0), Vector2(7.5, 20.0), Vector2(16.5, 20.0), Vector2(17.5, 7.0)]), PackedVector2Array([Vector2(10.5, 10.5), Vector2(10.5, 17.0)]), PackedVector2Array([Vector2(13.5, 10.5), Vector2(13.5, 17.0)])]},
+	"layers": {"stroke": [PackedVector2Array([Vector2(12.0, 3.5), Vector2(21.0, 8.0), Vector2(12.0, 12.5), Vector2(3.0, 8.0), Vector2(12.0, 3.5)]), PackedVector2Array([Vector2(3.0, 12.5), Vector2(12.0, 17.0), Vector2(21.0, 12.5)]), PackedVector2Array([Vector2(3.0, 16.5), Vector2(12.0, 21.0), Vector2(21.0, 16.5)])]},
+	"layer": {"stroke": [PackedVector2Array([Vector2(4.0, 6.0), Vector2(20.0, 6.0), Vector2(20.0, 18.0), Vector2(4.0, 18.0), Vector2(4.0, 6.0)]), PackedVector2Array([Vector2(4.0, 10.0), Vector2(20.0, 10.0)])]},
+	"atlas": {"stroke": [PackedVector2Array([Vector2(4.0, 5.0), Vector2(20.0, 5.0), Vector2(20.0, 19.0), Vector2(4.0, 19.0), Vector2(4.0, 5.0)]), PackedVector2Array([Vector2(12.0, 5.0), Vector2(12.0, 19.0)]), PackedVector2Array([Vector2(4.0, 12.0), Vector2(20.0, 12.0)])], "fill": [PackedVector2Array([Vector2(5.0, 6.0), Vector2(11.0, 6.0), Vector2(11.0, 11.0), Vector2(5.0, 11.0)])]},
+	"merge": {"stroke": [PackedVector2Array([Vector2(6.5, 5.0), Vector2(6.5, 12.0), Vector2(16.0, 12.0)]), PackedVector2Array([Vector2(13.0, 9.0), Vector2(16.0, 12.0), Vector2(13.0, 15.0)])], "dot": [Vector2(6.5, 4.0), Vector2(16.0, 6.5), Vector2(16.0, 18.0)]},
+	"plus": {"stroke": [PackedVector2Array([Vector2(12.0, 5.0), Vector2(12.0, 19.0)]), PackedVector2Array([Vector2(5.0, 12.0), Vector2(19.0, 12.0)])]},
+	"minus": {"stroke": [PackedVector2Array([Vector2(5.0, 12.0), Vector2(19.0, 12.0)])]},
+	"close": {"stroke": [PackedVector2Array([Vector2(6.0, 6.0), Vector2(18.0, 18.0)]), PackedVector2Array([Vector2(18.0, 6.0), Vector2(6.0, 18.0)])]},
+	"check": {"stroke": [PackedVector2Array([Vector2(5.0, 12.5), Vector2(9.5, 17.5), Vector2(19.0, 6.0)])]},
+	"eye": {"stroke": [PackedVector2Array([Vector2(3.0, 12.0), Vector2(7.0, 7.5), Vector2(12.0, 6.0), Vector2(17.0, 7.5), Vector2(21.0, 12.0), Vector2(17.0, 16.5), Vector2(12.0, 18.0), Vector2(7.0, 16.5), Vector2(3.0, 12.0)])], "dot": [Vector2(12.0, 12.0)]},
+	"eye_off": {"stroke": [PackedVector2Array([Vector2(3.0, 12.0), Vector2(7.0, 7.5), Vector2(12.0, 6.0), Vector2(17.0, 7.5), Vector2(21.0, 12.0), Vector2(17.0, 16.5), Vector2(12.0, 18.0), Vector2(7.0, 16.5), Vector2(3.0, 12.0)]), PackedVector2Array([Vector2(5.0, 19.5), Vector2(19.0, 4.5)])]},
+	"folder": {"stroke": [PackedVector2Array([Vector2(3.5, 19.0), Vector2(3.5, 6.5), Vector2(9.5, 6.5), Vector2(11.5, 9.0), Vector2(20.5, 9.0), Vector2(20.5, 19.0), Vector2(3.5, 19.0)])]},
+	"disk": {"stroke": [PackedVector2Array([Vector2(4.5, 4.5), Vector2(16.5, 4.5), Vector2(19.5, 7.5), Vector2(19.5, 19.5), Vector2(4.5, 19.5), Vector2(4.5, 4.5)]), PackedVector2Array([Vector2(8.0, 4.5), Vector2(8.0, 10.0), Vector2(15.5, 10.0), Vector2(15.5, 4.5)]), PackedVector2Array([Vector2(8.0, 14.0), Vector2(16.0, 14.0), Vector2(16.0, 19.5), Vector2(8.0, 19.5), Vector2(8.0, 14.0)])]},
+	"export": {"stroke": [PackedVector2Array([Vector2(12.0, 3.5), Vector2(12.0, 14.0)]), PackedVector2Array([Vector2(8.5, 7.0), Vector2(12.0, 3.5), Vector2(15.5, 7.0)]), PackedVector2Array([Vector2(4.5, 13.0), Vector2(4.5, 20.0), Vector2(19.5, 20.0), Vector2(19.5, 13.0)])]},
+	"send": {"stroke": [PackedVector2Array([Vector2(3.5, 12.0), Vector2(20.0, 4.5), Vector2(14.5, 20.0), Vector2(11.0, 13.0), Vector2(3.5, 12.0)])]},
+	"fit": {"stroke": [PackedVector2Array([Vector2(4.0, 9.0), Vector2(4.0, 4.0), Vector2(9.0, 4.0)]), PackedVector2Array([Vector2(15.0, 4.0), Vector2(20.0, 4.0), Vector2(20.0, 9.0)]), PackedVector2Array([Vector2(20.0, 15.0), Vector2(20.0, 20.0), Vector2(15.0, 20.0)]), PackedVector2Array([Vector2(9.0, 20.0), Vector2(4.0, 20.0), Vector2(4.0, 15.0)])]},
+	"settings": {"stroke": [PackedVector2Array([Vector2(4.5, 8.0), Vector2(19.5, 8.0)]), PackedVector2Array([Vector2(4.5, 16.0), Vector2(19.5, 16.0)])], "dot": [Vector2(9.0, 8.0), Vector2(15.5, 16.0)]},
+	"color": {"stroke": [PackedVector2Array([Vector2(12.0, 3.5), Vector2(17.5, 12.5), Vector2(12.0, 20.0), Vector2(6.5, 12.5), Vector2(12.0, 3.5)])]},
+	"size": {"stroke": [PackedVector2Array([Vector2(4.0, 4.0), Vector2(10.0, 4.0), Vector2(4.0, 10.0), Vector2(4.0, 4.0)]), PackedVector2Array([Vector2(20.0, 20.0), Vector2(14.0, 20.0), Vector2(20.0, 14.0), Vector2(20.0, 20.0)]), PackedVector2Array([Vector2(7.5, 7.5), Vector2(16.5, 16.5)])]},
+	"image": {"stroke": [PackedVector2Array([Vector2(4.0, 5.0), Vector2(20.0, 5.0), Vector2(20.0, 19.0), Vector2(4.0, 19.0), Vector2(4.0, 5.0)]), PackedVector2Array([Vector2(4.0, 15.0), Vector2(9.5, 10.0), Vector2(14.0, 14.5), Vector2(17.0, 11.5), Vector2(20.0, 14.5)])], "dot": [Vector2(8.5, 8.5)]},
+	"brush": {"stroke": [PackedVector2Array([Vector2(16.5, 4.5), Vector2(9.0, 12.0), Vector2(7.0, 16.0), Vector2(11.0, 14.0), Vector2(18.5, 6.5), Vector2(16.5, 4.5)]), PackedVector2Array([Vector2(5.0, 19.5), Vector2(7.0, 16.0)])]},
+	"chevron_l": {"stroke": [PackedVector2Array([Vector2(14.5, 6.0), Vector2(9.0, 12.0), Vector2(14.5, 18.0)])]},
+	"chevron_r": {"stroke": [PackedVector2Array([Vector2(9.5, 6.0), Vector2(15.0, 12.0), Vector2(9.5, 18.0)])]},
+	"arrow_up": {"stroke": [PackedVector2Array([Vector2(12.0, 19.0), Vector2(12.0, 5.0)]), PackedVector2Array([Vector2(7.0, 10.0), Vector2(12.0, 5.0), Vector2(17.0, 10.0)])]},
+	"arrow_down": {"stroke": [PackedVector2Array([Vector2(12.0, 5.0), Vector2(12.0, 19.0)]), PackedVector2Array([Vector2(7.0, 14.0), Vector2(12.0, 19.0), Vector2(17.0, 14.0)])]},
+	"play": {"stroke": [PackedVector2Array([Vector2(8.0, 5.5), Vector2(18.5, 12.0), Vector2(8.0, 18.5), Vector2(8.0, 5.5)])]},
+	"pause": {"stroke": [PackedVector2Array([Vector2(9.0, 5.5), Vector2(9.0, 18.5)]), PackedVector2Array([Vector2(15.0, 5.5), Vector2(15.0, 18.5)])]},
+	"stop": {"stroke": [PackedVector2Array([Vector2(6.5, 6.5), Vector2(17.5, 6.5), Vector2(17.5, 17.5), Vector2(6.5, 17.5), Vector2(6.5, 6.5)])]},
+	"loop": {"stroke": [PackedVector2Array([Vector2(6.0, 10.0), Vector2(6.0, 7.0), Vector2(14.0, 7.0), Vector2(14.0, 14.0)]), PackedVector2Array([Vector2(18.0, 14.0), Vector2(18.0, 17.0), Vector2(10.0, 17.0), Vector2(10.0, 10.0)]), PackedVector2Array([Vector2(8.0, 12.5), Vector2(10.0, 10.0), Vector2(12.0, 12.5)])]},
+	"note": {"stroke": [PackedVector2Array([Vector2(6.0, 3.5), Vector2(18.0, 3.5), Vector2(18.0, 20.5), Vector2(6.0, 20.5), Vector2(6.0, 3.5)]), PackedVector2Array([Vector2(9.0, 8.0), Vector2(15.0, 8.0)]), PackedVector2Array([Vector2(9.0, 12.0), Vector2(15.0, 12.0)]), PackedVector2Array([Vector2(9.0, 16.0), Vector2(13.0, 16.0)])]},
+	"chip": {"stroke": [PackedVector2Array([Vector2(7.0, 7.0), Vector2(17.0, 7.0), Vector2(17.0, 17.0), Vector2(7.0, 17.0), Vector2(7.0, 7.0)]), PackedVector2Array([Vector2(10.0, 4.0), Vector2(10.0, 7.0)]), PackedVector2Array([Vector2(14.0, 4.0), Vector2(14.0, 7.0)]), PackedVector2Array([Vector2(10.0, 17.0), Vector2(10.0, 20.0)]), PackedVector2Array([Vector2(14.0, 17.0), Vector2(14.0, 20.0)]), PackedVector2Array([Vector2(4.0, 10.0), Vector2(7.0, 10.0)]), PackedVector2Array([Vector2(4.0, 14.0), Vector2(7.0, 14.0)]), PackedVector2Array([Vector2(17.0, 10.0), Vector2(20.0, 10.0)]), PackedVector2Array([Vector2(17.0, 14.0), Vector2(20.0, 14.0)])]},
+	"music": {"stroke": [PackedVector2Array([Vector2(10.0, 18.0), Vector2(10.0, 5.0), Vector2(19.0, 3.5), Vector2(19.0, 15.0)])], "dot": [Vector2(7.5, 18.5), Vector2(16.5, 15.5)]},
+	"cube": {"stroke": [PackedVector2Array([Vector2(12.0, 3.0), Vector2(20.0, 7.0), Vector2(20.0, 17.0), Vector2(12.0, 21.0), Vector2(4.0, 17.0), Vector2(4.0, 7.0), Vector2(12.0, 3.0)]), PackedVector2Array([Vector2(4.0, 7.0), Vector2(12.0, 11.0), Vector2(20.0, 7.0)]), PackedVector2Array([Vector2(12.0, 11.0), Vector2(12.0, 21.0)])]},
+}
+
+
+
+
+## 取图标纹理：size_px 传 0 表示用当前界面缩放下的标准 18 格。
+static func icon_tex(alias: String, size_px: int = 0, color: Color = TEXT) -> Texture2D:
+	var alias_l := alias.strip_edges().to_lower()
+	if alias_l == "" or not ICON_SHAPES.has(alias_l):
+		return null
+	var px: int = size_px if size_px > 0 else fs(16)
+	var col: Color = color
+	var key: String = "%s|%d|%s" % [alias_l, px, col.to_html(true)]
+	var hit = _icon_cache.get(key, null)
+	if hit != null and is_instance_valid(hit):
+		return hit
+	var tex := _rasterize_icon(alias_l, px, col)
+	_icon_cache[key] = tex
+	return tex
+
+
+static func _rasterize_icon(alias: String, px: int, col: Color) -> Texture2D:
+	var shape: Dictionary = ICON_SHAPES.get(alias, {})
+	if shape.is_empty():
+		return null
+	var ss: int = maxi(2, ICON_SUPERSAMPLE)
+	var big: int = maxi(8, px * ss)
+	var k: float = float(big) / ICON_GRID
+	var img := Image.create(big, big, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	# 只用 set_pixelv / fill_rect 自己光栅化（Image 的 draw_* 在不同版本上不一致，
+	# 之前用 draw_polyline / draw_polygon / draw_circle 结果画出一张全透明图，按钮就是空方块）
+	var lw: float = maxf(float(ss), 2.1 * k)
+	# 注意：ICON_SHAPES 里存的是 PackedVector2Array，不能当成 Array 去遍历（as Array 会拿到空值，
+	# 于是线一条都没画，图标就是全透明 —— 照片里那排空方块就是这么来的）
+	for pts in shape.get("stroke", []):
+		var arr: PackedVector2Array = pts
+		var scaled := PackedVector2Array()
+		for v in arr:
+			scaled.append((v as Vector2) * k)
+		_sw_poly(img, scaled, col, lw)
+	for pts2 in shape.get("fill", []):
+		var arr2: PackedVector2Array = pts2
+		var scaled2 := PackedVector2Array()
+		for v2 in arr2:
+			scaled2.append((v2 as Vector2) * k)
+		_sw_fill(img, scaled2, col)
+	for d in shape.get("dot", []):
+		var dv: Vector2 = d
+		_sw_disc(img, dv * k, maxf(1.6 * float(ss), 1.5 * k), col)
+	img.resize(px, px, Image.INTERPOLATE_LANCZOS)
+	if img.is_empty():
+		return null
+	return ImageTexture.create_from_image(img)
+
+
+## 一段粗线：沿线每半像素盖一个圆点（超采样后再缩放，边缘自然抗锯齿）
+static func _sw_line(img: Image, a: Vector2, b: Vector2, col: Color, w: float) -> void:
+	var dx: float = b.x - a.x
+	var dy: float = b.y - a.y
+	var len2: float = dx * dx + dy * dy
+	var steps: int = maxi(1, int(sqrt(len2) * 2.0))
+	for i in range(steps + 1):
+		var t: float = float(i) / float(steps)
+		_sw_disc(img, Vector2(a.x + dx * t, a.y + dy * t), w * 0.5, col)
+
+
+static func _sw_poly(img: Image, pts: PackedVector2Array, col: Color, w: float) -> void:
+	if pts.size() < 2:
+		if pts.size() == 1:
+			_sw_disc(img, pts[0], w * 0.5, col)
+		return
+	var last: Vector2 = pts[0]
+	for i in range(1, pts.size()):
+		var cur: Vector2 = pts[i]
+		if cur.distance_squared_to(last) > 0.0001:
+			_sw_line(img, last, cur, col, w)
+		last = cur
+
+
+## 圆点 / 线帽：整数 bbox + 平方距离判定，不用 sqrt，也不依赖任何 draw_*
+static func _sw_disc(img: Image, c: Vector2, r: float, col: Color) -> void:
+	var iw: int = img.get_width()
+	var ih: int = img.get_height()
+	var rad: int = maxi(0, int(ceilf(r)))
+	var x0: int = maxi(0, int(floorf(c.x)) - rad)
+	var x1: int = mini(iw - 1, int(ceilf(c.x)) + rad)
+	var y0: int = maxi(0, int(floorf(c.y)) - rad)
+	var y1: int = mini(ih - 1, int(ceilf(c.y)) + rad)
+	var r2: float = (r + 0.35) * (r + 0.35)
+	for y in range(y0, y1 + 1):
+		for x in range(x0, x1 + 1):
+			var ddx: float = float(x) - c.x
+			var ddy: float = float(y) - c.y
+			if ddx * ddx + ddy * ddy <= r2:
+				img.set_pixelv(Vector2i(x, y), col)
+
+
+## 多边形填充：扫描线 + 奇偶规则（只用来画色板/渐变里的实心块）
+static func _sw_fill(img: Image, pts: PackedVector2Array, col: Color) -> void:
+	var n: int = pts.size()
+	if n < 3:
+		return
+	var closed := pts[0] != pts[n - 1]
+	var ih: int = img.get_height()
+	var miny: int = ih
+	var maxy: int = 0
+	for p in pts:
+		miny = mini(miny, int(floorf((p as Vector2).y)))
+		maxy = maxi(maxy, int(ceilf((p as Vector2).y)))
+	for y in range(maxi(0, miny), mini(ih - 1, maxy) + 1):
+		var yc: float = float(y) + 0.5
+		var xs: Array[float] = []
+		for i in range(n - 1):
+			_edge_x(pts[i] as Vector2, pts[i + 1] as Vector2, yc, xs)
+		if closed:
+			_edge_x(pts[n - 1] as Vector2, pts[0] as Vector2, yc, xs)
+		xs.sort()
+		var j: int = 0
+		while j + 1 < xs.size():
+			var xa: int = maxi(0, int(ceilf(xs[j])))
+			var xb: int = mini(img.get_width() - 1, int(floorf(xs[j + 1])))
+			for x in range(xa, xb + 1):
+				img.set_pixelv(Vector2i(x, y), col)
+			j += 2
+
+
+static func _edge_x(a: Vector2, b: Vector2, yc: float, xs: Array[float]) -> void:
+	if (a.y <= yc and b.y > yc) or (b.y <= yc and a.y > yc):
+		var t: float = (yc - a.y) / (b.y - a.y)
+		xs.append(a.x + (b.x - a.x) * t)
+
+
+## 给按钮挂自绘图标：图标颜色跟随按钮各状态的字色，尺寸记为设计值以便界面缩放时重算。
+static func set_button_icon(b: Button, alias: String, color: Color = Color.TRANSPARENT, size_px: int = 16, fallback_text: String = "") -> void:
+	if b == null or not is_instance_valid(b):
+		return
+	# 记住兜底文字：图标一旦画不出来（老引擎 / 异形路径 / 空尺寸）就把文字放回去，
+	# 绝不再出现"整栏空方块"的情况。调用方若已先写了 _pf_text，这里不覆盖。
+	if fallback_text != "":
+		b.set_meta("_pf_text", fallback_text)
+	elif not b.has_meta("_pf_text"):
+		b.set_meta("_pf_text", "")
+	var a := alias.strip_edges().to_lower()
+	if a == "":
+		b.icon = null
+		for cn in ["icon_normal", "icon_hover", "icon_pressed", "icon_focus", "icon_disabled"]:
+			if b.has_theme_icon_override(cn):
+				b.remove_theme_icon_override(cn)
+		b.set_meta("_pf_icon", "")
+		return
+	b.set_meta("_pf_icon", a)
+	b.set_meta("_pf_icon_color", color)
+	b.set_meta("_pf_icon_size", size_px)
+	var bid: int = b.get_instance_id()
+	var known: bool = false
+	for wr in _icon_users:
+		var ref = (wr as WeakRef).get_ref()
+		if ref != null and is_instance_valid(ref) and ref.get_instance_id() == bid:
+			known = true
+			break
+	if not known:
+		_icon_users.append(weakref(b))
+	_apply_button_icon(b, a, size_px, color)
+
+
+static func _icon_state_color(b: Button, color: Color, state: String) -> Color:
+	if color.a > 0.0:
+		return color
+	match state:
+		"hover":
+			return b.get_theme_color("font_hover_color")
+		"pressed":
+			return b.get_theme_color("font_pressed_color")
+		"disabled":
+			return b.get_theme_color("font_disabled_color")
+		_:
+			return b.get_theme_color("font_color")
+
+
+static func _apply_button_icon(b: Button, alias: String, size_px: int, color: Color) -> void:
+	if b == null or not is_instance_valid(b):
+		return
+	if alias == "":
+		b.icon = null
+		var fb0: String = str(b.get_meta("_pf_text", ""))
+		if fb0 != "":
+			b.text = fb0
+		return
+	var px: int = maxi(10, int(round(float(size_px) * ui_scale)))
+	# Button 只有一个 icon 图标位，颜色用 icon_*_modulate 控制：
+	# 因此挂一张按字色绘制的图，并让各状态用同一张（避免无效的 icon_normal 等覆盖）
+	var base: Color = color if color.a > 0.0 else _icon_state_color(b, color, "normal")
+	var tex: Texture2D = icon_tex(alias, px, base)
+	b.icon = tex
+	if tex == null:
+		# 图标画不出来：把兜底文字放回来，绝不留一个空白按钮
+		var fb := str(b.get_meta("_pf_text", ""))
+		if fb != "":
+			b.text = fb
+	elif bool(b.get_meta("_pf_keep_text", false)):
+		pass
+	else:
+		b.text = ""
+	for cn in ["icon_normal_modulate", "icon_hover_modulate", "icon_pressed_modulate", "icon_focus_modulate", "icon_disabled_modulate"]:
+		b.add_theme_color_override(cn, Color(1, 1, 1, 1) if cn != "icon_disabled_modulate" else Color(1, 1, 1, 0.45))
+	b.expand_icon = false
+
+
+## 界面缩放变化后重算所有已挂图标的按钮（尺寸记的是设计值，不会叠乘）。
+static func refresh_icons() -> void:
+	var keep: Array = []
+	for wr in _icon_users:
+		var b = (wr as WeakRef).get_ref()
+		if b == null or not is_instance_valid(b):
+			continue
+		keep.append(wr)
+		var alias := str(b.get_meta("_pf_icon", ""))
+		if alias == "":
+			continue
+		_apply_button_icon(b as Button, alias, int(b.get_meta("_pf_icon_size", 16)), b.get_meta("_pf_icon_color", Color.TRANSPARENT))
+	_icon_users = keep
+	if _icon_cache.is_empty() and _icon_users.is_empty():
+		_icon_cache = {}
 
 
 ## 已停用图标映射：所有按钮/徽章只用文字，兼容旧调用但不再解析图标别名。
@@ -375,16 +738,40 @@ static func auto_icon(_text: String) -> String:
 	return ""
 
 
-static func resolve_icon(_text: String, _icon_alias: String = "") -> String:
+## 图标别名：显式传入优先；否则按按钮文字推断（中文 / 英文关键词 → 自绘图标）。
+const ICON_ALIASES := [
+	["撤销", "undo"], ["重做", "redo"], ["清空", "trash"], ["删除", "trash"], ["删帧", "trash"],
+	["复制", "copy"], ["副本", "copy"], ["剪切", "cut"], ["粘贴", "paste"], ["合并", "merge"],
+	["全选", "select"], ["选区", "select"], ["取消选区", "close"], ["移动", "move"],
+	["水平翻转", "flip_h"], ["垂直翻转", "flip_v"], ["旋转 90°", "rotate"],
+	["左右对称", "mirror_h"], ["上下对称", "mirror_v"], ["像素网格", "grid"], ["网格", "grid"],
+	["铅笔", "pen"], ["橡皮", "eraser"], ["填充", "bucket"], ["直线", "line"], ["矩形", "rect"],
+	["椭圆", "ellipse"], ["渐变", "gradient"], ["取色", "picker"], ["抓手", "hand"], ["画笔", "brush"],
+	["图层", "layers"], ["图集", "atlas"], ["图块", "atlas"], ["空白", "plus"],
+	["导出", "export"], ["保存", "disk"], ["打开", "folder"], ["图片", "image"], ["图像", "image"],
+	["发送给 ai", "send"], ["全屏", "fit"], ["退出全屏", "fit"], ["适应", "fit"],
+	["设置", "settings"], ["色板", "color"], ["颜色", "color"], ["尺寸", "size"], ["画面尺寸", "size"],
+	["上移", "arrow_up"], ["下移", "arrow_down"], ["＋", "plus"], ["+", "plus"],
+	["－", "minus"], ["-", "minus"], ["应用", "check"], ["关闭", "close"], ["收起", "chevron_l"],
+	["播放", "play"], ["暂停", "pause"], ["停止", "stop"], ["循环", "loop"], ["音符", "music"], ["配乐", "music"], ["音效", "music"], ["芯片", "chip"],
+	["体块", "cube"], ["3d", "cube"], ["＋色", "plus"], ["－色", "minus"], ["重置色板", "color"],
+]
+
+
+static func resolve_icon(text: String, icon_alias: String = "") -> String:
+	var a := icon_alias.strip_edges().to_lower()
+	if a != "" and ICON_SHAPES.has(a):
+		return a
+	var t := text.strip_edges().to_lower()
+	if t == "":
+		return ""
+	for pair in ICON_ALIASES:
+		if t == str(pair[0]).to_lower():
+			return str(pair[1])
+	for pair in ICON_ALIASES:
+		if str(pair[0]).length() >= 2 and t.contains(str(pair[0]).to_lower()):
+			return str(pair[1])
 	return ""
-
-
-static func _apply_button_icon(_b: Button, _alias: String, _size_px: int, _color: Color) -> void:
-	pass
-
-
-static func set_button_icon(_b: Button, _alias: String, _color: Color = Color.TRANSPARENT, _size_px: int = 16) -> void:
-	pass
 
 
 static func style(bg: Color, radius: int = 10, border_color: Color = Color(0, 0, 0, 0), border_width: int = 0, margins: Vector4 = Vector4(14, 10, 14, 10)) -> StyleBoxFlat:
@@ -546,7 +933,9 @@ static func button(text: String, kind: String = "secondary", small: bool = false
 	b.add_theme_color_override("font_disabled_color", FAINT)
 	var alias := resolve_icon(text, icon_alias)
 	if alias != "":
-		_apply_button_icon(b, alias, icon_size, fg)
+		# 走 set_button_icon 登记到 _icon_users（界面缩放时 refresh_icons 会重画），
+		# 并把原文字留作兜底：图标画不出来时自动显示文字，不留空白按钮。
+		set_button_icon(b, alias, Color.TRANSPARENT, icon_size, text)
 	return b
 
 

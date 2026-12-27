@@ -157,6 +157,7 @@ func _init(p_host: Node) -> void:
 	config_store = ConfigStore.new(project_root)
 	UIKit.set_ui_scale(ui_scale())
 	UIKit.set_font_pack(ui_font_pack(), ui_font_file())
+	_apply_perf_setting()
 	ledger = Ledger.new(data_dir)
 	sandbox = Sandbox.new(config_store, data_dir)
 	security = Security.new(config_store, data_dir)
@@ -208,6 +209,19 @@ func notify_project_settings_changed() -> void:
 
 func save_config() -> bool:
 	return config_store.save()
+
+
+## 启动时把「性能模式」设置交给 UIKit（强制开启 / 自动判定）；掉帧守卫本身由 EditorBridge 每帧喂入。
+func _apply_perf_setting() -> void:
+	var bg = config_store.config.get("background", {})
+	var forced := bool(bg.get("perf_low", false)) if typeof(bg) == TYPE_DICTIONARY else false
+	UIKit.set_perf_force(forced)
+
+
+## 设置页改性能模式时调用
+func set_perf_low(on: bool) -> void:
+	_apply_perf_setting()
+	ui_scale_changed.emit()
 
 
 ## 共用启动 / 全屏等行为开关（写入 config 的 startup 段，设置页与各顶栏插件共用）。

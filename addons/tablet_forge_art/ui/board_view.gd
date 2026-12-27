@@ -19,9 +19,14 @@ signal fullscreen_requested(on: bool)
 
 const SIZE_PRESETS := [16, 32, 64, 128, 256]
 const EXPORT_SCALES := [1, 4, 8]
+## 绘制工具的自绘图标（画板左侧只显示图标，不显示文字）
+const TOOL_ICONS := {"pen": "pen", "eraser": "eraser", "fill": "bucket", "line": "line", "rect": "rect",
+	"ellipse": "ellipse", "gradient": "gradient", "picker": "picker", "select": "select",
+	"move": "move", "hand": "hand"}
+
 const RASTER_TOOLS := [["pen", "铅笔", "B"], ["eraser", "橡皮", "E"], ["fill", "填充", "G"], ["line", "直线", "L"], ["rect", "矩形", "R"], ["ellipse", "椭圆", "O"], ["gradient", "渐变", "T"], ["picker", "取色", "I"], ["select", "选区", "S"], ["move", "移动", "V"], ["hand", "抓手", "H"]]
-## 左侧工具 / 色卡栏相对界面默认缩放再减小的量（默认 1.5 → 该栏实际 1.2）。
-const RAIL_SCALE_MINUS := 0.3
+## 色卡相对界面默认缩放再减小的量（默认 1.5 → 色卡实际 1.2）；工具栏仍按全局缩放。
+const PAL_SCALE_MINUS := 0.3
 
 const LEGACY_TOOLS := ["pen", "eraser", "fill", "line", "rect", "ellipse", "picker", "hand"]
 ## 右侧常驻栏目（全部展开，不折叠、不弹窗）。
@@ -44,9 +49,14 @@ var px_tool_rail: VBoxContainer
 var px_tool_rail_wrap: PanelContainer
 ## 左栏最下端的撤销 / 重做（固定，不跟工具一起滚动）
 var px_history_foot: VBoxContainer
+var px_grid_btn: Button
+var px_fill_btn: Button
+var px_sym_btn: Button
+var px_sym_y_btn: Button
 var _size_before_drag: int = 64
-var px_fill_check: CheckBox
-var px_grid_check: CheckBox
+var _palette_last_w: float = -1.0
+var _palette_last_n: int = -1
+var _palette_last_mul: float = -1.0
 var px_zoom_bar: PanelContainer
 ## 画布下方的「选区与变换」条：只有存在选区（或正在用选区 / 移动工具）时才显示。
 var px_sel_bar: PanelContainer
@@ -71,8 +81,6 @@ var px_frame_move_grp: HBoxContainer
 var px_del_frame_btn: Button
 var _px_cancel_sel_btn: Button
 var _px_delete_sel_btn: Button
-var px_sym_check: CheckBox
-var px_sym_y_check: CheckBox
 var px_zoom_label: Label
 var px_undo_btn: Button
 var px_redo_btn: Button
@@ -115,7 +123,6 @@ func build(p_app) -> void:
 	_on_art_resized()
 	UIKit.auto_scale(self)
 	UIKit.apply_tree(self)
-	_apply_rail_scale()
 	UIKit.refresh_font(self)
 	if app != null and not app.ui_scale_changed.is_connected(_on_app_ui_scale_changed):
 		app.ui_scale_changed.connect(_on_app_ui_scale_changed)
@@ -123,7 +130,17 @@ func build(p_app) -> void:
 		app.ui_font_changed.connect(_on_app_ui_font_changed)
 
 
+## 视图离开场景树（关闭工程 / 插件卸载）时把还没写盘的画布状态立即落盘。
+func _exit_tree() -> void:
+	_flush_pixel_state()
+
+
 func _on_art_resized() -> void:
+	_rail_resized()
+	_layout_palette()
+
+
+func _rail_resized() -> void:
 	# 窄屏/平板横屏下压缩侧栏而不是把画布挤到 128px；五栏仍全部展开可滚动。
 	if px_sidebar == null or not is_instance_valid(px_sidebar):
 		return
@@ -143,15 +160,43 @@ func _on_art_resized() -> void:
 
 func _on_app_ui_scale_changed() -> void:
 	UIKit.apply_tree(self)
-	_apply_rail_scale()
+	_layout_palette()
 
 
-## 左侧工具 / 色卡栏单独按「界面缩放 - 0.3」放大：UIKit 的缩放组记在节点 meta 上，
-## 之后动态加进来的色块（重绘色板、新增颜色）也沿用同一系数。
-func _apply_rail_scale() -> void:
-	if px_tool_rail_wrap == null or not is_instance_valid(px_tool_rail_wrap):
+## 色卡：**横向一排铺开**（有几个色就几列，不换行堆叠），并且比界面默认再小 0.3。
+## 块径按右侧栏当前宽度反算，撑满一整行；缩放系数记在色卡节点的缩放组上，
+## 之后重建色板 / 新增颜色都沿用同一系数。
+func _layout_palette() -> void:
+	if px_palette_row == null or not is_instance_valid(px_palette_row):
 		return
-	UIKit.apply_tree(px_tool_rail_wrap, clampf(UIKit.ui_scale - RAIL_SCALE_MINUS, UIKit.SCALE_MIN * 0.6, UIKit.SCALE_MAX))
+	var n: int = 8
+	if px_canvas != null:
+		n = clampi(px_canvas.palette.size(), 1, 12)
+	var mul: float = clampf(UIKit.ui_scale - PAL_SCALE_MINUS, 0.7, 4.0)
+	var side_real: float = float(px_sidebar.size.x) if (px_sidebar != null and float(px_sidebar.size.x) > 60.0) else 0.0
+	if side_real <= 0.0:
+		# 还没完成首次布局：按右侧栏的设计宽度估算，等 px_sidebar 尺寸就绪后 resized 会再算一次
+		side_real = round(clampf(size.x * 0.30 / UIKit.ui_scale, 216.0, 300.0) * UIKit.ui_scale)
+	if absf(side_real - _palette_last_w) < 0.5 and px_palette_row.get_child_count() == _palette_last_n and absf(mul - _palette_last_mul) < 0.01:
+		return
+	_palette_last_w = side_real
+	_palette_last_mul = mul
+	_palette_last_n = px_palette_row.get_child_count()
+	var inner: float = maxf(60.0, side_real - 2.0 * 12.0 * UIKit.ui_scale)
+	var gap: float = 4.0
+	var chip: float = clampf((inner / mul - gap * float(maxi(n - 1, 0))) / float(n), 16.0, 30.0)
+	px_palette_row.columns = n
+	px_palette_row.set_meta("_const_base", {"h_separation": int(gap), "v_separation": int(gap)})
+	var row_base := Vector2(round(chip * float(n) + gap * float(n - 1)), round(chip))
+	px_palette_row.set_meta("_cms_base", row_base)
+	for ch in px_palette_row.get_children():
+		var c := ch as Control
+		if c == null:
+			continue
+		var cs := Vector2(round(chip), round(chip))
+		c.set_meta("_cms_base", cs)
+		c.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	UIKit.apply_tree(px_palette_row, mul)
 
 
 func _on_app_ui_font_changed() -> void:
@@ -184,16 +229,19 @@ func _build_top() -> void:
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(sp)
 	var save_b := UIKit.button("导出", "primary", true)
+	UIKit.set_button_icon(save_b, "export", UIKit.ON_ACCENT, 15)
 	save_b.custom_minimum_size = Vector2(80, 40)
 	save_b.tooltip_text = "导出 PNG（可选任意路径）"
 	save_b.pressed.connect(_open_export_dialog)
 	row.add_child(save_b)
 	var send_b := UIKit.button("发送给 AI", "primary", true)
+	UIKit.set_button_icon(send_b, "send", UIKit.ON_ACCENT, 15)
 	send_b.custom_minimum_size = Vector2(92, 40)
 	send_b.tooltip_text = "发送当前画板给 AI"
 	send_b.pressed.connect(_open_send_popup)
 	row.add_child(send_b)
 	fs_btn = UIKit.button("全屏", "secondary", true)
+	UIKit.set_button_icon(fs_btn, "fit")
 	fs_btn.custom_minimum_size = Vector2(70, 40)
 	fs_btn.pressed.connect(func(): fullscreen_requested.emit(not is_fullscreen))
 	row.add_child(fs_btn)
@@ -204,6 +252,7 @@ func set_fullscreen_state(on: bool) -> void:
 	is_fullscreen = on
 	if fs_btn != null and is_instance_valid(fs_btn):
 		fs_btn.text = "退出全屏" if on else "全屏"
+		UIKit.set_button_icon(fs_btn, "fit")
 
 
 ## radius_px < 0 时按 size/2 取圆点（旧的窄色板形态）；>= 0 时是方形色块（右侧「颜色」栏用）。
@@ -236,56 +285,44 @@ func _build_pixel_editor() -> void:
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	pixel_root.add_child(row)
 
-	# 左侧这一栏：绘制工具在左列，色卡方块**并排在工具的右边**（不上下堆叠、不换行成竖滑条）；
-	# 撤销 / 重做钉在这一栏**最下端**（不占第一个工具位，避免误点）。
-	# 整栏相对界面默认缩放再小 RAIL_SCALE_MINUS（窄栏放太大会把画布挤没）。
+	# 左侧这一栏**只放工具图标**：自绘图标、不用文字、不做可滚动的工具栏（一屏铺得下）。
+	# 色卡回到右侧栏「颜色」里方形排开；撤销 / 重做钉在左栏**最下端**（不抢第一个工具位）。
+	# 工具按全局缩放；只有色卡单独小 0.3（见 _layout_palette）。
 	var rail_panel := PanelContainer.new()
 	rail_panel.name = "ArtToolRail"
 	px_tool_rail_wrap = rail_panel
 	rail_panel.add_theme_stylebox_override("panel", UIKit.style(UIKit.CARD, 10, UIKit.BORDER, 1, Vector4(6, 6, 6, 6)))
-	rail_panel.custom_minimum_size = Vector2(152, 0)
+	rail_panel.custom_minimum_size = Vector2(104, 0)
 	rail_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var rail_col := UIKit.vbox(4)
 	rail_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rail_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rail_panel.add_child(rail_col)
-	var rail_scroll := ScrollContainer.new()
-	rail_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rail_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	rail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	rail_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	rail_col.add_child(rail_scroll)
-	var rail_pair := UIKit.hbox(4)
-	rail_pair.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rail_scroll.add_child(rail_pair)
-	px_tool_rail = UIKit.vbox(5)
+	px_tool_rail = UIKit.vbox(4)
 	px_tool_rail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rail_pair.add_child(px_tool_rail)
-	# 色卡：工具右侧，方块网格（列数固定 2，随栏宽铺满，不换成长条）
-	var pal_col := UIKit.vbox(3)
-	pal_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pal_col.add_child(UIKit.label("色卡", 10, UIKit.FAINT))
-	var rail_pal_grid := GridContainer.new()
-	rail_pal_grid.columns = 2
-	rail_pal_grid.add_theme_constant_override("h_separation", 4)
-	rail_pal_grid.add_theme_constant_override("v_separation", 4)
-	rail_pal_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pal_col.add_child(rail_pal_grid)
-	px_palette_row = rail_pal_grid
-	rail_pair.add_child(pal_col)
+	px_tool_rail.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rail_col.add_child(px_tool_rail)
 	px_history_foot = UIKit.vbox(4)
 	px_history_foot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	px_history_foot.add_child(UIKit.hline())
-	px_undo_btn = UIKit.button("撤销", "secondary", true)
-	px_undo_btn.custom_minimum_size = Vector2(0, 32)
-	px_undo_btn.tooltip_text = "撤销上一步（Ctrl/Cmd + Z）"
-	px_undo_btn.pressed.connect(func(): px_canvas.undo())
-	px_history_foot.add_child(px_undo_btn)
-	px_redo_btn = UIKit.button("重做", "secondary", true)
-	px_redo_btn.custom_minimum_size = Vector2(0, 32)
-	px_redo_btn.tooltip_text = "重做（Ctrl/Cmd + Shift + Z）"
-	px_redo_btn.pressed.connect(func(): px_canvas.redo())
-	px_history_foot.add_child(px_redo_btn)
+	var foot_row := GridContainer.new()
+	foot_row.columns = 2
+	foot_row.add_theme_constant_override("h_separation", 4)
+	foot_row.add_theme_constant_override("v_separation", 4)
+	foot_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	px_undo_btn = _icon_btn("undo", "撤销（Ctrl/Cmd + Z）", func(): px_canvas.undo())
+	foot_row.add_child(px_undo_btn)
+	px_redo_btn = _icon_btn("redo", "重做（Ctrl/Cmd + Shift + Z）", func(): px_canvas.redo())
+	foot_row.add_child(px_redo_btn)
+	px_grid_btn = _icon_toggle("grid", "像素网格", bool(_art_cfg("grid", true)), func(on: bool): px_canvas.set_grid_visible(on))
+	foot_row.add_child(px_grid_btn)
+	px_fill_btn = _icon_toggle("bucket", "形状填充（矩形 / 椭圆画实心）", bool(_art_cfg("fill", false)), func(on: bool): px_canvas.fill_shapes = on)
+	foot_row.add_child(px_fill_btn)
+	px_sym_btn = _icon_toggle("mirror_h", "左右镜像绘制", bool(_art_cfg("mirror_x", false)), func(on: bool): px_canvas.set_symmetry_x(on))
+	foot_row.add_child(px_sym_btn)
+	px_sym_y_btn = _icon_toggle("mirror_v", "上下镜像绘制", bool(_art_cfg("mirror_y", false)), func(on: bool): px_canvas.set_symmetry_y(on))
+	foot_row.add_child(px_sym_y_btn)
+	px_history_foot.add_child(foot_row)
 	rail_col.add_child(px_history_foot)
 	row.add_child(rail_panel)
 
@@ -329,6 +366,9 @@ func _build_pixel_editor() -> void:
 	row.add_child(px_sidebar)
 	_rebuild_px_palette()
 	_select_tool("pen")
+	if not app.data_changed.is_connected(_on_data_changed):
+		app.data_changed.connect(_on_data_changed)
+	apply_art_settings()
 
 
 func _drawer_slider(min_v: float, max_v: float, step_v: float, init_v: float, lbl: Label, cb: Callable) -> HSlider:
@@ -391,6 +431,8 @@ func _build_px_drawers() -> void:
 	_build_drawer_atlas(px_drawer_bodies["atlas"])
 	_build_drawer_file(px_drawer_bodies["file"])
 	_compact_controls(px_sidebar)
+	if not px_sidebar.resized.is_connected(_layout_palette):
+		px_sidebar.resized.connect(_layout_palette)
 	if px_tool_rail_wrap != null:
 		_compact_controls(px_tool_rail_wrap)
 
@@ -422,52 +464,39 @@ func _compact_controls(n: Node) -> void:
 
 
 func _build_drawer_tool(body: VBoxContainer) -> void:
-	# 工具在左栏左列，色卡已并排在工具右侧；这里只填工具列与右侧栏的绘制选项。
+	# 左侧只放工具图标：2 列 ×（11 个工具）网格，一屏铺满不用滚动；文字只留在 tooltip 里。
 	var rail_box: VBoxContainer = px_tool_rail if px_tool_rail != null else body
-	var tool_col := UIKit.vbox(4)
-	tool_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var tool_grid := GridContainer.new()
+	tool_grid.name = "ArtToolGrid"
+	tool_grid.columns = 2
+	tool_grid.add_theme_constant_override("h_separation", 4)
+	tool_grid.add_theme_constant_override("v_separation", 4)
+	tool_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for item in RASTER_TOOLS:
 		var tname: String = item[0]
-		var b := UIKit.button(str(item[1]), "secondary", true)
-		b.custom_minimum_size = Vector2(0, 30)
-		b.add_theme_font_size_override("font_size", 11)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.tooltip_text = "%s（快捷键 %s）" % [str(item[1]), str(item[2])]
-		b.pressed.connect(_select_tool.bind(tname))
+		var b := _icon_btn(TOOL_ICONS.get(tname, tname), "%s（快捷键 %s）" % [str(item[1]), str(item[2])], _select_tool.bind(tname))
+		b.custom_minimum_size = Vector2(44, 40)
+		b.set_meta("_no_compact", true)
+		if str(b.get_meta("_pf_text", "")) == "":
+			b.set_meta("_pf_text", str(item[1]))
 		UIKit.set_tab_inactive(b)
-		tool_col.add_child(b)
+		tool_grid.add_child(b)
 		px_tool_btns[tname] = b
-	rail_box.add_child(tool_col)
+	rail_box.add_child(tool_grid)
 
-	# 撤销 / 重做与绘制工具已在左侧一栏，本栏从「笔刷与画布」开始，不再补分隔线
+	# 工具图标与开关都在左栏；这里只剩笔刷大小
 	_drawer_header(body, "笔刷与画布")
 	px_brush_lbl = UIKit.label("1 px", 13, UIKit.MUTED)
 	body.add_child(px_brush_lbl)
 	px_brush_slider = _drawer_slider(1, 16, 1, 1, px_brush_lbl, _on_px_brush_changed)
 	body.add_child(_slider_row(px_brush_slider, 1.0))
 
-	px_fill_check = UIKit.check_box("填充形状", false)
-	px_fill_check.custom_minimum_size = Vector2(0, 34)
-	px_fill_check.toggled.connect(func(p): px_canvas.fill_shapes = p)
-	body.add_child(px_fill_check)
-
-	var opt_grid := UIKit.vbox(2)
-	px_grid_check = UIKit.check_box("像素网格", true)
-	px_grid_check.custom_minimum_size = Vector2(0, 34)
-	px_grid_check.toggled.connect(func(p): px_canvas.set_grid_visible(p))
-	opt_grid.add_child(px_grid_check)
-	px_sym_check = UIKit.check_box("左右对称", false)
-	px_sym_check.custom_minimum_size = Vector2(0, 34)
-	px_sym_check.toggled.connect(func(p): px_canvas.set_symmetry_x(p))
-	opt_grid.add_child(px_sym_check)
-	px_sym_y_check = UIKit.check_box("上下对称", false)
-	px_sym_y_check.custom_minimum_size = Vector2(0, 34)
-	px_sym_y_check.toggled.connect(func(p): px_canvas.set_symmetry_y(p))
-	opt_grid.add_child(px_sym_y_check)
-	body.add_child(opt_grid)
+	# 像素网格 / 形状填充 / 上下左右镜像已改成左栏的图标开关（并且记住上次的值）
 
 	# 「选区与变换」不在右侧栏常驻：变换只在有选区时才有效，因此整条移到画布下方，出现选区才显示。
 	_fill_selection_bar()
+
+
 
 
 
@@ -511,7 +540,15 @@ func _update_sel_bar() -> void:
 
 
 func _build_drawer_color(body: VBoxContainer) -> void:
-	# 色卡本体已移到左侧一栏；本栏只留调色板预设与色板维护（平板端不设主 / 副颜色）。
+	# 色卡在右侧栏顶部横向一排铺开（列数由 _layout_palette 按栏宽算，4–12 个方块一排），单独比默认小 0.3；左栏只有工具图标。平板端不设主 / 副颜色。
+	px_palette_row = GridContainer.new()
+	px_palette_row.name = "ArtPalette"
+	px_palette_row.columns = 8
+	px_palette_row.add_theme_constant_override("h_separation", 6)
+	px_palette_row.add_theme_constant_override("v_separation", 6)
+	px_palette_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(px_palette_row)
+
 	px_preset_opt = UIKit.option_button()
 	px_preset_opt.custom_minimum_size = Vector2(0, 34)
 	px_preset_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -522,9 +559,9 @@ func _build_drawer_color(body: VBoxContainer) -> void:
 	body.add_child(px_preset_opt)
 
 	var pal_btns := UIKit.flow(4, 4)
-	pal_btns.add_child(_small_action("＋色", func(): _palette_add()))
-	pal_btns.add_child(_small_action("－色", func(): _palette_remove()))
-	pal_btns.add_child(_small_action("重置色板", func(): _palette_reset()))
+	pal_btns.add_child(_icon_btn("plus", "把当前画笔色加入色板", _palette_add, 40))
+	pal_btns.add_child(_icon_btn("minus", "移除当前画笔所在的色块", _palette_remove, 40))
+	pal_btns.add_child(_icon_btn("close", "按预设重置色板", _palette_reset, 40))
 	body.add_child(pal_btns)
 
 
@@ -578,6 +615,140 @@ func _build_drawer_layer(body: VBoxContainer) -> void:
 	layer_btns.add_child(_small_action("合并", func(): px_canvas.merge_down()))
 	layer_btns.add_child(_small_action("删除", func(): px_canvas.delete_layer()))
 	body.add_child(layer_btns)
+
+
+
+
+
+
+
+
+
+
+## 设置页（设置 → 画板）与左栏图标开关共用 config.art：任一侧改动都会重新应用到画布。
+func _on_data_changed(kind: String) -> void:
+	if kind == "art":
+		apply_art_settings()
+
+
+func apply_art_settings() -> void:
+	if app == null or px_canvas == null:
+		return
+	var g: bool = bool(_art_cfg("grid", true))
+	px_canvas.set_grid_visible(g)
+	_set_toggle(px_grid_btn, g)
+	var f: bool = bool(_art_cfg("fill", false))
+	px_canvas.fill_shapes = f
+	_set_toggle(px_fill_btn, f)
+	var mx: bool = bool(_art_cfg("mirror_x", false))
+	px_canvas.set_symmetry_x(mx)
+	_set_toggle(px_sym_btn, mx)
+	var my: bool = bool(_art_cfg("mirror_y", false))
+	px_canvas.set_symmetry_y(my)
+	_set_toggle(px_sym_y_btn, my)
+	if px_export_opt != null and px_export_opt.item_count > 0:
+		px_export_opt.select(clampi(int(_art_cfg("export_idx", px_export_opt.selected)), 0, px_export_opt.item_count - 1))
+	if px_sheet_mode_opt != null and px_sheet_mode_opt.item_count > 0:
+		px_sheet_mode_opt.select(clampi(int(_art_cfg("sheet_mode", px_sheet_mode_opt.selected)), 0, px_sheet_mode_opt.item_count - 1))
+	if px_path_edit != null:
+		var path := str(_art_cfg("path", "")).strip_edges()
+		if px_path_edit.text.strip_edges() != path:
+			px_path_edit.text = path
+
+
+func _set_toggle(b: Button, on: bool) -> void:
+	if b == null or not is_instance_valid(b):
+		return
+	b.set_meta("_on", on)
+	if on:
+		UIKit.set_tab_active(b)
+	else:
+		UIKit.set_tab_inactive(b)
+
+
+## 需要一个导出路径但当前为空：提示并要求指定（不猜默认值）。
+func _export_as_path_required() -> void:
+	notify.emit("还没有导出路径：请在右侧「路径」填写，或在弹出窗口里选择保存位置")
+	_open_export_dialog()
+
+
+## 画板开关（像素网格 / 形状填充 / 镜像）持久在 config 的 art 段，设置页与画板共用；
+## 读不到时沿用当前画布状态，不额外塞默认机制。
+func _on_path_text_changed(t: String) -> void:
+	if _restoring:
+		return
+	var clean := t.strip_edges()
+	if clean == str(_art_cfg("path", "")):
+		return
+	_set_art_cfg("path", clean)
+
+
+func _art_cfg(key: String, fallback):
+	var seg = app.config_store.config.get("art", {})
+	if typeof(seg) != TYPE_DICTIONARY:
+		return fallback
+	return seg.get(key, fallback)
+
+
+func _set_art_cfg(key: String, value) -> void:
+	var seg = app.config_store.config.get("art", {})
+	if typeof(seg) != TYPE_DICTIONARY:
+		seg = {}
+	seg[key] = value
+	app.config_store.config["art"] = seg
+	app.save_config()
+	app.data_changed.emit("art")
+
+
+func alias_to_art_key(alias: String) -> String:
+	match alias:
+		"grid": return "grid"
+		"bucket": return "fill"
+		"mirror_h": return "mirror_x"
+		"mirror_v": return "mirror_y"
+	return ""
+
+
+## 图标开关按钮：按下切换高亮，cb 收到新开关值，并把开关写进 config.art
+func _icon_toggle(alias: String, tip: String, on: bool, cb: Callable) -> Button:
+	var b := _icon_btn(alias, tip, Callable())
+	b.set_meta("_on", on)
+	b.set_meta("_pf_icon", alias)
+	if on:
+		UIKit.set_tab_active(b)
+	else:
+		UIKit.set_tab_inactive(b)
+	b.pressed.connect(func():
+		var next: bool = not bool(b.get_meta("_on", false))
+		b.set_meta("_on", next)
+		if next:
+			UIKit.set_tab_active(b)
+		else:
+			UIKit.set_tab_inactive(b)
+		if cb.is_valid():
+			cb.call(next)
+		var k := alias_to_art_key(alias)
+		if k != "":
+			_set_art_cfg(k, next)
+		_save_pixel_state())
+	return b
+
+
+## 纯图标按钮：自绘图形 + tooltip，不用文字；尺寸记设计值交给界面缩放。
+func _icon_btn(alias: String, tip: String, cb: Callable, w: int = 0, h: int = 40) -> Button:
+	var b := UIKit.button("", "secondary", true)
+	b.custom_minimum_size = Vector2(w if w > 0 else 40, h)
+	b.set_meta("_no_compact", true)
+	# 兜底：图标纹理万一画不出来（老引擎 / 空 shape），退回显示文字
+	b.set_meta("_pf_text", tip.split("（")[0].split("(")[0].strip_edges())
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	if tip != "":
+		b.tooltip_text = tip
+	UIKit.set_button_icon(b, alias)
+	if cb.is_valid():
+		b.pressed.connect(cb)
+	return b
 
 
 ## 画布右下角的缩放悬浮条（适应 / － / 比例 / ＋）：独立在右下角，不占右侧栏目。
@@ -668,7 +839,9 @@ func _build_drawer_atlas(body: VBoxContainer) -> void:
 	px_sheet_mode_opt.add_item("方阵")
 	px_sheet_mode_opt.select(0)
 	px_sheet_mode_opt.tooltip_text = "图集排版"
-	px_sheet_mode_opt.item_selected.connect(func(_i): _save_pixel_state())
+	px_sheet_mode_opt.item_selected.connect(func(i: int):
+		_set_art_cfg("sheet_mode", i)
+		_save_pixel_state())
 	opt_row.add_child(px_sheet_mode_opt)
 	body.add_child(opt_row)
 
@@ -686,15 +859,18 @@ func _build_drawer_file(body: VBoxContainer) -> void:
 	body.add_child(_small_action("应用当前尺寸", func(): _on_px_size_commit()))
 
 	body.add_child(UIKit.hline())
-	_drawer_header(body, "文件")
-	px_path_edit = UIKit.line_edit("res://art/pixel.png")
-	px_path_edit.text = "res://art/pixel.png"
+	_drawer_header(body, "路径")
+	# 导出路径默认为空：不预设文件名，避免忘了改就和上一次 / AI 给的写到一起
+	px_path_edit = UIKit.line_edit("导出路径（留空 = 每次导出时选择）")
+	px_path_edit.text = str(_art_cfg("path", ""))
 	px_path_edit.custom_minimum_size = Vector2(0, 42)
 	px_path_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	px_path_edit.text_changed.connect(_on_path_text_changed)
 	body.add_child(px_path_edit)
 
 	var file_btns := UIKit.flow(6, 6)
 	var open_b := UIKit.button("打开", "secondary", true)
+	UIKit.set_button_icon(open_b, "folder")
 	open_b.pressed.connect(_pixel_open)
 	file_btns.add_child(open_b)
 	body.add_child(file_btns)
@@ -707,7 +883,9 @@ func _build_drawer_file(body: VBoxContainer) -> void:
 		px_export_opt.add_item("×%d" % s2)
 		px_export_opt.set_item_metadata(px_export_opt.item_count - 1, s2)
 	px_export_opt.select(0)
-	px_export_opt.item_selected.connect(func(_i): _save_pixel_state())
+	px_export_opt.item_selected.connect(func(i: int):
+		_set_art_cfg("export_idx", i)
+		_save_pixel_state())
 	opt_row.add_child(px_export_opt)
 	body.add_child(opt_row)
 
@@ -802,8 +980,9 @@ func _select_tool(tname: String) -> void:
 		return
 	_active_tool = tname
 	px_canvas.set_tool(tname)
-	if px_fill_check != null and is_instance_valid(px_fill_check):
-		px_fill_check.visible = tname in ["rect", "ellipse"]
+	# 形状填充开关在左栏图标上；切到用不上的工具时淡化提示（不隐藏，位置固定更好点）
+	if px_fill_btn != null and is_instance_valid(px_fill_btn):
+		px_fill_btn.modulate = Color(1, 1, 1, 1) if tname in ["rect", "ellipse", "line"] else Color(1, 1, 1, 0.55)
 	for k in px_tool_btns.keys():
 		if str(k) == tname:
 			UIKit.set_tab_active(px_tool_btns[k])
@@ -832,11 +1011,12 @@ func _rebuild_px_palette() -> void:
 	for c in px_canvas.palette:
 		var col: Color = c
 		# 方形色块：44×44 基准 + 横向填满网格列，右侧栏里整片排开（高亮描边 = 当前颜色）
-		var dot := _color_dot(col, col.to_rgba32() == px_color.to_rgba32(), _pick_px_color.bind(col), 34, 6)
+		var dot := _color_dot(col, col.to_rgba32() == px_color.to_rgba32(), _pick_px_color.bind(col), 30, 6)
 		dot.set_meta("_no_compact", true)
 		dot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		dot.tooltip_text = col.to_html(false)
 		px_palette_row.add_child(dot)
+	_layout_palette()
 
 
 func _pick_px_color(c: Color) -> void:
@@ -1179,8 +1359,9 @@ func _pixel_open() -> void:
 func _pixel_save() -> void:
 	var raw := px_path_edit.text.strip_edges()
 	if raw == "":
-		raw = "res://art/pixel.png"
-		px_path_edit.text = raw
+		# 没有路径就要求指定，绝不自动编一个默认文件
+		_export_as_path_required()
+		return
 	if raw.get_extension().to_lower() != "png":
 		notify.emit("像素画导出请使用 .png")
 		return
@@ -1201,7 +1382,31 @@ func _pixel_save() -> void:
 	notify.emit("像素画已保存：" + raw)
 
 
+## 状态落盘做了「合并 + 延后」：serialize_state 会把每个图层每一帧的原始位图 base64 化，
+## 96×96 × 多图层多帧时一次就是 MB 级的字符串 + 写文件，画一笔就同步写会直接掉帧。
+## 所以这里只在停手之后写一次；性能受限（无显卡）设备把窗口拉长到 2.2 秒。
+var _state_gen: int = 0
+
+
 func _save_pixel_state() -> void:
+	if _restoring or px_canvas == null or not is_inside_tree():
+		return
+	_state_gen += 1
+	var my: int = _state_gen
+	var wait: float = 2.2 if UIKit.perf_low else 0.7
+	await get_tree().create_timer(wait).timeout
+	if my != _state_gen or not is_instance_valid(self):
+		return
+	_write_pixel_state()
+
+
+## 立即落盘（切后台 / 退出 / 导出前后调用）
+func _flush_pixel_state() -> void:
+	_state_gen += 1
+	_write_pixel_state()
+
+
+func _write_pixel_state() -> void:
 	if _restoring or px_canvas == null:
 		return
 	var state: Dictionary = px_canvas.serialize_state()
@@ -1222,7 +1427,7 @@ func _export_sheet_to(path_raw: String) -> Dictionary:
 		return {"ok": false, "error": "画布未就绪"}
 	var sheet_raw := path_raw.strip_edges()
 	if sheet_raw == "":
-		sheet_raw = "res://art/sprite_sheet.png"
+		return {"ok": false, "error": "图集路径为空：请填写路径或用顶栏「导出」指定"}
 	if sheet_raw.get_extension().to_lower() != "png":
 		sheet_raw += ".png"
 	var abs_path := _abs_of(sheet_raw)
@@ -1253,13 +1458,30 @@ func _restore_state() -> void:
 	if typeof(state) == TYPE_DICTIONARY:
 		loaded = px_canvas.load_state(state)
 		if loaded:
-			px_path_edit.text = str(state.get("path", "res://art/pixel.png"))
-			if px_path_edit.text == "":
-				px_path_edit.text = "res://art/pixel.png"
-			var eidx: int = clampi(int(state.get("export_idx", 0)), 0, EXPORT_SCALES.size() - 1)
+			# 路径 / 导出倍率 / 图集排版以 config.art 为唯一来源；config 里没有时沿用旧画布状态并写回。
+			var art_seg = app.config_store.config.get("art", {})
+			var has_art: bool = typeof(art_seg) == TYPE_DICTIONARY
+			var p_raw := str(state.get("path", ""))
+			if has_art and (art_seg as Dictionary).has("path"):
+				p_raw = str(art_seg["path"])
+			elif p_raw != "":
+				_set_art_cfg("path", p_raw)
+			# 路径也遵循「默认为空」：状态里没有就留空，不回填默认文件
+			px_path_edit.text = p_raw
+			var eidx: int = int(state.get("export_idx", 0))
+			if has_art and (art_seg as Dictionary).has("export_idx"):
+				eidx = int(art_seg["export_idx"])
+			elif eidx != 0:
+				_set_art_cfg("export_idx", eidx)
+			eidx = clampi(eidx, 0, EXPORT_SCALES.size() - 1)
 			px_export_opt.select(eidx)
 			if px_sheet_mode_opt != null:
-				px_sheet_mode_opt.select(clampi(int(state.get("sheet_mode", 0)), 0, 1))
+				var sm: int = int(state.get("sheet_mode", 0))
+				if has_art and (art_seg as Dictionary).has("sheet_mode"):
+					sm = int(art_seg["sheet_mode"])
+				elif sm != 0:
+					_set_art_cfg("sheet_mode", sm)
+				px_sheet_mode_opt.select(clampi(sm, 0, 1))
 	if not loaded:
 		px_canvas.reset_blank(64, 64)
 	_sync_size_slider()
@@ -1354,15 +1576,11 @@ func _open_export_dialog() -> void:
 		export_dialog.add_filter("*.png", "PNG 图片")
 		export_dialog.file_selected.connect(_on_export_path_selected)
 		add_child(export_dialog)
-	var cur := "res://art/pixel.png"
-	if px_path_edit != null and px_path_edit.text.strip_edges() != "":
-		cur = px_path_edit.text.strip_edges()
-	var abs_cur: String = _abs_of(cur)
-	if abs_cur == "":
-		abs_cur = ProjectSettings.globalize_path(cur)
-	var base_dir: String = abs_cur.get_base_dir()
+	var cur := px_path_edit.text.strip_edges() if px_path_edit != null else ""
+	var abs_cur: String = _abs_of(cur) if cur != "" else ""
+	var base_dir: String = abs_cur.get_base_dir() if abs_cur != "" else ProjectSettings.globalize_path("res://")
 	export_dialog.current_dir = base_dir if DirAccess.dir_exists_absolute(base_dir) else ProjectSettings.globalize_path("res://")
-	export_dialog.current_file = abs_cur.get_file()
+	export_dialog.current_file = abs_cur.get_file() if abs_cur != "" else ""
 	export_dialog.title = "指定导出路径"
 	export_dialog.popup_centered_ratio(0.72)
 
@@ -1376,6 +1594,7 @@ func _on_export_path_selected(path: String) -> void:
 	if p.get_extension().to_lower() != "png":
 		p = p.get_base_dir().path_join(p.get_file().get_basename() + ".png")
 	px_path_edit.text = p
+	_set_art_cfg("path", p)
 	if px_canvas != null and px_canvas.frame_count() > 1:
 		var sres: Dictionary = _export_sheet_to(p)
 		notify.emit(("图集已导出：" + str(sres.get("path", p))) if bool(sres.get("ok", false)) else str(sres.get("error", "图集导出失败")))
@@ -1398,7 +1617,7 @@ func _save_current_to_project() -> void:
 func _export_current_to_project(allow_outside: bool = false) -> Dictionary:
 	var raw := px_path_edit.text.strip_edges()
 	if raw == "":
-		raw = "res://art/pixel.png"
+		return {"ok": false, "error": "导出路径为空：请先在「路径」里填写，或在顶栏「导出」的选择框里指定"}
 	if raw.get_extension().to_lower() != "png":
 		raw = raw.get_base_dir().path_join(raw.get_file().get_basename() + ".png")
 	var abs_path := _abs_of(raw)

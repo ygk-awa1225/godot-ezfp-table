@@ -8,6 +8,7 @@ extends Node
 ## 由主插件与顶栏工具插件共用（挂在 EditorInterface.get_base_control() 下，名称为 TabletForgeHost）。
 
 const Util = preload("res://addons/tablet_forge_core/core/util.gd")
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 
 
 static func obtain(base: Control) -> Node:
@@ -23,6 +24,28 @@ static func obtain(base: Control) -> Node:
 
 
 var _bound_app = null
+
+
+func _ready() -> void:
+	# 帧率守卫的唯一心跳来源：桥节点常驻，插件全关也不会有人重复统计
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	set_process(true)
+	probe_audio.call_deferred()
+
+
+func _process(delta: float) -> void:
+	UIKit.perf_tick(delta)
+	_probe_cd -= delta
+	if _probe_cd <= 0.0:
+		_probe_cd = 5.0
+		UIKit.probe_audio_output()
+
+
+var _probe_cd: float = 10.0
+
+
+func probe_audio() -> void:
+	UIKit.probe_audio_output()
 
 
 func bind_app(p_app) -> void:

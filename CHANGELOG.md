@@ -1,12 +1,94 @@
 # 更新日志
 
-本项目版本号分两类，整套插件（共享内核 + 四个顶栏插件）共用同一个版本号：
+版本号格式见 [`docs/VERSIONING.md`](docs/VERSIONING.md)，整套插件（共享内核 + AI 助手 + 四个顶栏插件）共用同一个版本号：
 
-- **每次改动默认规则**：版本号默认增加 `0.0.1`（补丁号 +1 并追加当前 12 位时间戳生成新测试版，如 `0.0.2.202612251944` → `0.0.3.202612271104`），直接运行 `python3 tools/version.py bump` 即可；
-- **测试版**：`X.Y.Z.<YYYYMMDDHHMM>`，在语义化版本后追加 12 位构建时间，对外显示统一加 `v` 前缀；
-- **正式版**：语义化版本 `X.Y.Z`（遵循[语义化版本 2.0.0](https://semver.org/lang/zh-CN/)），**从 `v1.0.0` 起算**；从测试版切换到正式版必须人工确认，命令需加 `--confirm-formal`，脚本拒绝自动生成正式版或 `0.x` 无时间戳版本。
+```
+v大版本.恶性修复.小更新.时间        例：v0.1.0.2612271621
+```
 
-唯一事实源是仓库根目录的 [`VERSION`](VERSION)；修改与发版请用 `tools/version.py`，它会同步全部 `plugin.cfg`、`version.gd`、README 徽章与本文件。测试版 GitHub Release 一律标记为 pre-release。
+- **大版本**：不兼容改动（数据格式 / 目录结构 / 插件拆分，需要用户重装或迁移）；进位时后两段归零。
+- **恶性修复 / 中等改动**：崩溃、导入报错、界面整块消失、丢数据、严重掉帧等致命修复，以及主屏幕交互重写级别的中等改动；进位时小更新归零。
+- **小更新**：文案、间距、图标、开关补齐、日志与回归脚本等小改动。
+- **时间**：10 位构建时间 `YYMMDDHHMM`（本地时间），带时间段的一律是测试版，GitHub Release 勾 pre-release；对外显示统一加 `v` 前缀。
+- 每次改动默认 `python3 tools/version.py bump`（小更新 +1）；修致命问题时用 `bump hot`。
+
+唯一事实源是仓库根目录的 [`VERSION`](VERSION)；修改与发版只用 `python3 tools/version.py`（`show / sync / check / bump`），它会同步全部 `addons/*/plugin.cfg`、`addons/tablet_forge_core/version.gd`、README 徽章与本文件，禁止手工改这些派生位置。
+
+## [0.2.0.2612271727] - 2026-12-27
+
+- **配乐工作台在 1280×800 下不再撑出屏幕**：钢琴卷帘 `_update_min_size()` 把已乘缩放的屏幕像素写回 `custom_minimum_size`（没同步 `_cms_base`），每次 `apply_tree` 再放大 1.5 倍，把 6 个底部页签与速度栏挤出屏幕 → 改为同步设计基准值；卷帘最小可视 8 行，抽屉 / 波形 / 时间滑块 / 页脚高度重新配比，页签、音色网格首行与底部速度栏在 1280×800 首屏全部可见（`piano_roll.gd` / `music_view.gd`）
+- **更新器（在线更新）跑通并可回滚**：`install()` 对同步函数 `_install_from_zip()` 误用 `await`（运行时报错）→ 去掉；回滚时删除本次新增的文件；归档根目录 `VERSION` 单独读取作为安装后的真实版本；备份失败立即中止安装；已在独立工程中实测安装、幂等、路径拒绝与回滚
+- **AI 协议适配修正（Anthropic / Gemini）**：Anthropic 消息合并时未看最后一条消息自身的 role，导致 assistant 的 `tool_use` 被并入 user 消息 → 改为按上一条消息 role 判断；Gemini 请求补上 profile 的 `maxOutputTokens`；两种协议经本地 mock 实测文本 / 工具调用 / 用量计费 / 列模型
+- **回归脚本与界面规范同步**：`probe lab` 改用 1280×800 固定设计视口并按右侧 LabRail 新布局断言；`probe export` 识别图标按钮的 `_pf_text` / tooltip 并排除 OptionButton 内置 PopupMenu；`ui_guardrails.json` 三视图红框坐标按最新截图重标并补充左栏底部图标条目；文档同步 2 列工具轨、色卡每排上限 12 色与配乐首屏约束
+
+## [0.1.0.2612271621] - 2026-12-27
+
+- **修复导入后上千条报错、AI 面板与顶栏主屏幕消失**：`ui_kit.gd` 的 `ICON_SHAPES` 在静态变量初始化里调用了本类函数 `_ellipse_pts()`（Godot 直接拒绝编译，所有 preload UIKit 的脚本连锁失败）→ 改为内联点集；`probe_audio_output()` 走了不存在的 AudioServer 探测路径 → 改为 `get_bus_index("Master") + has_method` 安全探测；`settings_view.gd` 出现重复的 `const ConfigStore` 声明 → 已删除
+- **修掉画板 / 开发页图标全是空方块**：`_rasterize_icon` 之前用 `for v in (pts as Array)` 遍历 `PackedVector2Array`，取不到任何点，等于一条线都没画；且依赖 `Image.draw_polyline / draw_polygon / draw_circle`。现改为只用 `Image.set_pixelv / fill_rect / resize` 的纯软件光栅（超采样 4 倍 + Lanczos 缩回），并给每个纯图标按钮加 `_pf_text` 文字兜底：纹理拿不到就显示文字，任何环境都不会再出现整栏空白
+- **开发页工具条改成右侧边栏**：原本挤在上边栏下面那条（箭头 / ＋条目 / 想法 / 项目内容 / 参考图 / AI）搬进画布右侧的常驻右栏 `LabRail`，与 统计 / 修改 / 图N次 / 参考图缩略合成一条；画布、就地操作条与删除确认条的排布宽度按右栏占位（`_rail_inset`）让出，不再压在节点上
+- **版本号改用四段新规则**：`v大版本.恶性修复.小更新.时间(YYMMDDHHMM)`，规范写入 `docs/VERSIONING.md`，`tools/version.py` 支持 `bump`（小更新）/ `bump hot`（恶性修复·中等改动）/ `bump major` / `bump same`，时间戳改为 10 位并仍兼容读取旧的 12 位；本次即首个按新规则发布的版本
+
+## [0.0.18.202612271606] - 2026-12-27
+
+- **修掉图标全空的真正原因**：`_rasterize_icon` 用 `for v in (pts as Array)` 遍历 `ICON_SHAPES` 里的 `PackedVector2Array` —— 该转换取不到元素，等于一条线都没画，生成的纹理是全透明（照片里那一排空方块就是它）。改为直接按 `PackedVector2Array` 取点、`Vector2` 取圆点，并加上注释防回退
+
+## [0.0.17.202612271603] - 2026-12-27
+
+- 图标兜底链补全：`set_button_icon()` 多传一个 `fallback_text`，开发页 / 画板所有纯图标按钮都带上文字兜底；纹理拿不到时按钮自动显示文字（完成 / 收起 / 撤销 / 铅笔…），不会再出现整栏空方块
+
+## [0.0.16.202612271601] - 2026-12-27
+
+- **图标改成纯软件光栅**：`ui_kit._rasterize_icon` 不再调用 `Image.draw_polyline / draw_polygon / draw_circle`（这些在未改版的 Godot 上不可用，导致生成出来的是全透明图，画板工具栏看起来就是一排空方块），改成只用 `Image.set_pixelv / fill_rect / resize` 自己画线、画圆帽、扫描线填充，超采样 4 倍后 Lanczos 缩回，视觉一致且不依赖任何引擎绘图 API
+- **图标失败自动退回文字**：`set_button_icon()` 记录 `_pf_text`，一旦取不到纹理或纹理为空就把按钮文字放回去；画板的图标按钮创建时写入名称作为兜底（铅笔 / 橡皮 / 填充 / 取色 / …），任何环境下都不会再出现"整栏空白"
+
+## [0.0.15.202612271543] - 2026-12-27
+
+- 继续修导入报错：`UIKit._apply_button_icon` 之前写的是 Button 上不存在的 `icon_normal / icon_hover / …` 主题图标名，现改为只挂 `icon` + `icon_*_modulate` 颜色；`_icon_users` 的弱引用登记表按对象 id 去重，避免列表无限增长
+- `lab_flow` 的成员变量挪回类顶部 var 区块（不再夹在函数之间），`_process` 在长按判定完成 / 抬手时自动 `set_process(false)`
+
+## [0.0.14.202612271539] - 2026-12-27
+
+- **修复 v0.0.9 引入的致命编译错误（导入后上千条报错、AI 面板与顶栏工具空白的根因）**：
+  - `UIKit._rasterize_icon()` 在重写时丢了 `big` / `k` / `img` 三个局部变量声明，却仍被后面使用 —— `ui_kit.gd` 是全部插件脚本 preload 的文件，它编译失败会让 AI 助手面板、开发 / 画板 / 配乐 / 3D 四个主屏幕的视图全部构建失败（表现为「画板只剩入口、音乐没了、开发页按钮没了」+ 大量连锁报错）。现已完整重写该函数（`Image.create` → 逐段 `draw_polyline / draw_polygon / draw_circle` → `resize` → `ImageTexture.create_from_image`），并去掉常量位置的非常量表达式
+  - `settings_view.gd` 的 `const ConfigStore` 被重复声明（同名常量）→ 已删除多余的一条
+- `lab_flow._process` 改为只在按住待判定长按期间运行，判定完成 / 抬手自动 `set_process(false)`
+
+## [0.0.13.202612271457] - 2026-12-27
+
+- **代码简化 + 60 帧优先（无显卡 / 无声卡设备）**：
+  - 新增 `UIKit` 性能守卫：`EditorBridge._process` 每秒喂帧时做 EMA 判定，连续低于 ~50fps 自动置 `perf_low`，回升到 65fps 以上自动解除；设置 → 全部插件 新增「性能模式（无显卡 / 无声卡设备）」可强制开启；`probe_audio_output()` 探测不到音频输出时置 `audio_out=false`
+  - 装饰绘制全部改成可缓存的批量绘制：开发页点阵纸面从每帧上千个 `draw_rect` 改为**一格纹理平铺**（一次 `draw_texture_rect`），节点盒 / 高亮的 `StyleBoxFlat` 按「缩放 + 状态」缓存复用（原来每帧每节点 new 两个）；画板像素网格从每像素一条 `draw_line`（96×96 ≈ 190 条 / 帧）改为 **一格 / 八格两张平铺纹理共 2 次绘制**，性能模式下只画粗网格
+  - 每帧轮询关掉：`lab_flow` / `pixel_canvas` 的 `_process` 改为仅在「按住待判定长按」期间开启，抬手即 `set_process(false)`；开发页呼吸动画与缩略图重渲染在 `perf_low` 时跳过
+  - 画板状态落盘去抖：`serialize_state()` 会把每个图层每一帧位图 base64 化（MB 级字符串 + 写文件），原来每笔都同步写 → 改为停手 0.7 秒后合并写一次（性能模式 2.2 秒），并新增 `_flush_pixel_state()` 在退出 / 关键节点立即写
+  - 无声卡不再白烧 CPU：音乐页点播放时若探测不到音频输出，直接提示并跳过后台音频合成与波形生成；`_start_render(..., want_play=false)`（编辑期的实时预览渲染）在 `perf_low` 或 `audio_out=false` 时不再起线程
+- 设置 → 全部插件 的行为开关新增性能模式，`config.background.perf_low` 持久，App 启动即生效
+
+## [0.0.12.202612271447] - 2026-12-27
+
+- **缩放组改为「粘性」**：`UIKit._apply_node` 现在优先使用节点自身的 `_ui_scale_group`，整树重算不会把局部系数冲回全局值（也不会叠乘）——画板色卡的「比默认小 0.3」因此在改界面大小 / 窗口缩放之后依然成立
+- 开发页画布：窗口尺寸变化时先重算侧栏宽度再重排色卡（`_on_art_resized` → `_rail_resized` + `_layout_palette`）
+
+## [0.0.11.202612271445] - 2026-12-27
+
+- **开发页 · 就地操作条**：点节点 / 点空白建条目后，操作条不再钉在页面顶部，而是用 `_place_panel_at_node()` 贴着被编辑的节点弹出（下→上→原地三级避让 + 边界收拢，offset 与设计值一起写进 `_ofs_base` 交给缩放组）；条内含 标题输入 · 完成 · 收起 · 连线 · 新建下游 · 拖动 · 删除
+- **开发页 · 单指移动不用切工具**：`lab_flow` 的拖动判定不再限定 `tool == "arrow"`，任意工具下按住节点移动超过阈值即拖动，抬手发 `node_moved` 落盘；同时把鼠标与触摸事件统一进 `_handle_press / _handle_motion`（工程开启「触摸模拟鼠标」时只走鼠标分支，避免一次触摸被处理两遍）
+- **开发页 · 长按删除**：按住约 0.5 秒且不移动触发 `node_long_pressed`，在该节点位置就地弹出红色确认条（删除 / 取消），删除后条目与其相关连线一起移除并给出提示；按住期间节点右下角绘制进度环做即时反馈；长按空白发 `blank_long_pressed`，在手指位置就地新建条目并立刻弹出输入
+- 重复点击 / 长按后抬手不会再触发点击语义（`_hold_done` 拦截），连线起点状态与画布内部保持一致
+- 回归：`tools/pf probe lab` 新增断言 —— create 工具下按住即可移动、长按发出 `node_long_pressed`、就地确认条贴着节点出现、确认后条目被删且自动收起、点节点后操作条就在节点旁
+
+## [0.0.10.202612271433] - 2026-12-27
+
+- **色卡单独 −0.3 并且横向一排铺开**：`RAIL_SCALE_MINUS` 改成 `PAL_SCALE_MINUS`，只作用于色卡（默认 1.5 → 色卡 1.2，工具栏恢复全局缩放）；新增 `_layout_palette()` 按右侧栏当前宽度反算列数（尽量一排放完所有色，4–12 列），不再固定少列数堆成两排；色块基准 30×30、圆角 6、`_no_compact`，缩放系数记在色卡缩放组上，改界面大小 / 窗口尺寸 / 重建色板都会重算
+- README、docs/UI_GUARDRAILS.md、ui_guardrails.json 同步该约束（禁 2 列堆叠、禁把 −0.3 扩大到工具栏）
+
+## [0.0.9.202612271429] - 2026-12-27
+
+- **画板自绘图标**：`UIKit` 内置 51 枚 24 格矢量图标（pen / eraser / bucket / line / rect / ellipse / gradient / picker / select / move / hand / undo / redo / grid / mirror_h / mirror_v / flip_h / flip_v / rotate / copy / cut / paste / trash / layers / atlas / merge / export / send / fit / settings / folder / disk / image / brush / arrow_* / chevron_* 等），运行时超采样 4 倍光栅化成 `ImageTexture`，按 `_pf_icon` / `_pf_icon_size` / `_pf_icon_color` 记录的设计值随界面缩放与按钮状态重画（`refresh_icons()`）；`UIKit.button()` 会按文字或别名自动挂图标，不再依赖文字与外部素材
+- **画板左侧工具栏不再可滚动**：去掉 ScrollContainer，11 个工具用 2 列图标网格一屏铺开（40 高基准，`_no_compact` 防压扁），底部 2×2 图标固定为 撤销 / 重做 / 像素网格 / 形状填充 / 左右镜像 / 上下镜像，全部无文字（名称与快捷键在 tooltip），栏宽设计值 96
+- **色卡回到右侧栏**：右侧顶部为 4 列方形色块 + 预设 + ＋色 / －色 / 重置（图标按钮），左侧只留工具图标
+- **画板开关与导出参数进设置**：新增「设置 → 画板」（导出路径 / 导出倍率 / 图集排版 / 像素网格 / 形状填充 / 左右镜像 / 上下镜像 + 打开画板），与画板左栏图标共用 `config.json` 的 `art` 段并双向同步（`app.data_changed("art")`）
+- **去掉默认机制，路径默认为空**：画板路径框不再预填 `res://art/pixel.png`；没有路径时保存 / 导出 / 图集导出一律提示要求指定并打开选择框，不再替用户编文件名；AI 侧 `blockout3d_export` / `music_export_wav` / `music_export_midi` / `asset_slice_sheet` 取消默认输出路径，空路径直接报「请显式指定路径」
+- **更多 AI 服务商**：`providers.gd` 新增 Anthropic Messages 与 Google Gemini 两套协议适配（系统提示抽取、tool_use / functionCall 与 OpenAI 风格 tool_calls 互转、`x-api-key` / `x-goog-api-key` 鉴权、usage 字段归一、模型列表按协议分支）；profile 可填 `protocol`，留空按 base_url 自动判定；设置 → 模型 新增「接口协议」下拉与 12 个服务商模板（OpenAI / DeepSeek / Anthropic / Gemini / Kimi / 智谱 / 通义 / 豆包 / 硅基流动 / OpenRouter / Ollama / LM Studio）
 
 ## [0.0.8.202612271404] - 2026-12-27
 

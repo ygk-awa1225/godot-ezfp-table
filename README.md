@@ -1,7 +1,7 @@
 # 像素工坊 Pixel Forge
 
 [![Godot 4.7.x](https://img.shields.io/badge/Godot-4.7.x-478cbf?logo=godotengine)](https://godotengine.org/)
-[![Version](https://img.shields.io/badge/version-0.0.8.202612271404-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.2.0.2612271727-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-平板%20%2F%20桌面-orange)](#安装)
 [![AI Training: Allowed](https://img.shields.io/badge/AI%20Training-Allowed-brightgreen.svg)](#ai-训练与界面规范)
@@ -16,14 +16,15 @@
 |---|---|
 | AI 助手 | 右侧停靠面板 + 全屏专注浮层（在检查器同区显示为「AI 助手」页签）；对话区可内嵌可编辑画布 / 卷帘，改文件走严格权限审批与沙箱回滚；支持上下文裁剪 / 摘要、费用上限、按需增量快照 |
 | 内置 AI Skills | 仅供 AI 按需读取的生成类专家技能：**pixelcore**（像素画/场景生成）、**papercraft**（纸艺立体书生成）、**atlas**（精灵/背景/动画/图块/UI 图标/角色一致性/3D/PBR/抠图等素材生成）；系统提示只给目录，AI 用 `skill_list / skill_read / skill_search` 按需分段读全文 |
-| 开发页（默认主页面） | 顶栏「开发」：首标签「项目」维护项目主要内容与 14 项设计规格（AI 每轮按它工作），工作台画布拆节点、记想法 + 参考图标注；「AI」标签为开发助手对话与 AI 标注/整理流程；「统计」汇总步骤 / 标注 / 守则进度与过程计数 |
-| 画板 | **只有像素画一页**（「图像编辑」整图页与 `whiteboard.gd` 已删除，图片统一从 `open_image()` 进像素画布）：**左侧一栏 = 绘制工具单列 + 色卡方块网格并排在工具的右边**（不上下堆叠、不换成长条竖滑条），**撤销 / 重做固定在这一栏最下端**（不占第一个工具位、不易误点）；**这一栏单独比界面默认再小 0.3**（`RAIL_SCALE_MINUS`，默认 1.5 → 左栏实际 1.2），把宽度留给画布；右侧常驻栏为 预设与色板维护 / 笔刷与画布 / 图层 / 图集 / 文件 / 尺寸；**画布右下角独立缩放条**（适应 / − / 百分比 / ＋）；滑块配触屏步进按钮，改画布尺寸**保留已画内容且可撤销**；**导出只有一个入口**：顶栏「导出」点击后只要求指定路径，多个图块自动按「横排 / 方阵」拼版输出图集（`Ctrl/Cmd+S` 直接存当前路径）；「选区与变换」不常驻侧栏，只在存在选区时以**画布下方一条**出现；「发送给 AI」先确认再发起请求；真像素层、混合模式、镜像对称、选区变换、渐变 |
+| 开发页（默认主页面） | 顶栏「开发」：首标签「项目」维护项目主要内容与 14 项设计规格（AI 每轮按它工作），工作台画布拆节点、记想法 + 参考图标注；**点节点即在被点节点的旁边就地弹出操作条**（连线 / 新建下游 / 拖动 / 删除 / 完成 / 收起），不再要求回上边栏找工具；**单指按住节点直接拖动**（不用先切「箭头」工具）；**长按节点 = 就地弹删除确认**（按住时节点右下角会长出进度环做反馈），**长按空白 = 在手指位置新建条目并立刻可以打字**；「AI」标签为开发助手对话与 AI 标注/整理流程；「统计」汇总步骤 / 标注 / 守则进度与过程计数 |
+| 画板 | **只有一页像素画**：左栏**只有插件自绘图标**（24 格矢量 → 超采样光栅化，55 枚，随界面缩放重画，不用文字、不引外部图标集），**没有可滑动的工具栏**：11 个工具单列 + 底部固定的撤销 / 重做 / 像素网格 / 形状填充 / 左右镜像 / 上下镜像图标；右侧常驻栏顶部是**色卡 —— 横向铺开**（按右侧栏宽度自动反算列数，每排最多 12 色，不按 2 列堆叠），并且**色卡单独比界面默认再小 0.3**（`PAL_SCALE_MINUS`，1.5 → 色卡 1.2），下面依次是 预设 · ＋色/－色/重置 · 笔刷大小 · 图层 · 图集 · 画布尺寸 · 路径；**导出只有一个入口**（顶栏「导出」点击只要求指定路径；多块自动拼版图集；`Ctrl/Cmd+S` 存当前路径），**路径默认为空、不预置文件名**；「选区与变换」不常驻侧栏，只在有选区时以画布下方一条图标出现；网格 / 填充 / 镜像 / 导出倍率 / 图集排版 / 导出路径共存在 `config.json` 的 `art` 段，**设置 → 画板** 可集中改，与画板图标同一份状态；真像素层、混合模式、选区变换、渐变、发送给 AI 前先确认 |
 | 配乐 | 触控轨道编辑器：`Main 主旋律` 与「旋律 1..N」是统一高度、统一步数的轨道行，按住拖入编排、长按打开卷帘；卷帘覆盖完整 MIDI 0–127 音域（细化的 16 宽纵向音域滑块 + 16 高横向时间滑块，把高度让给卷帘），**卷帘与编排支持双指捏合缩放与平移**；调式锁定、每轨包络、自由步 A/B 循环、21 种旋律音色 + 16 件鼓、双声道、WAV/MIDI 导入导出 |
 | 3D 白盒 | 顶栏「3D 白盒」（与 Godot 原生「3D」区分，右侧体块列表 + 属性栏、左侧大视口）：点选/拖动/旋转/缩放体块（box / sphere / cylinder / capsule / plane / prism），**单指旋转、双指捏合缩放与平移**；导出带 `StaticBody3D` / `CollisionShape3D` / `Camera3D` / `DirectionalLight3D` 的可运行 `.tscn` |
 | 素材质检 | 按 atlas 规范：`asset_inspect`（透明/包围盒/留白/色板/无缝平铺/2 的幂）、`asset_greenscreen`（绿幕抠图去溢色）、`asset_slice_sheet`（均匀网格精灵表切片） |
-| 界面缩放 | 所有 UI 默认整体放大 1.5 倍（`UIKit.SCALE_BASE`；画板左侧工具 / 色卡栏单独再小 0.3 = 1.2 倍，字号 / 控件宽高 / 间距 / 圆角内边距 / 描边 / 锚点浮层全量变换）；设置 → 全部插件 → 界面大小 只做 80%–200% 的相对微调，档位标签直接显示最终生效百分比（默认档 = 150%，自动档桌面 150% / 触屏 195%） |
+| 界面缩放 | 所有 UI 默认整体放大 1.5 倍（`UIKit.SCALE_BASE`；画板色卡单独再小 0.3 = 1.2 倍，字号 / 控件宽高 / 间距 / 圆角内边距 / 描边 / 锚点浮层全量变换）；设置 → 全部插件 → 界面大小 只做 80%–200% 的相对微调，档位标签直接显示最终生效百分比（默认档 = 150%，自动档桌面 150% / 触屏 195%） |
 | 安装更新 | 设置 → 安装更新：填仓库地址（GitHub / Gitee 仓库页链接或 `owner/repo`，可选分支）→「检查更新」读仓库 `VERSION` 对比 →「安装更新」自动把仓库 `addons/` 覆盖安装到当前工程；覆盖前备份到 `user://tablet_forge/update_backup/`、任一步失败整批回滚、完成后提示重新载入；只走 HTTPRequest + raw 文件 + trees 接口，不依赖 git 与解压，平板端同样可用 |
-| AI 设置 | 模型与计费、上下文/预算、系统注入句子、全部插件（实时开关各独立插件 + 界面大小 / 字体包 / 自定义字体文件 / 屏幕常亮 / 切后台保存 / 默认进入开发页 / 触屏自动全屏）、权限与高危（AI 权限「完全 / 默认 / 无」+ 按插件开放 AI 修改）、AI 功能开关、虚拟命令、MCP 配置与文档、资源导入、关于、**安装更新（从仓库检查版本并覆盖安装 addons/）** |
+| 性能守卫 | 面向**无显卡 / 无声卡**设备：`EditorBridge` 每秒用帧时 EMA 自动判定掉帧（<50fps 进入 `perf_low`，>65fps 解除），装饰与重活随之降级——开发页点阵纸面改为一格纹理平铺（1 次绘制代替上千个 `draw_rect`）、节点样式盒按「缩放 + 状态」缓存复用、画板逐像素网格改为两张平铺纹理（2 次绘制代替 ~190 条线）、缩略图与呼吸动画跳过、画布状态落盘去抖（0.7s / 性能模式 2.2s 合并一次），`_process` 只在待判定长按时开启；探测不到音频输出时播放与实时音频预览渲染直接跳过并提示，编辑与导出不受影响；可在 **设置 → 全部插件 → 性能模式** 强制开启（`config.background.perf_low`） |
+| AI 设置 | 模型与计费（**支持三家协议：OpenAI 兼容 / Anthropic Messages / Google Gemini**，12 个服务商模板一键填地址与协议）、画板（导出路径 / 倍率 / 图集排版 / 网格与镜像开关）、上下文/预算、系统注入句子、全部插件（实时开关各独立插件 + 界面大小 / 字体包 / 自定义字体文件 / 屏幕常亮 / 切后台保存 / 默认进入开发页 / 触屏自动全屏）、权限与高危（AI 权限「完全 / 默认 / 无」+ 按插件开放 AI 修改）、AI 功能开关、虚拟命令、MCP 配置与文档、资源导入、关于、**安装更新（从仓库检查版本并覆盖安装 addons/）** |
 
 ## AI 训练与界面规范
 
@@ -73,7 +74,7 @@
 
 ```
 res://.tablet_forge/
-├── config.json          # 界面缩放 / 字体、后台与启动项、仓库地址（update）、项目设计规格（design）、范围守则（board.notes）
+├── config.json          # 界面缩放 / 字体、后台与启动项、画板状态（art）、仓库地址（update）、项目设计规格（design）、范围守则（board.notes）
 ├── update_log.json      # 安装更新的历史（来源版本 → 目标版本、文件数、备份目录），最多保留 20 条
 ├── lab.json             # 开发页工作台画布：节点、连线、想法、标注、AI 对话等
 ├── music_project.json   # 配乐曲目 / 轨道 / 音符 / 混音 / 效果
@@ -114,23 +115,28 @@ docs/                         # MCP_TOOLS.md
 
 ## 版本号与发版
 
-- **每次改动默认 +0.0.1**：每次改动默认把版本号增加 `0.0.1`——直接运行 `python3 tools/version.py bump`，自动补丁号 +1 并追加当前 12 位时间戳生成新测试版（如 `0.0.2.202612251944` → `0.0.3.202612271104`）。
-- **正式版 v1.0.0 起算**：正式版为 `v1.0.0` 及以上；从测试版切换到正式版**必须人工确认**，命令末尾加 `--confirm-formal`，否则脚本拒绝生成正式版，也拒绝 `0.x` 的无时间戳版本。
-- **唯一事实源**：仓库根目录 [`VERSION`](VERSION)。测试版在末尾加 12 位时间戳 `X.Y.Z.YYYYMMDDHHMM`，正式版为语义化版本 `X.Y.Z`，对外显示统一加 `v` 前缀；当前版本见 `VERSION`。共享内核、AI 助手与四个顶栏插件共用同一个版本号，运行时代码统一从 `addons/tablet_forge_core/version.gd` 读取。
-- **自动同步**：`tools/version.py` 负责写全部 `addons/*/plugin.cfg` 的 `version`、生成 `version.gd`、更新 README 版本徽章与 `CHANGELOG.md`，这些派生位置不要手改。
+格式（详见 [`docs/VERSIONING.md`](docs/VERSIONING.md)）：
 
-```bash
-python3 tools/version.py show            # 查看当前版本
-python3 tools/version.py check           # 校验全部派生位置与 VERSION 一致（不一致退出码 1）
-python3 tools/version.py sync            # 按 VERSION 重新同步派生文件
-python3 tools/version.py bump            # 默认：每次改动补丁 +0.0.1 并追加当前时间戳
-python3 tools/version.py bump test       # 只换时间戳，不增加补丁号
-python3 tools/version.py bump test --base 0.0.3 --time 202612232124  # 指定基础版本与时间戳
-python3 tools/version.py bump formal --confirm-formal               # 正式版 v1.0.0（需确认）
-python3 tools/version.py bump minor --confirm-formal --notes "- 新增 xxx"  # 正式版升级（需确认）
+```
+v大版本.恶性修复.小更新.时间        例：v0.1.0.2612271621
 ```
 
-- **发版流程**：`bump` → 补全 `CHANGELOG.md` → 提交 `release: vX.Y.Z...` → 附注标签 `vX.Y.Z...` → `git push origin main --tags` → GitHub Release 上传由 `addons/`、`docs/`、`README.md`、`LICENSE`、`CHANGELOG.md`、`VERSION`、`tools/` 打包的 zip；测试版 Release 勾选 pre-release（预发布）。历史记录见 [`CHANGELOG.md`](CHANGELOG.md)。
+- **大版本**：不兼容改动（数据格式 / 目录结构 / 插件拆分），进位后两段归零。
+- **恶性修复 / 中等改动**：崩溃、导入报错、界面整块消失、丢数据、严重掉帧的修复，以及主屏幕交互重写级别的中等改动，进位后小更新归零。
+- **小更新**：文案、间距、图标、开关、日志、回归脚本等小改动。
+- **时间**：10 位 `YYMMDDHHMM`（本地时间）。带时间段 = 测试版，GitHub Release 勾 pre-release；对外显示统一加 `v`。
+
+- **唯一事实源**：仓库根目录 [`VERSION`](VERSION)。共享内核、AI 助手与四个顶栏插件共用同一个版本号，运行时代码统一从 `addons/tablet_forge_core/version.gd` 读取，禁止在界面或文档里手写版本字符串。
+
+```bash
+python3 tools/version.py show                                  # 当前版本
+python3 tools/version.py check                                 # 校验 VERSION / plugin.cfg / version.gd / README / CHANGELOG 一致
+python3 tools/version.py bump                                  # 默认：小更新 +1 + 当前时间
+python3 tools/version.py bump hot --notes "- 修复导入后报错"    # 恶性修复 / 中等改动 +1，小更新归零
+python3 tools/version.py bump major --notes "- 目录结构调整"     # 大版本 +1，后两段归零
+python3 tools/version.py bump hot --time 2612271621            # 固定时间戳（补记录 / 复现）
+python3 tools/version.py bump major --confirm-formal           # 正式版（去掉时间段，需 v1.0.0 以上）
+```
 
 ## 协议
 

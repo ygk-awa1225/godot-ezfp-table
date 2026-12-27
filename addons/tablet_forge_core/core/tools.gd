@@ -2056,7 +2056,9 @@ func _exec_blockout3d_export(a: Dictionary, ctx: Dictionary) -> Dictionary:
 	var mgr = app.blockout3d
 	if mgr.objects.is_empty():
 		return _err("3D 白盒是空的：先用 blockout3d_edit 添加对象再导出")
-	var res_path := str(a.get("path", "res://scenes/blockout.tscn")).strip_edges()
+	var res_path := str(a.get("path", "")).strip_edges()
+	if res_path == "":
+		return _err("请显式指定导出路径（插件不再替你决定默认位置），例如 res://scenes/level01_blockout.tscn")
 	if res_path == "":
 		res_path = "res://scenes/blockout.tscn"
 	if not res_path.begins_with("res://") or not res_path.ends_with(".tscn"):
@@ -2413,7 +2415,9 @@ func _exec_music_set(a: Dictionary) -> Dictionary:
 
 
 func _exec_music_export(a: Dictionary, ctx: Dictionary) -> Dictionary:
-	var raw := str(a.get("path", "res://audio/theme.wav"))
+	var raw := str(a.get("path", "")).strip_edges()
+	if raw == "":
+		return _err("请显式指定 WAV 导出路径（不再有默认文件名），例如 res://audio/boss_theme.wav")
 	if not raw.to_lower().ends_with(".wav"):
 		return _err("导出路径必须以 .wav 结尾")
 	var auth: Dictionary = await app.security.authorize_path(raw, "write", "music_export_wav", ctx)
@@ -2439,7 +2443,9 @@ func _exec_music_export(a: Dictionary, ctx: Dictionary) -> Dictionary:
 
 
 func _exec_music_export_midi(a: Dictionary, ctx: Dictionary) -> Dictionary:
-	var raw := str(a.get("path", "res://audio/theme.mid"))
+	var raw := str(a.get("path", "")).strip_edges()
+	if raw == "":
+		return _err("请显式指定 MIDI 导出路径（不再有默认文件名），例如 res://audio/boss.mid")
 	if not (raw.to_lower().ends_with(".mid") or raw.to_lower().ends_with(".midi")):
 		return _err("导出路径必须以 .mid 结尾")
 	var auth: Dictionary = await app.security.authorize_path(raw, "write", "music_export_midi", ctx)
@@ -2887,7 +2893,9 @@ func _exec_asset_slice_sheet(a: Dictionary, ctx: Dictionary) -> Dictionary:
 	var src := str(a.get("src", "")).strip_edges()
 	var cols := int(a.get("cols", 0))
 	var rows := int(a.get("rows", 0))
-	var out_dir := str(a.get("out_dir", "res://assets/sliced")).strip_edges()
+	var out_dir := str(a.get("out_dir", "")).strip_edges()
+	if out_dir == "":
+		return _err("请显式指定切片输出目录，例如 res://assets/sliced/player/")
 	var prefix := str(a.get("prefix", "frame")).strip_edges()
 	var overwrite := bool(a.get("overwrite", false))
 	if src == "" or cols < 1 or rows < 1:

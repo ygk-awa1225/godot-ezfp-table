@@ -26,6 +26,7 @@ const SECTIONS := [
 	["vcmds", "虚拟命令"],
 	["mcp", "MCP"],
 	["import", "资源导入"],
+	["art", "画板"],
 	["update", "安装更新"],
 	["about", "关于"]
 ]
@@ -41,6 +42,9 @@ var m_profile_opt: OptionButton
 var m_profile_ids: Array = []
 var m_label: LineEdit
 var m_base: LineEdit
+var m_proto_opt: OptionButton
+var m_proto_ids: Array = []
+var m_tpl_opt: OptionButton
 var m_model: LineEdit
 var m_key: LineEdit
 var m_timeout: SpinBox
@@ -166,6 +170,7 @@ func _rebuild() -> void:
 		"vcmds": _build_vcmds()
 		"mcp": _build_mcp()
 		"import": _build_import()
+		"art": _build_art()
 		"background": _build_background()
 		"about": _build_about()
 
@@ -333,12 +338,48 @@ func _populate_model_form(pid: String) -> void:
 	var base_rates: Dictionary = pricing.get("off_peak", pricing.get("flat", {}))
 	if typeof(base_rates) != TYPE_DICTIONARY:
 		base_rates = {}
+	# 服务商模板：只是把地址 / 协议 / 示例模型填进表单，仍需用户自己填 Key
+	m_tpl_opt = UIKit.option_button()
+	m_tpl_opt.custom_minimum_size = Vector2(0, 44)
+	m_tpl_opt.add_item("从模板填充（可选）")
+	for i in range(ConfigStore.VENDOR_TEMPLATES.size()):
+		m_tpl_opt.add_item(str(ConfigStore.VENDOR_TEMPLATES[i][0]))
+	m_tpl_opt.item_selected.connect(func(i: int):
+		if i <= 0:
+			return
+		var tpl: Array = ConfigStore.VENDOR_TEMPLATES[i - 1]
+		if m_base != null:
+			m_base.text = str(tpl[1])
+		if m_model != null and str(tpl[3]) != "":
+			m_model.text = str(tpl[3])
+		if m_label != null:
+			m_label.text = str(tpl[0])
+		_select_proto(str(tpl[2]))
+		m_status.text = "已填入模板「%s」，请补上 API Key 后保存" % str(tpl[0])
+	)
+	_add_form_v(form, "服务商模板", m_tpl_opt)
 	m_label = UIKit.line_edit("显示名称")
 	m_label.text = str(profile.get("label", pid))
 	_add_form_v(form, "显示名称", m_label)
-	m_base = UIKit.line_edit("https://api.deepseek.com")
+	m_base = UIKit.line_edit("https://api.example.com/v1")
 	m_base.text = str(profile.get("base_url", ""))
-	_add_form_v(form, "Base URL（OpenAI 兼容，一般以 /v1 结尾）", m_base)
+	_add_form_v(form, "Base URL（Anthropic 填到域名即可，本地服务留 127.0.0.1）", m_base)
+	# 协议：决定用哪种请求 / 响应格式，同一套工具循环都能跑
+	m_proto_opt = UIKit.option_button()
+	m_proto_opt.custom_minimum_size = Vector2(0, 44)
+	m_proto_ids = []
+	var want_proto := str(profile.get("protocol", ""))
+	if want_proto == "":
+		want_proto = str(app.providers.protocol(profile))
+	for i in range(ConfigStore.PROTOCOLS.size()):
+		var it: Array = ConfigStore.PROTOCOLS[i]
+		m_proto_opt.add_item(str(it[1]))
+		m_proto_ids.append(str(it[0]))
+		if str(it[0]) == want_proto:
+			m_proto_opt.select(i)
+	if m_proto_opt.selected < 0:
+		m_proto_opt.select(0)
+	_add_form_v(form, "接口协议", m_proto_opt)
 	m_model = UIKit.line_edit("模型 ID，例如 deepseek-flash")
 	m_model.text = str(profile.get("model", ""))
 	_add_form_v(form, "模型 ID", m_model)
@@ -452,6 +493,15 @@ func _test_profile(pid: String) -> void:
 		m_status.text = "连接失败：%s" % str(res.get("error", ""))
 
 
+func _select_proto(pid_proto: String) -> void:
+	if m_proto_opt == null or not is_instance_valid(m_proto_opt):
+		return
+	for i in range(m_proto_ids.size()):
+		if str(m_proto_ids[i]) == pid_proto:
+			m_proto_opt.select(i)
+			return
+
+
 func _save_models() -> void:
 	if m_profile_ids.is_empty():
 		return
@@ -465,6 +515,8 @@ func _save_models() -> void:
 	var mode := "peak" if m_peak_opt.selected == 1 else "flat"
 	profile["label"] = m_label.text.strip_edges() if m_label.text.strip_edges() != "" else pid
 	profile["base_url"] = m_base.text.strip_edges()
+	if m_proto_opt != null and m_proto_opt.selected >= 0 and m_proto_opt.selected < m_proto_ids.size():
+		profile["protocol"] = str(m_proto_ids[m_proto_opt.selected])
 	profile["model"] = m_model.text.strip_edges()
 	profile["timeout"] = int(m_timeout.value)
 	profile["pricing"] = {
@@ -1324,6 +1376,17 @@ func _build_background() -> void:
 	# 后台与启动（纵向整行排列，窄停靠栏里文字完整可见）
 	var checks := UIKit.vbox(0)
 	checks.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var perf_check := UIKit.check_box("性能模式（无显卡 / 无声卡设备）", bool(cfg_bg.get("perf_low", false)))
+	perf_check.tooltip_text = "强制开启：跳过点阵纸面、逐像素网格、呼吸提醒、实时音频预览等装饰与后台渲染，优先保证 60 帧；掉帧时也会自动生效"
+	perf_check.toggled.connect(func(on: bool):
+		var bg2: Dictionary = app.config_store.config.get("background", {})
+		bg2["perf_low"] = on
+		app.config_store.config["background"] = bg2
+		app.save_config()
+		app.set_perf_low(on)
+		notify.emit("性能模式已%s" % ("开启" if on else "关闭（回到自动判定）"))
+	)
+	checks.add_child(perf_check)
 	var keep_check := UIKit.check_box("保持屏幕常亮（不熄屏停跑）", bool(cfg_bg.get("keep_screen_on", true)))
 	keep_check.toggled.connect(func(on: bool):
 		app.config_store.config["background"]["keep_screen_on"] = on
@@ -1391,6 +1454,81 @@ func _build_background() -> void:
 
 func on_shown() -> void:
 	_rebuild()
+
+
+# ===========================================================================
+# 画板（导出参数与绘制开关；路径默认为空，不替用户决定写到哪里）
+# ===========================================================================
+
+func _art_cfg_get(key: String, fallback):
+	var seg = app.config_store.config.get("art", {})
+	if typeof(seg) != TYPE_DICTIONARY:
+		return fallback
+	return seg.get(key, fallback)
+
+
+func _art_cfg_set(key: String, value) -> void:
+	var seg = app.config_store.config.get("art", {})
+	if typeof(seg) != TYPE_DICTIONARY:
+		seg = {}
+	seg[key] = value
+	app.config_store.config["art"] = seg
+	app.save_config()
+	app.data_changed.emit("art")
+
+
+func _build_art() -> void:
+	_section_intro("画板", "顶栏「画板」的导出参数与绘制开关。这里留空 / 不动就是不覆盖画板里的当前状态。")
+	var path_edit := UIKit.line_edit("导出路径，例如 res://art/player.png（留空 = 每次导出时选择保存位置）")
+	path_edit.text = str(_art_cfg_get("path", ""))
+	path_edit.custom_minimum_size = Vector2(0, 44)
+	path_edit.text_changed.connect(func(t: String): _art_cfg_set("path", t.strip_edges()))
+	_field_row("导出路径", path_edit, "画板里的「路径」框与此处同步；空着时点顶栏「导出」只要求指定路径，不会自动编一个文件名。")
+
+	var scale_opt := UIKit.option_button()
+	scale_opt.custom_minimum_size = Vector2(200, 44)
+	for i in range(3):
+		scale_opt.add_item(["×1（原始像素）", "×4", "×8"][i])
+		scale_opt.set_item_metadata(i, i)
+	scale_opt.select(clampi(int(_art_cfg_get("export_idx", 0)), 0, 2))
+	scale_opt.item_selected.connect(func(i: int): _art_cfg_set("export_idx", i))
+	_field_row("导出倍率", scale_opt, "整数倍最近邻放大，避免像素被平滑糊掉。")
+
+	var sheet_opt := UIKit.option_button()
+	sheet_opt.custom_minimum_size = Vector2(200, 44)
+	sheet_opt.add_item("图集排版：横排")
+	sheet_opt.add_item("图集排版：方阵")
+	sheet_opt.select(clampi(int(_art_cfg_get("sheet_mode", 0)), 0, 1))
+	sheet_opt.item_selected.connect(func(i: int): _art_cfg_set("sheet_mode", i))
+	_field_row("图集排版", sheet_opt, "多个图块导出成一张 PNG 时的排法（方阵按 √n 分列）。")
+
+	var sw_flow := UIKit.flow(10, 4)
+	var sws: Array = [
+		["grid", "显示像素网格"],
+		["fill", "矩形 / 椭圆填充实心"],
+		["mirror_x", "左右镜像绘制"],
+		["mirror_y", "上下镜像绘制"],
+	]
+	for it in sws:
+		var sw_default: bool = true if str(it[0]) == "grid" else false
+		var cb := UIKit.check_box(str(it[1]), bool(_art_cfg_get(str(it[0]), sw_default)))
+		cb.custom_minimum_size = Vector2(0, 44)
+		cb.toggled.connect(func(on: bool): _art_cfg_set(str(it[0]), on))
+		sw_flow.add_child(cb)
+	content.add_child(sw_flow)
+	content.add_child(UIKit.label("以上开关与画板左栏的图标按钮是同一份状态，改任一侧都会立刻生效。", 11, UIKit.FAINT, true))
+	content.add_child(UIKit.hline())
+	content.add_child(UIKit.label("画板左栏只显示工具图标（插件自绘图形，不用文字、不做可滚动的工具栏）；色卡、图层、图集、尺寸在画板右侧栏。", 11, UIKit.MUTED, true))
+	var jump := UIKit.button("打开画板", "secondary", true)
+	jump.pressed.connect(_open_art_screen)
+	content.add_child(jump)
+
+
+func _open_art_screen() -> void:
+	if Engine.is_editor_hint() and OS.has_feature("editor"):
+		EditorInterface.set_main_screen_editor("画板")
+	else:
+		notify.emit("请在 Godot 顶栏手动切到「画板」")
 
 
 # ===========================================================================

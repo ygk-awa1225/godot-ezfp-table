@@ -96,12 +96,22 @@ func _run() -> void:
 	var has_atlas_section: bool = str(v.PX_SECTIONS).find("图集") >= 0
 	_chk(has_atlas_section, "栏目已改为「图集」")
 	_chk(v.px_sheet_mode_opt != null and v.px_sheet_mode_opt.is_inside_tree(), "图集排版选项可用")
+	# 顶栏/左栏大量按钮走图标模式（text 被图标接管，语义存在 _pf_text 与 tooltip 里），
+	# 这里把三者都收集起来判断，避免误判「按钮不见了」。
 	var flow_txt: String = ""
 	for n in v.find_children("*", "Button", true, false):
-		flow_txt += str((n as Button).text) + "|"
+		var b := n as Button
+		flow_txt += str(b.text) + "|"
+		if b.has_meta("_pf_text"):
+			flow_txt += str(b.get_meta("_pf_text")) + "|"
+		flow_txt += str(b.tooltip_text) + "|"
 	_chk(flow_txt.find("播放") < 0 and flow_txt.find("帧/秒") < 0, "已移除播放 / 帧率控件")
 	_chk(flow_txt.find("导出图集") < 0, "已删掉侧栏「导出图集」按钮")
-	_chk(v.find_children("*", "PopupMenu", true, false).is_empty(), "导出不再多一层模式菜单（点导出只要路径）")
+	var extra_menus: int = 0
+	for pm in v.find_children("*", "PopupMenu", true, false):
+		if not (pm.get_parent() is OptionButton):
+			extra_menus += 1
+	_chk(extra_menus == 0, "导出不再多一层模式菜单（点导出只要路径）", "extra=%d" % extra_menus)
 	_chk(flow_txt.find("保存 PNG") < 0, "侧栏已去掉「保存 PNG」按钮")
 	_chk(flow_txt.find("撤销") >= 0 and flow_txt.find("重做") >= 0, "顶栏有撤销 / 重做")
 	# 多块时顶栏导出直接拼版输出图集

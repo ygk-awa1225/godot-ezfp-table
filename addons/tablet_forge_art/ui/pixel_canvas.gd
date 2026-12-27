@@ -17,6 +17,7 @@ signal layers_changed
 signal view_changed
 signal selection_changed
 
+const UIKit = preload("res://addons/tablet_forge_core/ui/ui_kit.gd")
 const PALETTE := [
 	Color("#F4F4F5"), Color("#9BE8CF"), Color("#2BB39A"), Color("#9CC2FF"), Color("#3B82F6"),
 	Color("#FFCF7A"), Color("#F59E0B"), Color("#FF8080"), Color("#D9465F"), Color("#D7B8FF"),
@@ -1623,12 +1624,15 @@ func _draw() -> void:
 		draw_texture_rect(_move_buf_tex, Rect2(mpos, msize), false)
 		draw_rect(Rect2(mpos, msize), Color(1, 1, 1, 0.55), false, 1.0)
 	if show_grid and sc >= 4.0:
-		for x in range(1, pixel_width):
-			var strong: bool = x % 8 == 0
-			draw_line(Vector2(dest.position.x + x * sc, dest.position.y), Vector2(dest.position.x + x * sc, dest.end.y), Color(1, 1, 1, 0.11 if strong else 0.05), 1.0)
-		for y in range(1, pixel_height):
-			var strong_y: bool = y % 8 == 0
-			draw_line(Vector2(dest.position.x, dest.position.y + y * sc), Vector2(dest.end.x, dest.position.y + y * sc), Color(1, 1, 1, 0.11 if strong_y else 0.05), 1.0)
+		# 网格改成「一格 / 八格」两张平铺纹理，共 2 次绘制调用：
+		# 原来是每个像素一条线（96×96 就是 190 条 / 帧），无显卡软渲染时这是最大的帧率杀手。
+		var fine: Texture2D = _grid_tile(sc, 1, 0.05)
+		if fine != null:
+			draw_texture_rect(fine, dest, true)
+		if not UIKit.perf_low:
+			var bold: Texture2D = _grid_tile(sc, 8, 0.11)
+			if bold != null:
+				draw_texture_rect(bold, dest, true)
 	draw_rect(dest, Color(1, 1, 1, 0.16), false, 1.0)
 	if symmetry_x:
 		var sx: float = dest.position.x + dest.size.x * 0.5
@@ -1646,6 +1650,27 @@ func _draw() -> void:
 		var hr := Rect2(origin + Vector2(_hover_px.x + boff, _hover_px.y + boff) * sc, Vector2(bn, bn) * sc)
 		draw_rect(hr.grow(1.0), Color(0, 0, 0, 0.65), false, 2.0)
 		draw_rect(hr, Color(1, 1, 1, 0.9), false, 1.0)
+
+
+var _grid_tex: Dictionary = {}
+
+
+## 生成（并缓存）一个 tile×tile 的网格单元：右 / 下各一条 1px 线，靠平铺拼出整张网格
+func _grid_tile(zoom: float, every: int, alpha: float) -> Texture2D:
+	var key: String = "%.3f|%d|%.2f" % [zoom, every, alpha]
+	if _grid_tex.has(key):
+		return _grid_tex[key]
+	var side: int = maxi(2, int(round(zoom * float(every))))
+	var img := Image.create(side, side, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var col := Color(1, 1, 1, alpha)
+	img.fill_rect(Rect2i(side - 1, 0, 1, side), col)
+	img.fill_rect(Rect2i(0, side - 1, side, 1), col)
+	var tex := ImageTexture.create_from_image(img)
+	if _grid_tex.size() > 24:
+		_grid_tex = {}
+	_grid_tex[key] = tex
+	return tex
 
 
 func _dashed_line(a: Vector2, b: Vector2, col: Color, dash: float) -> void:
@@ -1908,13 +1933,15 @@ func _commit_move() -> void:
 # ---------------------------------------------------------------------------
 
 func _process(_delta: float) -> void:
-	# 静止长按也能触发取色（无需依赖 drag 事件）
-	if _touch_points.size() == 1 and not _touch_hold_done and not _panning and _touch_start_ms > 0:
-		if Time.get_ticks_msec() - _touch_start_ms >= 450:
-			var pos: Vector2 = _touch_points.values()[0]
-			if pos.distance_to(_touch_start_pos) <= 12.0:
-				_touch_hold_done = true
-				_touch_pick_at(pos)
+	# 静止长按也能触发取色（不依赖 drag 事件）；只在有这种待判定手势时才跑
+	if _touch_points.size() != 1 or _touch_hold_done or _panning or _touch_start_ms <= 0:
+		set_process(false)
+		return
+	if Time.get_ticks_msec() - _touch_start_ms >= 450:
+		var pos: Vector2 = _touch_points.values()[0]
+		if pos.distance_to(_touch_start_pos) <= 12.0:
+			_touch_hold_done = true
+			_touch_pick_at(pos)
 
 
 func _touch_pair_dist() -> float:
@@ -1962,6 +1989,7 @@ func _handle_touch(st: InputEventScreenTouch) -> void:
 		if _touch_points.size() == 1:
 			_touch_start_pos = st.position
 			_touch_start_ms = Time.get_ticks_msec()
+			set_process(true)
 			_touch_hold_done = false
 			_touch_before_undo = undo_stack.size()
 			_pan_last = st.position
@@ -1986,6 +2014,7 @@ func _handle_touch(st: InputEventScreenTouch) -> void:
 		_touch_points.erase(st.index)
 		if _touch_points.is_empty():
 			_end_touch_stroke()
+			set_process(false)
 			_panning = false
 			_touch_hold_done = false
 			_touch_pan_mode = false

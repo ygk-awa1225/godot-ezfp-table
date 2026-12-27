@@ -223,12 +223,22 @@ func on_ui_scale_changed() -> void:
 
 
 func _update_min_size() -> void:
-	# 可视高度控制在约 16 行（触屏 20-30px/行），更多音高由纵向滚动 / 音域滑块覆盖，
+	# 可视高度控制在约 12-16 行（触屏 20px/行），更多音高由纵向滚动 / 音域滑块覆盖，
 	# 保证编辑区最大化同时底部抽屉不会被撑出屏幕。
-	var vis_rows: int = clampi(rows.size(), 12, 16)
-	var min_h: float = ruler_h() + vis_rows * ROW_H_MIN * UIKit.ui_scale + (vel_h() if show_velocity else 0.0) + 4.0
-	if not is_equal_approx(custom_minimum_size.y, min_h):
-		custom_minimum_size.y = min_h
+	# 注意：custom_minimum_size 在 UIKit 缩放体系里存的是「设计基准值」（`_cms_base` 会再乘 ui_scale），
+	# 这里必须同步基准值，否则每次 apply_tree 都会把已缩放的屏幕像素再放大一次。
+	var vis_rows: int = clampi(rows.size(), 7, 8)
+	var sc: float = maxf(UIKit.ui_scale, 0.01)
+	var base_h: float = RULER_H + float(vis_rows) * ROW_H_MIN + (VEL_H if show_velocity else 0.0) + 4.0 / sc
+	var target_h: float = round(base_h * sc)
+	if has_meta("_cms_base"):
+		var old: Vector2 = get_meta("_cms_base")
+		if not is_equal_approx(old.y, base_h):
+			set_meta("_cms_base", Vector2(old.x, base_h))
+	else:
+		set_meta("_cms_base", Vector2(custom_minimum_size.x, base_h))
+	if not is_equal_approx(custom_minimum_size.y, target_h):
+		custom_minimum_size.y = target_h
 
 
 static func _is_black(name: String) -> bool:

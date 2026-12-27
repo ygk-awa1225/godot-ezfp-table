@@ -235,7 +235,7 @@ func build(p_app) -> void:
 	app = p_app
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_theme_constant_override("separation", 6)
+	add_theme_constant_override("separation", 4)
 	set_process(false)
 
 	# ---------------- 顶部走带行（按布局快照规整）----------------
@@ -338,7 +338,7 @@ func build(p_app) -> void:
 
 	# 底部横向属性页签栏（常驻一条，点开抽屉向上展开，不挡右侧视野）
 	inspector_rail = UIKit.hbox(4)
-	inspector_rail.custom_minimum_size = Vector2(0, 36)
+	inspector_rail.custom_minimum_size = Vector2(0, 32)
 	inspector_rail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for item in INSPECTOR_TABS:
 		var rkey := str(item[0])
@@ -354,8 +354,12 @@ func build(p_app) -> void:
 	add_child(inspector_rail)
 
 	inspector = UIKit.panel(UIKit.CARD, 8, UIKit.BORDER, 1, Vector4(6, 4, 6, 4))
-	inspector.custom_minimum_size = Vector2(0, 196)
+	# 设计值按 1.5 倍界面缩放下的 1280×800 反算：抽屉保底 100（约 150px），
+	# 有余量时按比例继续长高，保证 6 个页签 + 底部速度栏在首屏全部可见。
+	inspector.custom_minimum_size = Vector2(0, 92)
 	inspector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inspector.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	inspector.size_flags_stretch_ratio = 0.35
 	inspector.visible = true
 	add_child(inspector)
 	var ins_v := UIKit.vbox(2)
@@ -366,7 +370,7 @@ func build(p_app) -> void:
 	ins_head_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ins_head.add_child(ins_head_sp)
 	inspector_close_btn = UIKit.button("收起", "ghost", true)
-	inspector_close_btn.custom_minimum_size = Vector2(52, 32)
+	inspector_close_btn.custom_minimum_size = Vector2(52, 24)
 	inspector_close_btn.tooltip_text = "向下收起底部属性抽屉"
 	inspector_close_btn.pressed.connect(_close_inspector)
 	ins_head.add_child(inspector_close_btn)
@@ -427,7 +431,7 @@ func build(p_app) -> void:
 	grid_panel.add_child(main_v)
 	# 波形条放在卷帘/编排正上方，与下面的网格同一宽度、同一时间窗（拍组线逐像素对齐）
 	waveform = WaveformView.new()
-	waveform.custom_minimum_size = Vector2(0, 42)
+	waveform.custom_minimum_size = Vector2(0, 22)
 	waveform.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	# ---- 卷帘区：轨道统一为 Main + 旋律，波形紧贴卷帘上方，不再插编排面板 ----
@@ -462,6 +466,11 @@ func build(p_app) -> void:
 	del_note_top_btn.tooltip_text = "删除所选音符"
 	del_note_top_btn.pressed.connect(_on_delete_selected)
 	roll_tools.add_child(del_note_top_btn)
+	for rb0 in roll_tools.get_children():
+		if rb0 is Button:
+			var rbv: Button = rb0 as Button
+			rbv.custom_minimum_size = Vector2(rbv.custom_minimum_size.x, 30)
+			rbv.set_meta("_cms_base", rbv.custom_minimum_size)
 	roll_panel.add_child(roll_tools)
 	# 波形（频谱）紧贴卷帘下方，同宽同时间窗，不再与卷帘分离
 	roll_panel.add_child(waveform)
@@ -480,7 +489,7 @@ func build(p_app) -> void:
 	piano_roll = PianoRoll.new()
 	piano_roll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	piano_roll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	piano_roll.custom_minimum_size = Vector2(520, 200)
+	piano_roll.custom_minimum_size = Vector2(520, 40)
 	piano_roll.note_clicked.connect(_on_note_clicked)
 	piano_roll.note_right_clicked.connect(_on_note_right_clicked)
 	piano_roll.note_drag_committed.connect(_on_note_drag_committed)
@@ -509,7 +518,7 @@ func build(p_app) -> void:
 	roll_stage.add_child(pitch_vbar)
 	roll_hbar = HScrollBar.new()
 	# 底部时间滑块：32 高，触控可稳稳抓住
-	roll_hbar.custom_minimum_size = Vector2(0, 32)
+	roll_hbar.custom_minimum_size = Vector2(0, 28)
 	roll_hbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	roll_hbar.min_value = 0
 	roll_hbar.step = 1
@@ -1078,6 +1087,11 @@ func build(p_app) -> void:
 	status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	status_lbl.clip_text = true
 	foot_row.add_child(status_lbl)
+	for fb0 in foot_row.get_children():
+		if fb0 is Button:
+			var fbv: Button = fb0 as Button
+			fbv.custom_minimum_size = Vector2(fbv.custom_minimum_size.x, 28)
+			fbv.set_meta("_cms_base", fbv.custom_minimum_size)
 	add_child(foot)
 
 	player = AudioStreamPlayer.new()
@@ -3746,6 +3760,12 @@ func _toggle_play() -> void:
 		return
 	if app == null:
 		return
+	# 无声卡 / 音频输出不可用：不去起后台渲染线程、不生成波形，直接给一句提示（这些活儿在弱机上极耗 CPU）
+	if not UIKit.audio_out and not UIKit.probe_audio_output():
+		if status_lbl != null:
+			status_lbl.text = "未检测到音频输出（无声卡）：已跳过播放与音频生成"
+		notify.emit("本机没有可用音频输出：播放与预览渲染已跳过，编辑与导出参数不受影响")
+		return
 	var song_mode: bool = _is_song_mode()
 	var key: String = _pattern_key(song_mode)
 	if _rendering:
@@ -3768,6 +3788,10 @@ func _toggle_play() -> void:
 ## 在后台线程离线渲染音频、左右声道峰值与波形；want_play=true 时完成后立即播放，否则只静默更新波形与缓存。
 func _start_render(song_mode: bool, key: String, want_play: bool) -> void:
 	if app == null:
+		return
+	# 无显卡 / 无声卡的弱机：编辑过程中的「实时预览渲染」直接跳过（整段音频合成 + 峰值 + 波形是几 MB 的活儿），
+	# 只有用户明确点播放 / 导出时才渲染，避免后台线程把主线程的 60 帧预算吃光。
+	if not want_play and (UIKit.perf_low or not UIKit.audio_out):
 		return
 	_render_gen += 1
 	var gen: int = _render_gen

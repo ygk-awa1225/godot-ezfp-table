@@ -369,13 +369,14 @@ func install() -> Dictionary:
 		busy = false
 		_patch({"checking": false, "ok": false, "error": "下载失败：" + str(dl.get("error", "未知错误"))})
 		return last
-	var body_size := FileAccess.get_file_at_size(tmp)
+	var body_size: int = FileAccess.get_size(tmp)
 	if body_size > MAX_ZIP_BYTES:
 		busy = false
 		_patch({"checking": false, "ok": false, "error": "归档过大（%d MB）" % int(body_size / 1024 / 1024)})
 		return last
 	_patch({"note": "正在解压并安装…"})
-	var res := await _install_from_zip(tmp, ref)
+	# _install_from_zip 是同步函数（ZIPReader 读完即写盘），这里不能 await 非协程值
+	var res: Dictionary = _install_from_zip(tmp, ref)
 	busy = false
 	DirAccess.remove_absolute(tmp)
 	return res
@@ -390,6 +391,7 @@ func _install_from_zip(zip_path: String, ref: String) -> Dictionary:
 	var backup := OS.get_user_data_dir().path_join("tablet_forge/update_backup/" + stamp)
 	var wanted: Array = []
 	var total := 0
+	var archive_ver := ""
 	for e in zr.get_files():
 		var p := str(e).replace("\\", "/")
 		if p.ends_with("/") or p.begins_with("__MACOSX/") or p.get_file() == ".DS_Store":
@@ -399,6 +401,10 @@ func _install_from_zip(zip_path: String, ref: String) -> Dictionary:
 			_patch({"checking": false, "ok": false, "error": "压缩包里含非法路径：" + p.left(90)})
 			return last
 		var rel := _strip_root(p)
+		# 根目录 VERSION 不进 addons/，单独读出来用作安装后的真实版本号
+		if rel == VERSION_FILE:
+			archive_ver = zr.read_file(str(e)).get_string_from_utf8().strip_edges().split("\n")[0].strip_edges().trim_prefix("v")
+			continue
 		if not rel.begins_with(PREFIX):
 			continue
 		wanted.append({"entry": str(e), "rel": rel})
@@ -410,6 +416,7 @@ func _install_from_zip(zip_path: String, ref: String) -> Dictionary:
 		_patch({"checking": false, "ok": false, "error": "归档的 addons/ 目录是空的 —— 这个仓库看起来不是像素工坊"})
 		return last
 	var changed: Array = []
+	var created: Array = []
 	var failed := ""
 	for idx in range(wanted.size()):
 		if cancel_requested:
@@ -424,30 +431,32 @@ func _install_from_zip(zip_path: String, ref: String) -> Dictionary:
 		var res_path := "res://" + rel
 		if FileAccess.file_exists(res_path) and FileAccess.get_file_as_bytes(res_path) == data:
 			continue
-		_backup_file(res_path, backup)
+		# 备份结果："" = 新文件（原来不存在，回滚时删除）；"ok" = 已备份；其它 = 备份失败原因
+		var had: String = _backup_file(res_path, backup)
+		if had != "" and had != "ok":
+			failed = had
+			break
 		var werr := _write_res_file(rel, data)
 		if werr != "":
 			failed = werr
 			break
 		changed.append(rel)
+		if had == "":
+			created.append(rel)
 		progress.emit(idx + 1, total, rel)
 		if idx % 8 == 0:
 			_patch({"note": "正在写入 %d/%d …（%s）" % [idx + 1, total, rel]})
 	zr.close()
 	if failed != "":
-		var rolled := _restore_backup(backup, changed)
+		var rolled := _restore_backup(backup, changed, created)
 		_patch({"checking": false, "ok": false,
 			"error": "安装中断：%s%s" % [failed, "（已回滚 %d 个文件）" % changed.size() if rolled else "（回滚未完成，备份在 %s）" % backup],
 			"note": ""})
 		return last
 	# 以归档里的 VERSION 为准（万一检查后仓库又推了新提交，装完显示的就是真实落盘版本）
-	var remote := str(last.get("remote", ""))
-	for rel in changed:
-		if str(rel) == VERSION_FILE or str(rel).ends_with("/" + VERSION_FILE):
-			remote = FileAccess.get_file_as_string("res://" + str(rel)).strip_edges().split("\n")[0].replace("v", "").strip_edges()
-			break
+	var remote := archive_ver if archive_ver != "" else str(last.get("remote", ""))
 	if remote == "":
-		remote = str(last.get("remote", ref))
+		remote = ref
 	var restart_needed := _needs_restart(changed)
 	_patch({
 		"checking": false,
@@ -485,26 +494,40 @@ func _needs_restart(changed: Array) -> bool:
 	return false
 
 
-func _backup_file(res_path: String, backup_dir: String) -> void:
-	if not res_path.begins_with("res://addons/") or not FileAccess.file_exists(res_path):
-		return
+## 备份原文件：返回 "" 表示原本不存在（新文件），"ok" 表示备份成功，其它为错误原因。
+func _backup_file(res_path: String, backup_dir: String) -> String:
+	if not res_path.begins_with("res://addons/"):
+		return "拒绝备份越界路径：" + res_path.left(80)
+	if not FileAccess.file_exists(res_path):
+		return ""
 	var data := FileAccess.get_file_as_bytes(res_path)
 	var dst := backup_dir.path_join(res_path.substr("res://".length()))
 	DirAccess.make_dir_recursive_absolute(dst.get_base_dir())
 	var f := FileAccess.open(dst, FileAccess.WRITE)
-	if f != null:
-		f.store_buffer(data)
-		f.close()
+	if f == null:
+		return "无法备份原文件（错误码 %d）：%s" % [FileAccess.get_open_error(), res_path]
+	f.store_buffer(data)
+	f.close()
+	return "ok"
 
 
-func _restore_backup(backup_dir: String, changed: Array) -> bool:
+## 回滚：有备份的写回原文件；本次新增的文件（created）直接删除，避免残留半套插件。
+func _restore_backup(backup_dir: String, changed: Array, created: Array = []) -> bool:
 	var ok := true
+	# 本次新增的文件直接删除（不管是否出现在 changed 里），避免残留半套插件
+	for rel_new in created:
+		var abs := ProjectSettings.globalize_path("res://" + str(rel_new))
+		if FileAccess.file_exists(abs) and DirAccess.remove_absolute(abs) != OK:
+			ok = false
 	for rel in changed:
-		var src := backup_dir.path_join(str(rel))
+		var r := str(rel)
+		if r in created:
+			continue
+		var src := backup_dir.path_join(r)
 		if not FileAccess.file_exists(src):
 			ok = false
 			continue
-		if _write_res_file(str(rel), FileAccess.get_file_as_bytes(src)) != "":
+		if _write_res_file(r, FileAccess.get_file_as_bytes(src)) != "":
 			ok = false
 	return ok
 
@@ -519,13 +542,13 @@ func _write_res_file(rel: String, data: PackedByteArray) -> String:
 		return "无法写入 %s（错误码 %d；平板端 APK 内 res:// 只读时需重新打包，或在桌面端更新后同步回来）" % [rel, FileAccess.get_open_error()]
 	f.store_buffer(data)
 	f.close()
-	if data.size() > 0 and FileAccess.get_file_at_size(abs) != data.size():
+	if data.size() > 0 and FileAccess.get_size(abs) != data.size():
 		return "写入后大小不一致：" + rel
 	return ""
 
 
 func _log(entry: Dictionary) -> void:
-	var p := app.data_dir.path_join("update_log.json")
+	var p: String = app.data_dir.path_join("update_log.json")
 	var arr: Array = []
 	if FileAccess.file_exists(p):
 		var parsed = JSON.parse_string(FileAccess.get_file_as_string(p))
