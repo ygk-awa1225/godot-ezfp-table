@@ -14,6 +14,10 @@ v大版本.恶性修复.小更新.时间        例：v0.1.0.2612271621
 
 唯一事实源是仓库根目录的 [`VERSION`](VERSION)；修改与发版只用 `python3 tools/version.py`（`show / sync / check / bump`），它会同步全部 `addons/*/plugin.cfg`、`addons/tablet_forge_core/version.gd`、README 徽章与本文件，禁止手工改这些派生位置。
 
+## [0.3.0.2612271741] - 2026-12-27
+
+- **界面全部还原为原设计布局与旧坐标**：撤回上一版对配乐视图（抽屉高度/波形/卷帘行数/页脚）与画板色卡排版的改动，界面文件回到上传包的原始相对位置；`docs/ui-guardrails/ui_guardrails.json` 及 3 张标注图恢复原始旧坐标，`UI_GUARDRAILS.md` / `README.md` 的界面描述同步还原。保留只修功能、不改外观的修复：配乐卷帘最小高度基准同步（不再叠乘缩放）、画板关闭时状态落盘（`_exit_tree` 替代不存在的 `tree_quit`）、网格/白盒 `draw_texture_rect` 参数修正、更新器安装与回滚、Anthropic/Gemini 协议、图标按钮缩放重绘。
+
 ## [0.2.0.2612271727] - 2026-12-27
 
 - **配乐工作台在 1280×800 下不再撑出屏幕**：钢琴卷帘 `_update_min_size()` 把已乘缩放的屏幕像素写回 `custom_minimum_size`（没同步 `_cms_base`），每次 `apply_tree` 再放大 1.5 倍，把 6 个底部页签与速度栏挤出屏幕 → 改为同步设计基准值；卷帘最小可视 8 行，抽屉 / 波形 / 时间滑块 / 页脚高度重新配比，页签、音色网格首行与底部速度栏在 1280×800 首屏全部可见（`piano_roll.gd` / `music_view.gd`）

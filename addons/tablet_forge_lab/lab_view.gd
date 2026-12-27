@@ -1303,9 +1303,6 @@ func _ensure_confirm_panel() -> void:
 	_confirm_label = UIKit.label("删除该条目？", 12, UIKit.TEXT)
 	row.add_child(_confirm_label)
 	var yes := UIKit.button("删除", "danger", true)
-	# 确认条里的删除按钮必须保留文字（图标 +「删除」），避免只剩一个图标看不清含义
-	yes.set_meta("_pf_keep_text", true)
-	yes.text = "删除"
 	yes.custom_minimum_size = Vector2(0, 40)
 	yes.pressed.connect(func():
 		var did: String = _confirm_id

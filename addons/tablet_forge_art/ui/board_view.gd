@@ -54,9 +54,6 @@ var px_fill_btn: Button
 var px_sym_btn: Button
 var px_sym_y_btn: Button
 var _size_before_drag: int = 64
-var _palette_last_w: float = -1.0
-var _palette_last_n: int = -1
-var _palette_last_mul: float = -1.0
 var px_zoom_bar: PanelContainer
 ## 画布下方的「选区与变换」条：只有存在选区（或正在用选区 / 移动工具）时才显示。
 var px_sel_bar: PanelContainer
@@ -175,28 +172,25 @@ func _layout_palette() -> void:
 	var mul: float = clampf(UIKit.ui_scale - PAL_SCALE_MINUS, 0.7, 4.0)
 	var side_real: float = float(px_sidebar.size.x) if (px_sidebar != null and float(px_sidebar.size.x) > 60.0) else 0.0
 	if side_real <= 0.0:
-		# 还没完成首次布局：按右侧栏的设计宽度估算，等 px_sidebar 尺寸就绪后 resized 会再算一次
 		side_real = round(clampf(size.x * 0.30 / UIKit.ui_scale, 216.0, 300.0) * UIKit.ui_scale)
-	if absf(side_real - _palette_last_w) < 0.5 and px_palette_row.get_child_count() == _palette_last_n and absf(mul - _palette_last_mul) < 0.01:
-		return
-	_palette_last_w = side_real
-	_palette_last_mul = mul
-	_palette_last_n = px_palette_row.get_child_count()
-	var inner: float = maxf(60.0, side_real - 2.0 * 12.0 * UIKit.ui_scale)
+	var inner: float = side_real - 2.0 * 12.0 * mul - 6.0
 	var gap: float = 4.0
-	var chip: float = clampf((inner / mul - gap * float(maxi(n - 1, 0))) / float(n), 16.0, 30.0)
+	var chip: float = clampf((inner / mul - gap * float(n - 1)) / float(n), 16.0, 34.0)
 	px_palette_row.columns = n
-	px_palette_row.set_meta("_const_base", {"h_separation": int(gap), "v_separation": int(gap)})
+	px_palette_row.add_theme_constant_override("h_separation", gap)
+	px_palette_row.add_theme_constant_override("v_separation", gap)
 	var row_base := Vector2(round(chip * float(n) + gap * float(n - 1)), round(chip))
 	px_palette_row.set_meta("_cms_base", row_base)
+	px_palette_row.custom_minimum_size = Vector2(round(row_base.x * mul), round(row_base.y * mul))
 	for ch in px_palette_row.get_children():
 		var c := ch as Control
 		if c == null:
 			continue
 		var cs := Vector2(round(chip), round(chip))
 		c.set_meta("_cms_base", cs)
+		c.custom_minimum_size = Vector2(round(cs.x * mul), round(cs.y * mul))
 		c.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	UIKit.apply_tree(px_palette_row, mul)
+	px_palette_row.set_meta("_ui_scale_group", mul)
 
 
 func _on_app_ui_font_changed() -> void:
@@ -431,8 +425,6 @@ func _build_px_drawers() -> void:
 	_build_drawer_atlas(px_drawer_bodies["atlas"])
 	_build_drawer_file(px_drawer_bodies["file"])
 	_compact_controls(px_sidebar)
-	if not px_sidebar.resized.is_connected(_layout_palette):
-		px_sidebar.resized.connect(_layout_palette)
 	if px_tool_rail_wrap != null:
 		_compact_controls(px_tool_rail_wrap)
 
